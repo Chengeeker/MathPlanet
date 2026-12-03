@@ -106,10 +106,10 @@ internal fun DefenseGuidebook(
                     Text("这关的轨道", color = Color(0xFF253453), fontSize = 21.sp, fontWeight = FontWeight.Black)
                     GuideSection("当前战场：${battlefield.title}", battlefield.detail)
                     GuideSection("陆地与泳池", if (battlefield.hasPool)
-                        "第 1、2、4、5 行是陆地。第 3 行为水域，普通植物和香蒲需先种荷叶；海蘑菇、缠绕海草可直接种水面。"
+                        "第 3、4 行是水路，两侧各有两行陆地。普通植物先放荷叶，香蒲由荷叶升级。海蘑菇和缠绕海草直接种在空水格。"
                         else "当前没有水域，荷叶、海蘑菇、缠绕海草和香蒲无法部署。")
-                    if (battlefield.night) GuideSection("夜间与墓碑", "蘑菇会自动醒来；墓碑阻挡种植，选墓碑吞噬者后点击墓碑可清理。迷雾在战斗 30 秒后出现，灯笼草照亮附近 5×5 格，三叶草可暂时吹散。")
-                    if (battlefield.roof) GuideSection("屋顶与花盆", "每个屋顶格先种花盆，才能再种其他植物；花盆是承载底座，不会被僵尸啃掉。")
+                    if (battlefield.night) GuideSection("夜间与墓碑", "冒险第四章雾夜泳池开场即有右侧迷雾，随关卡推进扩大范围；灯笼草照亮周围 5×7 格，三叶草可暂时吹散全场迷雾。")
+                    if (battlefield.roof) GuideSection("屋顶与花盆", "先放花盆，再种盆上的植物。僵尸在上层植物被吃掉后会继续啃咬花盆。")
                     GuideSection("阳光收集", "普通阳光答对 +$STAR_REWARD；阳光菇前 120 秒每份 +${STAR_REWARD / 2}。每份普通阳光有 20% 概率变成大阳光，连续 4 份普通后第 5 份保底出现；大阳光答对 +75，必须手动答题，自动收集不会领取。大阳光题只提高一项：扩大数字范围或多算一步，并随当前题目设置变化。答错或放弃只失去当前这份阳光。")
                     GuideSection("种植顺序", "左侧选植物，再点击空格种下。选择铲除后点击已有植物可移除。选中植物或僵尸可直接打开对应图鉴。")
                     GuideSection("难度与暂停", "简单：32 秒首敌、基础间隔 30 秒；困难：26 秒、25 秒；噩梦：20 秒、21 秒。波次会逐步加快。简单答题暂停，困难/噩梦答题不停战；噩梦答错扣 25 阳光。")
@@ -200,7 +200,7 @@ private fun DefensePlant.guideText() = when (this) {
     DefensePlant.SCAREDY -> "胆小菇是低花费长程射手；白天沉睡，唤醒后若周围 3×3 格出现僵尸会躲藏并停火。"
     DefensePlant.ICE -> "寒冰菇白天沉睡；唤醒后冻结全场 4 秒，再减速 5 秒后消失。"
     DefensePlant.DOOM -> "毁灭菇白天沉睡；唤醒后延迟 ${CHERRY_FUSE_MS / 1_000f} 秒，以约 3.5 格半径爆炸并留下不可种植的弹坑。"
-    DefensePlant.LILYPAD -> "荷叶铺在水面后，可在同一格种植普通植物。"
+    DefensePlant.LILYPAD -> "荷叶铺在水面后，可在同一格种植普通植物。上方植物被吃掉后，僵尸会继续啃咬荷叶。"
     DefensePlant.SQUASH -> "窝瓜压扁前方近距离的僵尸，攻击后消失。"
     DefensePlant.THREEPEATER -> "三线射手同时向本行及上下相邻行发射豌豆。"
     DefensePlant.TANGLE -> "缠绕海草只能种在水中；僵尸进入同格时将其拉下水。"
@@ -209,16 +209,16 @@ private fun DefensePlant.guideText() = when (this) {
     DefensePlant.TORCHWOOD -> "火炬树桩将经过它的豌豆变成伤害更高的火球，并清除冰冻减速。"
     DefensePlant.TALLNUT -> "高坚果耐久高于坚果墙，能挡路且不会被撑杆跳过。"
     DefensePlant.SEASHROOM -> "海蘑菇免费、只能种在水中，孢子射程约 3 格；白天沉睡，需用咖啡豆唤醒。"
-    DefensePlant.PLANTERN -> "夜间墓园的迷雾在战斗 30 秒后出现；灯笼草照亮周围 5×5 格，让其中单位重新可见。"
+    DefensePlant.PLANTERN -> "冒险第四章开局即有迷雾：4-1 遮挡右侧三列，4-2 至 4-4 和 4-6 遮挡四列，4-7 至 4-9 遮挡五列；灯笼草照亮周围 5×7 格，让其中单位重新可见。"
     DefensePlant.CACTUS -> "仙人掌发射尖刺，可攻击气球等空中僵尸。"
     DefensePlant.BLOVER -> "三叶草吹走气球等空中僵尸，并可驱散迷雾；本次只处理场上空中目标。"
     DefensePlant.SPLITPEA -> "分裂豆向前发射一颗豌豆；后方出现僵尸时，会向后连射两颗。"
     DefensePlant.STARFRUIT -> "杨桃从自身位置向左、上、下及右上/右下五个方向发射星星。"
-    DefensePlant.PUMPKIN -> "南瓜头套在已有植物外保护它；只能覆盖种植，不能单独放置。"
+    DefensePlant.PUMPKIN -> "可先放南瓜头，再在里面种植物，也可罩在已有植物外。南瓜头会先承受啃咬。"
     DefensePlant.MAGNET -> "磁力菇白天沉睡，需用咖啡豆唤醒；之后每 3 秒吸走本行附近最近的一件金属装备，也能吸掉已架设的梯子。可吸铁桶、铁门、橄榄球头盔、矿工镐、小丑盒和跳跳杆；路障不是金属，不会被吸走。"
-    DefensePlant.CABBAGE -> "卷心菜投手白天沉睡；唤醒后抛投卷心菜，攻击越过坚果墙后的僵尸。"
-    DefensePlant.FLOWERPOT -> "屋顶上的每株植物都需要花盆承载；先铺盆，再在同一格种植物。花盆不会替植物承受啃咬。"
-    DefensePlant.KERNEL -> "玉米投手白天沉睡；唤醒后投掷玉米，约 25% 概率改抛黄油，造成更高伤害并定身 5 秒。"
+    DefensePlant.CABBAGE -> "日夜都能抛投卷心菜，弹道可越过屋顶斜坡。"
+    DefensePlant.FLOWERPOT -> "草地、泳池岸边和屋顶都能放花盆。屋顶植物需要花盆承载，空盆也会被僵尸啃咬。"
+    DefensePlant.KERNEL -> "日夜都能抛投玉米，约 25% 概率改抛黄油，造成更高伤害并定身 5 秒。"
     DefensePlant.COFFEE -> "咖啡豆唤醒一株沉睡蘑菇；点选咖啡豆后再点蘑菇所在格，不额外占格。"
     DefensePlant.GARLIC -> "大蒜被啃食后会改变僵尸的行进路线。"
     DefensePlant.UMBRELLA -> "叶子保护伞保护周围 3×3 格的植物，挡住蹦极僵尸抓取和投篮僵尸的篮球。"
@@ -228,8 +228,8 @@ private fun DefensePlant.guideText() = when (this) {
     DefensePlant.TWINSUN -> "双子向日葵每个生产周期产出两份阳光；本模式对应两颗答题晶体。"
     DefensePlant.GLOOM -> "忧郁菇白天沉睡；唤醒后向自身及上下相邻行喷射近距离烟雾。"
     DefensePlant.CATTAIL -> "香蒲必须种在荷叶上；每轮发射两枚追踪尖刺，优先攻击空中僵尸。"
-    DefensePlant.WINTERMELON -> "冰西瓜投手白天沉睡；唤醒后抛出冰西瓜，攻击同一行 3×1 范围并减速命中者。"
-    DefensePlant.GOLDMAGNET -> "金盏花会产出星币；有金磁力菇时星币自动收集并换成阳光，不弹出答题题目。"
+    DefensePlant.WINTERMELON -> "由西瓜投手升级，日夜都能抛出冰西瓜，对同一行 3×1 范围造成伤害并减速。"
+    DefensePlant.GOLDMAGNET -> "由磁力菇升级，日夜都能自动收集金盏花产出的星币并换成阳光。"
     DefensePlant.SPIKEROCK -> "地刺王比地刺耐久和伤害更高；撞上冰车时摧毁车辆并保留下来。"
     DefensePlant.COB -> "两台同一行相邻的玉米投手可合成玉米加农炮；装填 34.75 秒后点选炮台和落点，造成 3×3 爆炸。"
     DefensePlant.IMITATER -> "选中模仿者后再选一张植物卡，模仿者会复制该卡并播放约 0.8 秒的面具变身动画。"
@@ -237,17 +237,18 @@ private fun DefensePlant.guideText() = when (this) {
 
 private fun DefensePlant.useText() = when (this) {
     DefensePlant.LILYPAD, DefensePlant.TANGLE, DefensePlant.SEASHROOM -> "只能部署在中间水域。普通植物要先在同格种荷叶。"
-    DefensePlant.CATTAIL -> "香蒲只能种在中央水域的荷叶上。"
-    DefensePlant.PUMPKIN -> "先在陆地或荷叶上种一株植物，再选南瓜头并点同一格。"
+    DefensePlant.CATTAIL -> "在中央水路的荷叶上升级，升级后替换荷叶。"
+    DefensePlant.PUMPKIN -> "陆地可直接种，屋顶先放花盆。水路在荷叶或香蒲上使用。玉米加农炮不能套南瓜头。"
     DefensePlant.COFFEE -> "先种任一沉睡蘑菇，再选咖啡豆并点蘑菇所在格。"
     DefensePlant.COB -> "先在同一行相邻种两株玉米投手，再选玉米加农炮卡并点其中一株升级。"
-    DefensePlant.IMITATER -> "先选模仿者，再点卡组中想复制的植物卡，最后点空格部署；费用和冷却按复制对象计算。"
-    DefensePlant.GRAVE -> "只在夜间墓园点击墓碑部署；没有墓碑的格子无法放置。"
-    DefensePlant.PLANTERN -> "灯笼草在夜间墓园照亮周围 5×5 格；三叶草可短暂清除全场迷雾。"
-    DefensePlant.FLOWERPOT -> "只在屋顶战场使用；先把花盆放在空格，再将其他植物种在盆上。"
-    DefensePlant.UMBRELLA -> "种在屋顶花盆上；覆盖周围 3×3 格，保护植物免受蹦极和篮球攻击。"
-    DefensePlant.GOLDMAGNET -> "与金盏花搭配；自动吸收金盏花产出的星币。"
-    else -> "选中卡片后点击空格部署；阳光不足、冷却中或地形不符时会提示原因。"
+    DefensePlant.IMITATER -> "先选模仿者，再选卡组中的普通植物。费用和冷却按复制对象计算。"
+    DefensePlant.GRAVE -> "点击有墓碑的格子部署。"
+    DefensePlant.PLANTERN -> "可在无雾战场种植。战场有雾时照亮周围 5×7 格。"
+    DefensePlant.FLOWERPOT -> "放在屋顶或陆地空格，之后可在盆内种植物。水面使用荷叶。"
+    DefensePlant.UMBRELLA -> "各战场按普通植物的地形规则种植，保护周围 3×3 格免受蹦极和篮球攻击。"
+    DefensePlant.SPIKEWEED -> "直接种在陆地上，屋顶、花盆、荷叶和水路无法部署。"
+    else -> upgradeBase?.let { "选中卡片后点击已有的${it.title}进行升级。" }
+        ?: "选中卡片后点击空格部署；阳光不足、冷却中或地形不符时会提示原因。"
 }
 
 private fun DefensePlant.counterText() = when (kind) {
@@ -284,7 +285,7 @@ private fun ZombieKind.guideText() = when (this) {
     ZombieKind.SHELL -> "路障僵尸的路障提供额外耐久，先于本体承受伤害。路障不是金属，磁力菇无法吸走；被击碎后只剩普通僵尸。"
     ZombieKind.VAULT -> "撑杆僵尸会跳过遇到的第一个植物，落地后失去撑杆并以普通速度前进。"
     ZombieKind.HEAVY -> "铁桶僵尸的铁桶提供大量额外耐久；铁桶可被打掉，也可被磁力菇吸走。"
-    ZombieKind.DASHER -> "高速僵尸是本项目原创单位，没有经典版对应角色；它以较高速度沿行推进。"
+    ZombieKind.DASHER -> "本项目原创单位。旗帜僵尸领头后，它才会随大波登场并快速沿行推进。"
     ZombieKind.NEWSPAPER -> "读报僵尸先由报纸吸收伤害；报纸被打掉后会停顿片刻，再进入愤怒状态并加速。报纸不是金属。"
     ZombieKind.SCREEN -> "铁门僵尸的金属铁门先承受普通豌豆伤害；大喷菇、投手、地刺和爆炸可绕过铁门直接伤本体，磁力菇能吸走铁门。夜间墓园会出现它。"
     ZombieKind.FOOTBALL -> "橄榄球僵尸移动很快，头盔提供额外耐久；头盔可被打掉或被磁力菇吸走。"
@@ -301,7 +302,7 @@ private fun ZombieKind.guideText() = when (this) {
     ZombieKind.POGO -> "跳跳僵尸会连续借跳跳杆越过普通植物；高坚果挡住它，磁力菇吸走跳杆后它失去跳跃并减速。"
     ZombieKind.YETI -> "雪人僵尸生命值高、速度较快；出现一段时间后会尝试向右撤离。"
     ZombieKind.BUNGEE -> "蹦极僵尸从空中垂下并抓走一株植物，然后飞回；叶子保护伞覆盖时会挡住它。"
-    ZombieKind.LADDER -> "扶梯僵尸把梯子架在遇到的植物上并越过；后续僵尸可沿梯子通过，磁力菇能移走已架好的梯子。"
+    ZombieKind.LADDER -> "扶梯僵尸把梯子架在坚果墙、高坚果或南瓜头上。其他植物照常啃咬，磁力菇能移走梯子。"
     ZombieKind.CATAPULT -> "投篮僵尸周期性向前方植物投篮球；叶子保护伞覆盖的植物不会受伤。"
     ZombieKind.GIANT -> "巨人僵尸生命值很高，会挥棒一击摧毁挡路植物；生命降至一半时把小鬼僵尸投进战场。"
     ZombieKind.IMP -> "小鬼僵尸体型小、生命较低但移动很快，常由巨人僵尸召唤。"

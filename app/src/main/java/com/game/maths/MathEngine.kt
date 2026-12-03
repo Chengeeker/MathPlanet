@@ -20,6 +20,72 @@ enum class AnswerMode(val label: String) {
     }
 }
 
+internal object AnswerExpression {
+    const val MAX_LENGTH = 32
+
+    fun evaluate(source: String): Double? {
+        if (source.isEmpty() || source.length > MAX_LENGTH) return null
+        val normalized = source.replace('−', '-').replace('×', '*').replace('÷', '/')
+        return Parser(normalized).parse()
+    }
+
+    private class Parser(private val source: String) {
+        private var position = 0
+
+        fun parse(): Double? {
+            val result = expression() ?: return null
+            return result.takeIf { position == source.length && it.isFinite() }
+        }
+
+        private fun expression(): Double? {
+            var value = term() ?: return null
+            while (position < source.length && source[position] in "+-") {
+                val operation = source[position++]
+                val next = term() ?: return null
+                value = (if (operation == '+') value + next else value - next)
+                if (!value.isFinite()) return null
+            }
+            return value
+        }
+
+        private fun term(): Double? {
+            var value = factor() ?: return null
+            while (position < source.length && source[position] in "*/") {
+                val operation = source[position++]
+                val next = factor() ?: return null
+                if (operation == '/' && next == 0.0) return null
+                value = if (operation == '*') value * next else value / next
+                if (!value.isFinite()) return null
+            }
+            return value
+        }
+
+        private fun factor(): Double? {
+            if (position >= source.length) return null
+            if (source[position] == '+' || source[position] == '-') {
+                val negative = source[position++] == '-'
+                val value = factor() ?: return null
+                return if (negative) -value else value
+            }
+            val start = position
+            var digits = 0
+            while (position < source.length && source[position].isDigit()) {
+                position++
+                digits++
+            }
+            if (position < source.length && source[position] == '.') {
+                position++
+                while (position < source.length && source[position].isDigit()) {
+                    position++
+                    digits++
+                }
+            }
+            if (digits == 0) return null
+            return source.substring(start, position).toDoubleOrNull()
+        }
+    }
+}
+
 data class GameSettings(
     val minNumber: Int = 0,
     val maxNumber: Int = 10,

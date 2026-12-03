@@ -15,8 +15,8 @@ android {
         applicationId = "com.game.maths"
         minSdk = 26
         targetSdk = 35
-        versionCode = 67
-        versionName = "2.0.16"
+        versionCode = 79
+        versionName = "2.0.28"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

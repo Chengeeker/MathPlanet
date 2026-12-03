@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -48,10 +49,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -59,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
+import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.atan2
 import kotlin.math.sin
@@ -72,6 +76,24 @@ private val DangerCoral = Color(0xFFF47C78)
 
 private fun DefenseBattlefield.roofSurfaceOffset(column: Float, cellH: Float) =
     if (roof) (5f - column).coerceIn(0f, 5f) * cellH * .048f else 0f
+
+private fun DefenseBattlefield.boardCellHeight(height: Float) =
+    height / (rowCount + if (roof) roofSurfaceOffset(0f, 1f) else 0f)
+
+private const val BATTLE_PLANT_RADIUS = .31f
+
+private fun plantStackOffset(layer: Int, base: DefensePlant?): Float {
+    val lift = when (base) {
+        DefensePlant.FLOWERPOT -> .15f
+        DefensePlant.LILYPAD -> .11f
+        else -> 0f
+    }
+    return when (layer) {
+        0 -> .14f
+        2 -> .16f - lift
+        else -> -lift
+    }
+}
 
 @Composable
 internal fun DefenseScreen(
@@ -235,9 +257,9 @@ internal fun DefenseScreen(
                     HudPill("♥ ${engine.lives}/5", DangerCoral)
                     if (engine.autoPickupCharges > 0) HudPill("自动收集 ×${engine.autoPickupCharges}", OrbitMint)
                     if (campaignLevel != null) HudPill("${campaignLevel.label} ${campaignLevel.title}", StarGold, SpaceInk)
-                    engine.campaignWarning()?.let { HudPill(it, DangerCoral, Color.White) }
+                    (engine.flagWarning() ?: engine.campaignWarning())?.let { HudPill(it, DangerCoral, Color.White) }
                     HudPill(engine.battlefield.title, Color(0xFF34486B), Color.White)
-                    HudPill("波 ${engine.elapsedMs / 45_000 + 1} · ${engine.elapsedMs / 60_000}:${(engine.elapsedMs / 1_000 % 60).toString().padStart(2, '0')}", Color(0xFF34486B), Color.White)
+                    HudPill("波 ${engine.attackWaveCount} · ${engine.elapsedMs / 60_000}:${(engine.elapsedMs / 1_000 % 60).toString().padStart(2, '0')}", Color(0xFF34486B), Color.White)
                 }
                 Box(Modifier.width(64.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(9.dp))
                     .background(if (engine.shovelMode) StarGold else Color(0xFFE8F2E9))
@@ -406,7 +428,7 @@ internal fun DefenseScreen(
                                 }
                                 statusTone = if (correct) OrbitMint else DangerCoral
                                 actionRevision++
-                            }, onAbandon = { engine.abandonQuestion(); statusMessage =
+                            }, onKeypadTap = { audio.keypadTap() }, onAbandon = { engine.abandonQuestion(); statusMessage =
                                 if (question.largeSun) "已放弃，大阳光消散" else "已放弃，这份阳光消散"
                                 statusTone = StarGold; actionRevision++ })
                     }
@@ -597,9 +619,17 @@ private fun DefenseBoard(
         .pointerInput(engine, enabled) {
             detectTapGestures { point ->
                 val cellW = size.width / 9f
-                val cellH = size.height / engine.battlefield.rowCount.toFloat()
+                val cellH = engine.battlefield.boardCellHeight(size.height.toFloat())
                 val pointerCol = (point.x / cellW).toInt().coerceIn(0, 8)
                 val pointerY = point.y - engine.battlefield.roofSurfaceOffset(pointerCol + .5f, cellH)
+                val pointerRow = (pointerY / cellH).toInt()
+                if (enabled && (engine.cobTargeting != null ||
+                        engine.selected == null && !engine.shovelMode && engine.plants.any {
+                            it.type == DefensePlant.COB && it.row == pointerRow && it.occupiesColumn(pointerCol)
+                        })) {
+                    onTapCell(pointerRow, pointerCol)
+                    return@detectTapGestures
+                }
                 val star = if (enabled) engine.stars.lastOrNull {
                     kotlin.math.abs(point.x - (it.col + .5f) * cellW) < cellW * .43f &&
                         kotlin.math.abs(point.y - ((it.row + .15f + it.progress.coerceIn(0f, 1f) * .35f) * cellH +
@@ -611,10 +641,22 @@ private fun DefenseBoard(
                             engine.battlefield.roofSurfaceOffset(it.x, cellH))) < cellH * .36f &&
                         !engine.isFogged(it.row, it.x.toInt().coerceIn(0, 8))
                 } else null
-                val plant = if (enabled && star == null && zombie == null && engine.selected == null && !engine.shovelMode) engine.plants.lastOrNull {
-                    kotlin.math.abs(point.x - (it.col + .5f) * cellW) < cellW * .36f &&
-                        kotlin.math.abs(point.y - ((it.row + .53f) * cellH +
-                            engine.battlefield.roofSurfaceOffset(it.col + .5f, cellH))) < cellH * .38f
+                val plant = if (enabled && star == null && zombie == null && engine.selected == null && !engine.shovelMode) {
+                    val field = engine.battlefield
+                    engine.plants.asSequence().filter { unit ->
+                        if (kotlin.math.abs(point.x - (unit.col + .5f) * cellW) >= cellW * .36f) return@filter false
+                        val base = engine.plants.firstOrNull {
+                            it.row == unit.row && it.col == unit.col && it.stackLayer == 0
+                        }?.let { it.disguiseType ?: it.type } ?: DefensePlant.LILYPAD.takeIf {
+                            unit.row in field.waterRows && engine.plants.any { other ->
+                                other.row == unit.row && other.col == unit.col && other.type == DefensePlant.CATTAIL
+                            }
+                        }
+                        val y = (unit.row + .53f) * cellH + field.roofSurfaceOffset(unit.col + .5f, cellH) +
+                            min(cellW, cellH) * plantStackOffset(unit.stackLayer, base)
+                        val halfHeight = if (unit.stackLayer == 2) .18f else .33f
+                        kotlin.math.abs(point.y - y) < cellH * halfHeight
+                    }.maxByOrNull { it.stackLayer }
                 } else null
                 when {
                     star != null -> onTapStar(star.id)
@@ -628,7 +670,7 @@ private fun DefenseBoard(
         val cellW = size.width / 9f
         val field = engine.battlefield
         val rowCount = field.rowCount
-        val cellH = size.height / rowCount
+        val cellH = field.boardCellHeight(size.height)
         val base = when {
             field.roof && field.night -> Color(0xFF272B39)
             field.roof -> Color(0xFF6F4038)
@@ -767,9 +809,43 @@ private fun DefenseBoard(
         engine.mowerRows.forEach { row ->
             drawLawnMower(Offset(cellW * .1f, (row + .84f) * cellH), cellW * .28f, cellH * .22f)
         }
-        engine.plants.sortedBy { if (it.type == DefensePlant.FLOWERPOT) 0 else 1 }
-            .forEach { plant -> drawPlant(plant, cellW, cellH, frame,
-                field.roofSurfaceOffset(plant.col + .5f, cellH)) }
+        var potCells = 0L
+        var padCells = 0L
+        var plantedCells = 0L
+        var protectedCells = 0L
+        for (plant in engine.plants) {
+            val cell = 1L shl (plant.row * 9 + plant.col)
+            when (plant.stackLayer) {
+                0 -> if ((plant.disguiseType ?: plant.type) == DefensePlant.FLOWERPOT) {
+                    potCells = potCells or cell
+                } else {
+                    padCells = padCells or cell
+                }
+                1 -> {
+                    plantedCells = plantedCells or cell
+                    if (plant.type == DefensePlant.CATTAIL) padCells = padCells or cell
+                }
+                2 -> protectedCells = protectedCells or cell
+            }
+        }
+        fun baseAt(cell: Long) = when {
+            potCells and cell != 0L -> DefensePlant.FLOWERPOT
+            padCells and cell != 0L -> DefensePlant.LILYPAD
+            else -> null
+        }
+        val cellSize = min(cellW, cellH)
+        for (layer in 0..2) for (plant in engine.plants) {
+            if (plant.stackLayer != layer) continue
+            val cell = 1L shl (plant.row * 9 + plant.col)
+            val stackY = plantStackOffset(layer, baseAt(cell)) * cellSize
+            val covered = when (layer) {
+                0 -> (plantedCells or protectedCells) and cell != 0L
+                1 -> protectedCells and cell != 0L
+                else -> false
+            }
+            drawPlant(plant, cellW, cellH, frame, field.roofSurfaceOffset(plant.col + .5f, cellH) + stackY,
+                showHealth = !covered)
+        }
         engine.shots.forEach { shot ->
             val shotColor = when {
                 shot.butter -> Color(0xFFFFE7A1)
@@ -784,8 +860,25 @@ private fun DefenseBoard(
                 shot.targetKind == PlantKind.CATTAIL -> Color(0xFF65D9D0)
                 else -> Color(0xFF72C94A)
             }
-            val point = Offset(shot.x * cellW, (shot.lane + .5f - shot.arcOffsetCells) * cellH +
-                field.roofSurfaceOffset(shot.x, cellH))
+            var pointX = shot.x * cellW
+            var launchY = 0f
+            var scoopWeight = 0f
+            if (shot.targetKind == PlantKind.LOB || shot.targetKind == PlantKind.LOB_SLOW) {
+                // Blend the draw position from the scoop into the existing hit path.
+                val travel = if (shot.flightDurationMs > 0L) shot.flightElapsedMs * shot.speed
+                    else abs(shot.x - shot.launchX)
+                scoopWeight = (1f - travel / .7f).coerceIn(0f, 1f)
+                if (scoopWeight > 0f) {
+                    val sourceCell = 1L shl (shot.row * 9 + shot.sourceCol)
+                    val plantRadius = cellSize * BATTLE_PLANT_RADIUS
+                    val scoopX = (shot.sourceCol + .5f) * cellW + PULT_AMMO_X * plantRadius
+                    pointX += (scoopX - shot.launchX * cellW) * scoopWeight
+                    launchY = (.03f * cellH + PULT_AMMO_Y * plantRadius +
+                        plantStackOffset(1, baseAt(sourceCell)) * cellSize) * scoopWeight
+                }
+            }
+            val point = Offset(pointX, (shot.lane + .5f - shot.arcOffsetCells) * cellH + launchY +
+                field.roofSurfaceOffset(pointX / cellW, cellH))
             if (shot.homing || shot.sourceType == DefensePlant.CACTUS) {
                 val angle = atan2((shot.targetLane - shot.lane) * cellH, (shot.targetX - shot.x) * cellW)
                 val length = min(cellW, cellH) * if (shot.homing) .27f else .2f
@@ -817,12 +910,13 @@ private fun DefenseBoard(
                 }
                 drawPath(star, shotColor)
             } else {
-                val radius = min(cellW, cellH) * when (shot.sourceType) {
+                val flightRadius = cellSize * when (shot.sourceType) {
                     DefensePlant.CABBAGE, DefensePlant.KERNEL -> .13f
                     DefensePlant.MELON, DefensePlant.WINTERMELON -> .19f
                     DefensePlant.COB -> .25f
                     else -> .09f
                 }
+                val radius = flightRadius + (cellSize * BATTLE_PLANT_RADIUS * .24f - flightRadius) * scoopWeight
                 drawCircle(shotColor.copy(alpha = .32f), radius * 1.65f, point)
                 drawCircle(shotColor, radius, point)
                 if (shot.targetKind == PlantKind.PIERCE) {
@@ -877,15 +971,10 @@ private fun DefenseBoard(
         }
         if (field.fog) for (r in 0 until rowCount) for (c in 0..8) if (engine.isFogged(r, c)) {
             val offset = field.roofSurfaceOffset(c + .5f, cellH)
-            drawRoundRect(Color(0x77AFB9C3), Offset(c * cellW, r * cellH + offset),
+            drawRoundRect(if (c == engine.fogStartColumn) Color(0xD9B9C3CC) else Color(0xF2B9C3CC),
+                Offset(c * cellW, r * cellH + offset),
                 androidx.compose.ui.geometry.Size(cellW, cellH),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(7f))
-            drawCircle(Color(0x40FFFFFF), min(cellW, cellH) * .28f,
-                Offset((c + .25f + (frame % 20) * .02f) * cellW,
-                    (r + .38f) * cellH + offset))
-            drawCircle(Color(0x337FE0E4), min(cellW, cellH) * .22f,
-                Offset((c + .76f - (frame % 24) * .012f) * cellW,
-                    (r + .7f) * cellH + offset))
         }
         engine.explosions.forEach { blast ->
             val progress = (1f - blast.remainingMs / blast.durationMs).coerceIn(0f, 1f)
@@ -931,8 +1020,10 @@ private fun DefenseBoard(
                 DefenseEffectKind.MOWER -> {
                     val mowerX = (-.12f + 9.25f * progress) * cellW
                     val mowerY = (blast.row + .84f) * cellH
-                    drawLine(Color(0x9979D35B).copy(alpha = fade), Offset(0f, mowerY + cellH * .1f),
-                        Offset(mowerX, mowerY + cellH * .12f), strokeWidth = cellH * .3f)
+                    drawLine(Color(0x99F4D49A).copy(alpha = fade),
+                        Offset(mowerX - cellW * .28f, mowerY + cellH * .08f),
+                        Offset(mowerX - cellW * .08f, mowerY + cellH * .08f),
+                        strokeWidth = cellH * .035f)
                     drawLawnMower(Offset(mowerX, mowerY), cellW * .35f, cellH * .25f)
                 }
                 else -> {
@@ -987,7 +1078,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLawnMower(
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlant(
-    plant: DefensePlantUnit, cellW: Float, cellH: Float, frame: Int, surfaceYOffset: Float = 0f
+    plant: DefensePlantUnit, cellW: Float, cellH: Float, frame: Int, surfaceYOffset: Float,
+    showHealth: Boolean
 ) {
     val pulse = if (plant.attackMs > 0) .06f * sin(frame * .8f) else 0f
     val jump = if (plant.type == DefensePlant.SQUASH && plant.activated)
@@ -998,13 +1090,31 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlant(
     val growth = if (plant.type == DefensePlant.SUNSHROOM) {
         if (plant.ageMs >= 120_000L) 1.16f else .8f
     } else 1f
-    val baseRadius = min(cellW, cellH) * .31f * pop * growth * (1f + pulse)
-    if (plant.frightened) drawCircle(Color(0xFF665078), baseRadius * .72f, center)
-    val radius = baseRadius * if (plant.frightened) .36f else 1f
+    val baseRadius = min(cellW, cellH) * BATTLE_PLANT_RADIUS * pop * growth * (1f + pulse)
+    val radius = baseRadius
     val biteProgress = if (plant.type == DefensePlant.CHOMPER && plant.attackMs > 0)
         1f - plant.attackMs / CHOMPER_BITE_MS.toFloat() else 0f
-    val actionProgress = if (plant.attackMs > 0) .5f + .5f * sin(frame * .9f) else 0f
-    drawPlantGlyph(plant.type, center, radius, biteProgress, actionProgress, frame)
+    val actionProgress = if (plant.attackMs <= 0) 0f else when (plant.type.kind) {
+        PlantKind.LOB, PlantKind.LOB_SLOW -> (1f - plant.attackMs / 260f).coerceIn(.001f, 1f)
+        PlantKind.UMBRELLA -> (plant.attackMs / 480f).coerceIn(0f, 1f)
+        else -> .5f + .5f * sin(frame * .9f)
+    }
+    if (plant.frightened) {
+        scale(.9f, .42f, pivot = center + Offset(0f, radius * .87f)) {
+            drawPlantGlyph(plant.type, center, radius, phase = frame)
+        }
+    } else if (plant.type == DefensePlant.PUMPKIN) {
+        scale(1.32f, .57f, pivot = center) {
+            drawPlantGlyph(plant.type, center, radius, biteProgress, actionProgress, frame)
+        }
+    } else {
+        val ready = when (plant.type) {
+            DefensePlant.MINE -> plant.armed
+            DefensePlant.COB -> plant.elapsedMs >= plant.type.intervalMs
+            else -> true
+        }
+        drawPlantGlyph(plant.type, center, radius, biteProgress, actionProgress, frame, ready = ready)
+    }
     if (plant.transformingMs > 0L) {
         val progress = (1f - plant.transformingMs / 800f).coerceIn(0f, 1f)
         val reveal = radius * (.16f + .72f * progress)
@@ -1018,11 +1128,14 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlant(
         drawCircle(Color(0xAA78859A), radius * .32f, Offset(center.x + radius * .62f, center.y - radius * .72f))
         drawCircle(Color(0xFFDDE8F3), radius * .13f, Offset(center.x + radius * .62f, center.y - radius * .72f))
     }
-    val hp = (plant.health.toFloat() / plant.type.health).coerceIn(0f, 1f)
-    drawLine(Color(0xFF34415B), Offset(center.x - radius, center.y + radius * 1.2f),
-        Offset(center.x + radius, center.y + radius * 1.2f), strokeWidth = 3f)
-    drawLine(OrbitMint, Offset(center.x - radius, center.y + radius * 1.2f),
-        Offset(center.x - radius + radius * 2 * hp, center.y + radius * 1.2f), strokeWidth = 3f)
+    if (showHealth) {
+        val hp = (plant.health.toFloat() / plant.type.health).coerceIn(0f, 1f)
+        val hpY = center.y + radius * if (plant.stackLayer == 1) 1.2f else 1f
+        drawLine(Color(0xFF34415B), Offset(center.x - radius, hpY),
+            Offset(center.x + radius, hpY), strokeWidth = 3f)
+        drawLine(OrbitMint, Offset(center.x - radius, hpY),
+            Offset(center.x - radius + radius * 2 * hp, hpY), strokeWidth = 3f)
+    }
     if (plant.type.kind == PlantKind.MINE && !plant.armed) {
         drawCircle(Color.White, radius * .18f, center)
         drawArc(Color(0xFFFFE08A), -90f, 360f * (plant.elapsedMs / MINE_ARMING_MS.toFloat()).coerceIn(0f, 1f),
@@ -1069,6 +1182,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
     zombie: DefenseZombieUnit, cellW: Float, cellH: Float, frame: Int, field: DefenseBattlefield
 ) {
     val surfaceYOffset = field.roofSurfaceOffset(zombie.x, cellH)
+    if (zombie.mowerCrushedMs > 0) {
+        val center = Offset(zombie.x * cellW, (zombie.row + .77f) * cellH + surfaceYOffset)
+        val radius = min(cellW, cellH) * .3f
+        drawOval(Color(0xFF697B48), Offset(center.x - radius, center.y - radius * .3f),
+            androidx.compose.ui.geometry.Size(radius * 2f, radius * .6f))
+        drawOval(Color(0xFFB6C17A), Offset(center.x - radius * .8f, center.y - radius * .18f),
+            androidx.compose.ui.geometry.Size(radius * 1.6f, radius * .36f))
+        drawCircle(Color(0xFF4C5838), radius * .08f, Offset(center.x - radius * .3f, center.y))
+        drawCircle(Color(0xFF4C5838), radius * .08f, Offset(center.x + radius * .25f, center.y))
+        return
+    }
     val swallowed = if (zombie.swallowedMs > 0)
         (1f - zombie.swallowedMs / CHOMPER_BITE_MS.toFloat()).coerceIn(0f, 1f) else 0f
     if (zombie.underground) {
@@ -1081,16 +1205,18 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
     val jump = if (zombie.jumpingMs > 0) sin((1f - zombie.jumpingMs / 800f).coerceIn(0f, 1f) * Math.PI).toFloat() else 0f
     val bob = if (zombie.type.behavior == ZombieBehavior.AIRBORNE || zombie.type.behavior == ZombieBehavior.BUNGEE)
         sin(frame * .15f) * .12f else 0f
-    val start = Offset(zombie.x * cellW, (zombie.row + .53f - jump * .45f - bob) * cellH + surfaceYOffset)
-    val target = Offset((zombie.swallowedByCol + .5f) * cellW,
-        (zombie.row + .48f) * cellH + field.roofSurfaceOffset(zombie.swallowedByCol + .5f, cellH))
-    val center = Offset(start.x + (target.x - start.x) * swallowed, start.y + (target.y - start.y) * swallowed)
     val sizeScale = when (zombie.type) {
         ZombieKind.GIANT, ZombieKind.BOSS -> .35f
         ZombieKind.IMP -> .2f
         else -> .28f
     }
     val radius = min(cellW, cellH) * sizeScale * (1f - swallowed * .82f)
+    val spriteY = (zombie.row + .53f - jump * .45f - bob) * cellH + surfaceYOffset
+    val start = Offset(zombie.x * cellW,
+        if (zombie.type == ZombieKind.BALLOON) spriteY.coerceAtLeast(radius * 1.82f) else spriteY)
+    val target = Offset((zombie.swallowedByCol + .5f) * cellW,
+        (zombie.row + .48f) * cellH + field.roofSurfaceOffset(zombie.swallowedByCol + .5f, cellH))
+    val center = Offset(start.x + (target.x - start.x) * swallowed, start.y + (target.y - start.y) * swallowed)
     drawZombieGlyph(zombie.type, center, radius,
         poleConsumed = zombie.type.behavior == ZombieBehavior.VAULT && zombie.jumped,
         armorRemaining = zombie.armor,
@@ -1101,6 +1227,14 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
         gearLostMs = zombie.gearLostMs,
         targetX = if (zombie.targetCol >= 0) zombie.targetCol + .5f - zombie.x else -1f,
         targetRow = if (zombie.targetRow in 0 until field.rowCount) zombie.targetRow - zombie.row else -1, phase = frame)
+    if (zombie.row in field.waterRows && zombie.type in FLOAT_VARIANT_ZOMBIES) {
+        val ring = Offset(center.x - radius * .78f, center.y + radius * .37f)
+        val ringSize = androidx.compose.ui.geometry.Size(radius * 1.56f, radius * .62f)
+        drawArc(Color(0xFFE8A34D), 0f, 180f, false, ring, ringSize,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(radius * .2f))
+        drawArc(Color(0xFFFFD775), 10f, 160f, false, ring, ringSize,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(radius * .1f))
+    }
     zombie.capturedPlantType?.let { carried ->
         val carryBob = sin(frame * .24f) * radius * .08f
         drawPlantGlyph(carried, Offset(center.x + radius * .15f, center.y + radius * 1.08f + carryBob),
@@ -1154,36 +1288,93 @@ private fun DrawScope.drawStarFlight(
 @Composable
 private fun BoxScope.DefenseQuestionPanel(
     problem: MathProblem, reward: Int, difficulty: DefenseDifficulty, answerMode: AnswerMode,
-    largeSun: Boolean, challengeHint: String?, onAnswer: (Int) -> Unit, onAbandon: () -> Unit
+    largeSun: Boolean, challengeHint: String?, onAnswer: (Double) -> Unit,
+    onKeypadTap: () -> Unit, onAbandon: () -> Unit
 ) {
-    Column(Modifier.align(Alignment.Center).fillMaxWidth(.72f)
+    var typed by remember(problem) { mutableStateOf("") }
+    val answer = AnswerExpression.evaluate(typed)
+    val configuration = LocalConfiguration.current
+    val phoneLayout = configuration.smallestScreenWidthDp < 600
+    Column(Modifier.align(Alignment.Center).fillMaxWidth(if (phoneLayout) .94f else .72f)
+        .widthIn(max = if (phoneLayout) 680.dp else 760.dp)
+        .heightIn(max = if (phoneLayout) (configuration.screenHeightDp - 8).coerceIn(280, 380).dp else 500.dp)
         .clip(RoundedCornerShape(23.dp)).background(Color(0xFFF8F2E2))
-        .border(3.dp, StarGold, RoundedCornerShape(23.dp)).padding(16.dp),
+        .border(3.dp, StarGold, RoundedCornerShape(23.dp))
+        .verticalScroll(rememberScrollState()).padding(if (phoneLayout) 10.dp else 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("答对领取 $reward 阳光", color = SpaceInk, fontSize = 17.sp, fontWeight = FontWeight.Black,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (phoneLayout) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("答对领取 $reward 阳光", color = SpaceInk, fontSize = 14.sp,
+                    fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                DefenseAnswerKey("放弃", Color(0xFFE5EAF1), Color(0xFF9AA8BC),
+                    Modifier.width(54.dp).height(28.dp)) { onAbandon() }
+            }
+        } else {
+            Text("答对领取 $reward 阳光", color = SpaceInk, fontSize = 16.sp, fontWeight = FontWeight.Black,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         if (largeSun) Text("☀ 大阳光挑战 · ${challengeHint.orEmpty()}", color = Color(0xFF9C6500),
-            fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(problem.expression, color = SpaceInk, fontSize = 29.sp, fontWeight = FontWeight.Black,
-            modifier = Modifier.padding(vertical = 10.dp))
+            fontSize = if (phoneLayout) 10.sp else 12.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(problem.expression, color = SpaceInk, fontSize = if (phoneLayout) 22.sp else 26.sp,
+            fontWeight = FontWeight.Black,
+            modifier = Modifier.padding(vertical = if (phoneLayout) 4.dp else 6.dp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (answerMode == AnswerMode.MULTIPLE_CHOICE) {
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 problem.choices.forEach { choice ->
-                    Button(onClick = { onAnswer(choice) }, colors = ButtonDefaults.buttonColors(containerColor = Color.White)) {
+                    Button(onClick = { onAnswer(choice.toDouble()) }, colors = ButtonDefaults.buttonColors(containerColor = Color.White)) {
                         Text(choice.toString(), color = SpaceInk, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         } else {
-            var typed by remember(problem) { mutableStateOf("") }
-            androidx.compose.material3.OutlinedTextField(
-                value = typed,
-                onValueChange = { typed = it.filter(Char::isDigit).take(7) },
-                label = { Text("输入答案") }, singleLine = true
+            Box(Modifier.fillMaxWidth().padding(top = if (phoneLayout) 4.dp else 0.dp)
+                .height(if (phoneLayout) 32.dp else 42.dp).clip(RoundedCornerShape(13.dp))
+                .background(Color.White).border(2.dp, Color(0xFFD8C9A7), RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center) {
+                Text(typed.ifEmpty { "输入答案" }, color = if (typed.isEmpty()) Color(0xFF8792A2) else SpaceInk,
+                    fontSize = if (phoneLayout) 20.sp else 23.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            val keyRows = listOf(
+                listOf("7", "8", "9", "÷"),
+                listOf("4", "5", "6", "×"),
+                listOf("1", "2", "3", "−"),
+                listOf("⌫", "0", ".", "+")
             )
-            Button(onClick = { typed.toIntOrNull()?.let(onAnswer) }, enabled = typed.toIntOrNull() != null,
-                colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
-                Text("提交", color = SpaceInk)
+            keyRows.forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { key ->
+                        val operator = key in setOf("+", "−", "×", "÷")
+                        val fill = when {
+                            operator -> Color(0xFFE4F2E9)
+                            key == "⌫" -> Color(0xFFE5EFFC)
+                            else -> Color.White
+                        }
+                        DefenseAnswerKey(key, fill,
+                            if (operator) OrbitMint else Color(0xFFD8C9A7),
+                            Modifier.weight(1f).height(if (phoneLayout) 36.dp else 44.dp)) {
+                            onKeypadTap()
+                            typed = if (key == "⌫") typed.dropLast(1)
+                                else if (typed.length < AnswerExpression.MAX_LENGTH) typed + key else typed
+                        }
+                    }
+                }
+                Spacer(Modifier.height(if (phoneLayout) 3.dp else 4.dp))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DefenseAnswerKey("清空", Color(0xFFFFE8DF), Color(0xFFE9B29B),
+                    Modifier.weight(1f).height(if (phoneLayout) 36.dp else 44.dp)) {
+                    onKeypadTap()
+                    typed = ""
+                }
+                DefenseAnswerKey("提交答案", StarGold, Color(0xFFE6AD3B),
+                    Modifier.weight(2f).height(if (phoneLayout) 36.dp else 44.dp), enabled = answer != null) {
+                    answer?.let(onAnswer)
+                }
             }
         }
         Text(when (difficulty) {
@@ -1191,9 +1382,27 @@ private fun BoxScope.DefenseQuestionPanel(
             DefenseDifficulty.HARD -> "轨道仍在运行，尽快作答"
             DefenseDifficulty.NIGHTMARE -> "噩梦模式：轨道运行，答错扣 25 阳光"
         },
-            color = if (difficulty.keepsRunningWhileAnswering) DangerCoral else SpaceInk, fontSize = 12.sp)
-        Button(onClick = onAbandon, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A7891))) {
-            Text("放弃这份阳光", color = Color.White)
+            color = if (difficulty.keepsRunningWhileAnswering) DangerCoral else SpaceInk,
+            fontSize = if (phoneLayout) 9.sp else 11.sp,
+            modifier = Modifier.padding(top = if (phoneLayout) 1.dp else 3.dp))
+        if (!phoneLayout) {
+            Button(onClick = onAbandon, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A7891))) {
+                Text("放弃这份阳光", color = Color.White)
+            }
         }
+    }
+}
+
+@Composable
+private fun DefenseAnswerKey(
+    label: String, fill: Color, stroke: Color, modifier: Modifier,
+    enabled: Boolean = true, onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(modifier.clip(shape).background(fill.copy(alpha = if (enabled) 1f else .48f))
+        .border(1.dp, stroke, shape).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Text(label, color = SpaceInk, fontSize = if (label.length > 1) 13.sp else 18.sp,
+            fontWeight = FontWeight.Black, maxLines = 1)
     }
 }
