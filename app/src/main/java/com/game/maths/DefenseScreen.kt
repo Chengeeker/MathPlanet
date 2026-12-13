@@ -620,7 +620,7 @@ private fun DefenseSetup(
         if (campaignLevel == null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("场景", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            DefenseBattlefield.entries.filter { campaignLevel == null }.forEach { option ->
+            DefenseBattlefield.entries.forEach { option ->
                 Column(Modifier.width(132.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                     .background(if (option == battlefield) StarGold else Color(0xFF29395C))
                     .clickable { if (option != battlefield) { onBattlefield(option); audio.tap() } }

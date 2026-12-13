@@ -184,19 +184,24 @@ class DefenseSpecialTest {
                 game.step(100L, difficulty)
                 if (game.finished) break
                 if (frame % 20 != 0) continue
-                val card = battle.cards.firstOrNull { mech.active && it.plant == mech.kind.counter }
-                    ?: battle.cards.firstOrNull { it.plant in setOf(DefensePlant.CABBAGE, DefensePlant.KERNEL, DefensePlant.MELON) }
-                    ?: continue
+                val counter = battle.cards.firstOrNull { mech.active && it.plant == mech.kind.counter }
+                val cell = game.plants.filter { it.type == DefensePlant.FLOWERPOT }.sortedBy { it.col }
+                    .firstOrNull { pot -> game.plants.none { it.row == pot.row && it.col == pot.col && it.stackLayer > 0 } }
+                if (counter == null && cell == null) continue
+                val card = counter ?: battle.cards.firstOrNull {
+                    it.plant in setOf(DefensePlant.CABBAGE, DefensePlant.KERNEL, DefensePlant.MELON)
+                } ?: continue
                 game.tapSupply(card, GameSettings())
-                assertTrue(game.answer(game.question!!.problem.answer.toDouble(), difficulty))
-                if (card.plant == mech.kind.counter) {
-                    game.tapCell(mech.row, 0)
+                val problem = checkNotNull(game.question).problem
+                game.runFor(1800, difficulty)
+                if (game.finished) break
+                assertTrue(game.answer(problem.answer.toDouble(), difficulty))
+                if (counter != null) {
+                    assertTrue(game.tapCell(mech.row, 0).startsWith("已化解"))
                     fired++
                 } else {
-                    val cell = game.plants.filter { it.type == DefensePlant.FLOWERPOT }.sortedBy { it.col }
-                        .firstOrNull { pot -> game.plants.none { it.row == pot.row && it.col == pot.col && it.stackLayer > 0 } }
-                        ?: continue
-                    game.tapCell(cell.row, cell.col)
+                    checkNotNull(cell)
+                    assertTrue(game.tapCell(cell.row, cell.col).startsWith("已种下"))
                     count++
                 }
             }

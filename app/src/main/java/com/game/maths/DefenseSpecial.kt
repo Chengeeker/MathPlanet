@@ -196,6 +196,7 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
         private set
     private var issued = 0
     private var nextCardAt = 0L
+    private var started = false
     private var replaceCounterAt = 0L
     private var nextEnemyAt = if (rule == DefenseRule.TAP) 2_000L else 5_000L
     private var enemies = 0
@@ -207,6 +208,8 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
     val goal get() = when (rule) { DefenseRule.BOWLING -> 10; DefenseRule.TAP -> 15; DefenseRule.VASE -> 3; else -> 5 }
 
     fun start(game: DefenseEngine) {
+        if (started) return
+        started = true
         if (rule == DefenseRule.TAP) {
             game.gravestones.clear()
             repeat(5) { game.gravestones += it to (5 + it % 3) }
@@ -260,6 +263,15 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
 
     fun step(game: DefenseEngine, dt: Long) {
         val time = game.elapsedMs
+        val needsPot = game.battlefield.roof && time >= nextCardAt &&
+            cards.none { it.plant == DefensePlant.FLOWERPOT } &&
+            game.plants.none { pot -> pot.type == DefensePlant.FLOWERPOT && game.plants.none {
+                it.row == pot.row && it.col == pot.col && it.stackLayer > 0
+            } }
+        if (needsPot) {
+            cards.add(0, SupplyCard(DefensePlant.FLOWERPOT, time))
+            nextCardAt = time + 6_000L
+        }
         if (time >= nextCardAt && cards.size < 6 &&
             (rule != DefenseRule.VASE || cards.isEmpty())) deliver(time)
         mech?.step(game, dt, random, this)
