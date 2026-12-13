@@ -166,13 +166,12 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
                     slot.animateTo(index.toFloat(), tween(if (entering) 460 else 320))
                 }
                 val isPicked = card === picked
-                val name = rule.label(card.plant)
                 val state = when {
                     !card.unlocked -> "未解锁"
                     isPicked -> "已选中"
                     else -> "已解锁"
                 }
-                val label = if (card.plant == DefensePlant.GRAVE) "星锤 ×${card.uses}" else name
+                val label = card.label(rule)
                 val tint = when { isPicked -> gold; card.unlocked -> mint; else -> Color(0xFFD1D9E5) }
                 val shape = RoundedCornerShape(9.dp)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).graphicsLayer {
@@ -185,7 +184,11 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
                     .clearAndSetSemantics { contentDescription = "$label，$state"; selected = isPicked }
                     .padding(horizontal = 2.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    SupplyIcon(card.plant, rule, Modifier.size(27.dp))
+                    when {
+                        card.attacker != null -> ZombiePortrait(card.attacker, Modifier.size(27.dp))
+                        card.tool != null -> GardenToolIcon(card.tool)
+                        else -> SupplyIcon(card.plant, rule, Modifier.size(27.dp))
+                    }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(label, fontSize = if (label.length > 4) 9.sp else 10.sp, lineHeight = 13.sp,
                             color = ink, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
@@ -215,7 +218,7 @@ internal fun DrawScope.drawSpecialBoard(battle: SpecialBattle, game: DefenseEngi
         drawLine(ink, c - Offset(.21f * r, .34f * r), c + Offset(.21f * r, -.34f * r), .05f * r, StrokeCap.Round)
         if (game.plants.any { it.type == DefensePlant.PLANTERN && abs(it.row - vase.row) <= 2 && abs(it.col - vase.col) <= 2 }) {
             if (vase.card != null) drawPlantGlyph(vase.card, c, r * .21f)
-            else drawZombieGlyph(if (vase.row == 2) ZombieKind.YETI else ZombieKind.DRIFTER, c, r * .19f)
+            else drawZombieGlyph(vase.enemy, c, r * .19f)
         } else {
             drawCircle(ink, .13f * r, c, style = Stroke(.05f * r))
             drawCircle(Color.White, .05f * r, c)

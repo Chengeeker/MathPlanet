@@ -61,20 +61,32 @@ internal enum class DefenseRule(val title: String, val help: String, val rotatio
     }
 }
 
-internal class SupplyCard(val plant: DefensePlant, val arrivedAt: Long) {
+internal class SupplyCard(val plant: DefensePlant, val arrivedAt: Long,
+                          val tool: GardenTool? = null, val attacker: ZombieKind? = null,
+                          val price: Int = 0) {
     var problem: MathProblem? = null
     var unlocked = false
     var mistakes = 0
-    var uses = if (plant == DefensePlant.GRAVE) HAMMER_USES else 1
+    var uses = tool?.charges ?: if (plant == DefensePlant.GRAVE) HAMMER_USES else 1
+    fun label(rule: DefenseRule): String {
+        val name = tool?.title ?: attacker?.title?.removeSuffix("僵尸") ?: rule.label(plant)
+        return when {
+            price > 0 -> "$name · $price"
+            tool != null && tool.charges > 1 -> "$name ×$uses"
+            rule == DefenseRule.TAP -> "星锤 ×$uses"
+            else -> name
+        }
+    }
 }
 
-internal enum class NutKind(val title: String) { NORMAL("普通坚果"), EXPLOSIVE("爆炸坚果") }
+internal enum class NutKind(val title: String) { NORMAL("普通坚果"), EXPLOSIVE("爆炸坚果"), GIANT("贯穿巨球") }
 
 // Reuse the two existing deck slots only in bowling. Neither deploys its normal plant.
 internal val DefensePlant.bowlingKind: NutKind
     get() = when (this) {
         DefensePlant.WALL -> NutKind.NORMAL
         DefensePlant.CHERRY -> NutKind.EXPLOSIVE
+        DefensePlant.TALLNUT -> NutKind.GIANT
         else -> error("Invalid bowling card")
     }
 
@@ -125,7 +137,8 @@ internal class RollingNut(var row: Int, val kind: NutKind) {
     }
 }
 
-internal data class StarVase(val row: Int, val col: Int, val card: DefensePlant?, val marked: Boolean)
+internal data class StarVase(val row: Int, val col: Int, val card: DefensePlant?, val marked: Boolean,
+                             val enemy: ZombieKind = if (row == 2) ZombieKind.YETI else ZombieKind.DRIFTER)
 internal data class AirDrop(val row: Int, val col: Int, val due: Long, val thief: Boolean)
 
 internal enum class OrbKind(val label: String, val counter: DefensePlant) {
@@ -133,14 +146,13 @@ internal enum class OrbKind(val label: String, val counter: DefensePlant) {
 }
 
 /** A fixed multi-lane target. It never enters the walkers list or the bite, swallow and mower code. */
-internal class RoofMech {
+internal class RoofMech(val maxHealth: Int = 6_400) {
     companion object {
         const val ORB_START_X = 7.4f
         const val CHARGE_MS = 5_000L
         private const val ROLL_MS = 10_000L
     }
 
-    val maxHealth = 6_400
     var health = maxHealth
         private set
     val phase get() = 1 + (4 * (maxHealth - health) / maxHealth).coerceAtMost(3)
@@ -208,7 +220,8 @@ internal class RoofMech {
                 else -> ZombieKind.DRIFTER
             }
             game.specialEnemy(type, lane, 7.1f)
-            if (phase == 3) game.specialEnemy(ZombieKind.DRIFTER, (lane + 1) % 5, 7.1f)
+            if (phase == 3 || maxHealth > 6_400 && phase >= 2)
+                game.specialEnemy(ZombieKind.DRIFTER, (lane + 1) % 5, 7.1f)
             summons++
             nextSummon = time + when (phase) { 2 -> 10_000L; 3 -> 9_000L; else -> 13_000L }
         }
@@ -251,11 +264,11 @@ internal class RoofMech {
     }
 }
 
-internal class SpecialBattle(val rule: DefenseRule, private val random: Random) {
+internal class SpecialBattle(val rule: DefenseRule, private val random: Random, val level: GardenLevel? = null) {
     val cards = mutableListOf<SupplyCard>()
     val nuts = mutableListOf<RollingNut>()
     val vases = mutableListOf<StarVase>()
-    val mech = if (rule == DefenseRule.FINALE) RoofMech() else null
+    val mech = if (rule == DefenseRule.FINALE) RoofMech(if (level == null) 6_400 else 7_600) else null
     var drop: AirDrop? = null
         private set
     var picked: SupplyCard? = null
@@ -275,16 +288,22 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
     val usesWaves = rule in listOf(DefenseRule.DAY, DefenseRule.NIGHT, DefenseRule.POOL,
         DefenseRule.STORM, DefenseRule.RAID, DefenseRule.MINI)
     val actionOnly get() = rule == DefenseRule.BOWLING || rule == DefenseRule.TAP
-    val goal get() = when (rule) {
+    val goal get() = when (level?.task) {
+        GardenTask.GIANT_BOWL, GardenTask.HAMMER -> 18
+        GardenTask.BOWL -> 12
+        else -> when (rule) {
         DefenseRule.BOWLING -> 10
         DefenseRule.TAP -> 15
         DefenseRule.VASE -> VASE_ANSWERS
         else -> WAVE_ANSWERS
+        }
     }
+    val customSupply get() = level != null && !actionOnly && mech == null
 
     fun start(game: DefenseEngine) {
         if (started) return
         started = true
+        if (customSupply) return
         if (rule == DefenseRule.TAP) {
             game.gravestones.clear()
             repeat(5) { game.gravestones += it to (5 + it % 3) }
@@ -302,8 +321,9 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
     }
 
     private fun deliver(time: Long) {
-        cards += SupplyCard(rule.rotation[issued++ % rule.rotation.size], time)
-        nextCardAt = time + rule.deliveryMs
+        val rotation = if (level?.task == GardenTask.GIANT_BOWL) level.deck else rule.rotation
+        cards += SupplyCard(rotation[issued++ % rotation.size], time)
+        nextCardAt = time + if (level?.task == GardenTask.GIANT_BOWL) 4_500 else rule.deliveryMs
     }
 
     fun ensureCounter(type: DefensePlant, time: Long) {
@@ -317,6 +337,10 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
     fun discard(card: SupplyCard, time: Long) {
         cards.remove(card)
         if (picked === card) picked = null
+        if (card.attacker != null || card.tool != null || card.price > 0)
+            cards += SupplyCard(card.plant, time, card.tool, card.attacker, card.price)
+        else if (customSupply && !card.unlocked && level?.task != GardenTask.RAIN)
+            cards += SupplyCard(card.plant, time)
         if (mech != null && card.plant in listOf(DefensePlant.ICE, DefensePlant.JALAPENO))
             replaceCounterAt = time + 2_000
         // Spending a card must not turn every conveyor into a three-second conveyor.
@@ -331,7 +355,7 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
             cards.add(0, SupplyCard(vase.card, game.elapsedMs))
             return "找到${vase.card.title}，点卡答题"
         }
-        game.specialEnemy(if (vase.row == 2) ZombieKind.YETI else ZombieKind.DRIFTER, vase.row, vase.col + .5f)
+        game.specialEnemy(vase.enemy, vase.row, vase.col + .5f)
         return "瓶子里有敌人，守住第 ${vase.row + 1} 行"
     }
 
@@ -361,6 +385,7 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
     }
 
     fun step(game: DefenseEngine, dt: Long) {
+        if (customSupply) return
         val time = game.elapsedMs
         val needsPot = game.battlefield.roof && time >= nextCardAt &&
             cards.none { it.plant == DefensePlant.FLOWERPOT } &&
@@ -398,9 +423,16 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
             val grave = if (tap) game.gravestones.randomOrNull(random) else null
             val row = grave?.first ?: random.nextInt(5)
             val x = grave?.second?.plus(.5f) ?: 8.8f
-            game.specialEnemy(if (!tap && enemies % 4 == 3) ZombieKind.SHELL else ZombieKind.DRIFTER, row, x)
+            val giant = level?.task == GardenTask.GIANT_BOWL
+            val kind = when {
+                giant && enemies % 5 == 3 -> ZombieKind.HEAVY
+                tap && level != null && enemies % 3 == 2 -> ZombieKind.DASHER
+                !tap && enemies % 4 == 3 -> ZombieKind.SHELL
+                else -> ZombieKind.DRIFTER
+            }
+            game.specialEnemy(kind, row, x)
             enemies++
-            nextEnemyAt = time + if (tap) 5_000L else 7_500L
+            nextEnemyAt = time + if (tap || giant) 5_000L else if (level != null) 6_500L else 7_500L
         }
         val rolling = nuts.iterator()
         while (rolling.hasNext()) {
@@ -411,7 +443,9 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
                 continue
             }
             game.nutImpact(target, nut.kind)
-            if (nut.kind == NutKind.EXPLOSIVE) {
+            if (nut.kind == NutKind.GIANT) {
+                hits++
+            } else if (nut.kind == NutKind.EXPLOSIVE) {
                 game.zombies.filter { it.totalHealth > 0 && abs(it.row - target.row) <= 1 && abs(it.x - target.x) <= 1.5f }
                     .forEach { strike(game, it) }
                 rolling.remove()

@@ -228,13 +228,14 @@ internal data class DefenseZombieUnit(
     var actionMs: Long = 0L, var jumpingMs: Long = 0L, var retreating: Boolean = false,
     var diveUnderwater: Boolean = true, var targetRow: Int = -1, var targetCol: Int = -1,
     var attackTriggered: Boolean = false, var gearLostMs: Long = 0L,
-    var capturedPlantType: DefensePlant? = null, var mowerCrushedMs: Long = 0L
+    var capturedPlantType: DefensePlant? = null, var mowerCrushedMs: Long = 0L,
+    var bud: DefensePlant? = null
 ) {
     val totalHealth get() = health + armor
 }
 
 internal data class DefenseShot(
-    val row: Int, var x: Float, var damage: Int, var slows: Boolean,
+    var row: Int, var x: Float, var damage: Int, var slows: Boolean,
     var splash: Float = 0f, val pierces: Boolean = false, val speed: Float = .004f,
     val direction: Float = 1f, val targetKind: PlantKind = PlantKind.SHOT,
     val splashRows: Int = 0, val launchX: Float = x, val landingX: Float = x,
@@ -300,9 +301,13 @@ private fun DefenseZombieUnit.behaviorCanBeHitBy(kind: PlantKind): Boolean {
 internal class DefenseEngine(
     private val random: Random = Random.Default,
     val battlefield: DefenseBattlefield = DefenseBattlefield.LAWN_POOL,
-    val campaignLevel: DefenseCampaignLevel? = null
+    val campaignLevel: DefenseCampaignLevel? = null,
+    val gardenLevel: GardenLevel? = null
 ) {
-    var special = campaignLevel?.rule?.let { SpecialBattle(it, random) }
+    var garden = gardenLevel?.let { GardenRun(it, random) }
+        private set
+    private fun makeSupply() = (gardenLevel?.rule ?: campaignLevel?.rule)?.let { SpecialBattle(it, random, gardenLevel) }
+    var special = makeSupply()
         private set
     val plants = mutableListOf<DefensePlantUnit>()
     val zombies = mutableListOf<DefenseZombieUnit>()
@@ -392,6 +397,7 @@ internal class DefenseEngine(
     }
 
     fun flagWarning(): String? {
+        if (garden != null) return garden?.warning(this)
         val next = flagScheduleSec().firstOrNull { it * 1_000L > elapsedMs } ?: return null
         return if (elapsedMs >= next * 1_000L - 8_000L) "一大波僵尸即将来袭！" else null
     }
@@ -506,6 +512,7 @@ internal class DefenseEngine(
                     plants += DefensePlantUnit(DefensePlant.FLOWERPOT, row, col)
                 }
             }
+            garden?.start(this)
         }
     }
 
@@ -525,13 +532,37 @@ internal class DefenseEngine(
         regularSunsSinceLarge = 0; nextLargeSunChallengeUsesRange = true
         fogClearedUntilMs = 0; bossSpawned = false
         triggeredCampaignEvents.clear()
-        special = campaignLevel?.rule?.let { SpecialBattle(it, random) }
+        garden = gardenLevel?.let { GardenRun(it, random) }
+        special = makeSupply()
         if (battlefield.night && !battlefield.roof && special?.rule != DefenseRule.VASE) gravestones.addAll(battlefield.graveCells)
+    }
+
+    internal fun grantSun(value: Int) { sun += value }
+    internal fun gardenSun() {
+        createStar(FallingStar(nextId++, random.nextInt(battlefield.rowCount), random.nextInt(9)))
+    }
+
+    internal fun endGarden(success: Boolean) {
+        finished = true
+        won = success && lives > 0
+        question = null
+    }
+
+    internal fun clearPuzzleBoard() {
+        plants.clear()
+        zombies.clear()
+        shots.clear()
+        explosions.clear()
+        zombieShots.clear()
+        craters.clear()
+        special = makeSupply()
     }
 
     fun step(deltaMs: Long, difficulty: DefenseDifficulty) {
         if (finished || (question != null && !difficulty.keepsRunningWhileAnswering)) return
-        val dt = deltaMs.coerceIn(0, 100)
+        val run = garden
+        if (run?.resting == true || run?.planning == true) return
+        val dt = (if (run?.task == GardenTask.RUSH) deltaMs * 3 / 2 else deltaMs).coerceIn(0, 100)
         currentDifficulty = difficulty
         elapsedMs += dt
         stars.forEach {
@@ -550,9 +581,14 @@ internal class DefenseEngine(
         iceTrails.entries.removeAll { it.value <= elapsedMs }
         val challenge = special
         challenge?.step(this, dt)
-        if (challenge == null || challenge.usesWaves) stepWaves(dt, difficulty)
+        if (run != null) run.beforeCombat(this)
+        else if (challenge == null || challenge.usesWaves) stepWaves(dt, difficulty)
         stepCombat(dt)
-        if (challenge != null && !finished && challenge.won(this)) {
+        if (run != null) {
+            run.puzzle?.replenish(this)
+            run.afterCombat(this)
+            if (finished) question = null
+        } else if (challenge != null && !finished && challenge.won(this)) {
             finished = true
             won = lives > 0
         }
@@ -564,6 +600,10 @@ internal class DefenseEngine(
 
     internal fun nutImpact(target: DefenseZombieUnit, kind: NutKind) {
         explosions += when (kind) {
+            NutKind.GIANT -> {
+                damage(target, target.totalHealth)
+                DefenseExplosion(target.row, target.x, 420L, 420L, .94f, DefenseEffectKind.NUT_IMPACT)
+            }
             NutKind.EXPLOSIVE -> {
                 plantHitSoundEvents++
                 DefenseExplosion(target.row, target.x, 580L, 580L, 1.5f, DefenseEffectKind.NUT_BLAST)
@@ -703,7 +743,7 @@ internal class DefenseEngine(
                 }
                 return@forEach
             }
-            if (!plant.awake) return@forEach
+            if (!plant.awake || garden?.reverse == true && plant.type == DefensePlant.SUN) return@forEach
             plant.ageMs += dt
             when (plant.type.kind) {
                 PlantKind.GENERATOR, PlantKind.TWIN_GENERATOR -> if (plant.elapsedMs >= plant.type.intervalMs) {
@@ -843,6 +883,7 @@ internal class DefenseEngine(
                             !zombie.underground && zombie.type.behavior != ZombieBehavior.AIRBORNE &&
                             zombie.type.behavior != ZombieBehavior.BUNGEE &&
                             !(zombie.type.behavior == ZombieBehavior.DIVE && zombie.diveUnderwater) &&
+                            !(garden?.reverse == true && zombie.type == ZombieKind.VAULT && !zombie.jumped) &&
                             zombie.x in (plant.col - .2f)..(plant.col + 1.05f)
                     } else emptyList()
                     if (targets.isNotEmpty()) {
@@ -1089,7 +1130,7 @@ internal class DefenseEngine(
             zombies.removeAll { it.totalHealth <= 0 && it.mowerCrushedMs <= 0 }
             // Never rush the next wave just because the player cleared one enemy.
         }
-        if (special == null && elapsedMs >= 150_000 && zombies.isEmpty()) { finished = true; won = lives > 0 }
+        if (garden == null && special == null && elapsedMs >= 150_000 && zombies.isEmpty()) { finished = true; won = lives > 0 }
     }
 
     private fun stepZombie(zombie: DefenseZombieUnit, dt: Long) {
@@ -1100,7 +1141,7 @@ internal class DefenseEngine(
         if (zombie.totalHealth <= 0) return
         if (zombie.swallowedMs > 0) {
             zombie.swallowedMs = (zombie.swallowedMs - dt).coerceAtLeast(0L)
-            if (zombie.swallowedMs == 0L) { zombie.health = 0; zombie.armor = 0 }
+            if (zombie.swallowedMs == 0L) { zombie.health = 0; zombie.armor = 0; garden?.defeated() }
             return
         }
         zombie.actionMs = (zombie.actionMs - dt).coerceAtLeast(0L)
@@ -1113,6 +1154,12 @@ internal class DefenseEngine(
         if (zombie.friendly) {
             val target = zombies.firstOrNull { !it.friendly && it.row == zombie.row && it.x < zombie.x }
             if (target != null) damage(target, dt.toInt()) else zombie.x += zombie.type.speed * dt / 1_000f
+            if (garden != null && zombie.x > 10f) { zombie.health = 0; zombie.armor = 0 }
+            return
+        }
+        if (garden?.reverse == true && zombie.underground) {
+            zombie.x -= zombie.type.speed * dt / 1_000f
+            if (zombie.x <= 2f) { zombie.underground = false; zombie.equipmentRemoved = true }
             return
         }
 
@@ -1121,6 +1168,11 @@ internal class DefenseEngine(
                 zombie.specialMs %= 8_000L
                 zombie.actionMs = 900L
                 zombies += DefenseZombieUnit(nextId++, ZombieKind.BACKUP, zombie.row, zombie.x + .25f)
+                if (garden?.reverse == true && !zombie.summoned) {
+                    zombie.summoned = true
+                    for (r in listOf(zombie.row - 1, zombie.row + 1)) if (r in 0..4)
+                        specialEnemy(ZombieKind.BACKUP, r, zombie.x)
+                }
             }
             ZombieBehavior.GIANT -> if (!zombie.summoned && zombie.health <= zombie.type.health / 2) {
                 zombie.summoned = true
@@ -1180,6 +1232,7 @@ internal class DefenseEngine(
                     .toList().forEach { it.health = 0; plants.remove(it) }
                 explosions += DefenseExplosion(blastTarget.row, blastTarget.col + .5f,
                     500L, 500L, 1.5f)
+                garden?.puzzle?.chain(this, blastTarget.row, blastTarget.col)
                 zombie.health = 0
                 return
             }
@@ -1283,8 +1336,10 @@ internal class DefenseEngine(
                 if (zombie.type.behavior == ZombieBehavior.CRUSH && frontPlant.type == DefensePlant.SPIKEWEED) {
                     frontPlant.health = 0
                     zombie.health = 0
+                    garden?.defeated()
                 } else if (zombie.type.behavior == ZombieBehavior.CRUSH && frontPlant.type == DefensePlant.SPIKEROCK) {
                     zombie.health = 0
+                    garden?.defeated()
                 } else {
                     if (zombie.type.behavior != ZombieBehavior.CRUSH) zombieBiteSoundEvents++
                     frontPlant.health -= when {
@@ -1293,7 +1348,8 @@ internal class DefenseEngine(
                         else -> 20
                     }
                 }
-                if (frontPlant.health <= 0) plants.remove(frontPlant)
+                if (frontPlant.health <= 0 && plants.remove(frontPlant) && garden?.reverse == true)
+                    garden?.puzzle?.eaten(frontPlant.type)
                 if (frontPlant.type.kind == PlantKind.GARLIC) {
                     val water = zombie.row in battlefield.waterRows
                     val rows = listOf(zombie.row - 1, zombie.row + 1).filter {
@@ -1344,6 +1400,11 @@ internal class DefenseEngine(
             explosions += DefenseExplosion(zombie.row, MOWER_START_X, 1_400L, 1_400L, 0f, DefenseEffectKind.MOWER)
             zombie.crushByMower(MOWER_START_X)
         } else if (zombie.x < -.5f) {
+            if (garden?.reverse == true) {
+                garden?.puzzle?.captured?.add(zombie.row)
+                zombies.remove(zombie)
+                return
+            }
             lives--
             zombies.remove(zombie)
             releaseSpawnBudget(zombie)
@@ -1413,7 +1474,7 @@ internal class DefenseEngine(
     }
 
     fun toggleShovel() {
-        if (special?.actionOnly == true || question != null || finished) return
+        if (special?.actionOnly == true || garden?.canShovel == false || question != null || finished) return
         special?.picked = null
         shovelMode = !shovelMode
         selected = null
@@ -1423,6 +1484,7 @@ internal class DefenseEngine(
 
     fun tapSupply(card: SupplyCard, settings: GameSettings): String {
         val battle = special ?: return "当前没有传送带"
+        if (garden?.reserve == true && garden?.planning != true) return "等待下一次整备"
         if (finished || question != null || card !in battle.cards) return "这张卡暂不可用"
         shovelMode = false
         if (battle.picked === card) {
@@ -1438,17 +1500,17 @@ internal class DefenseEngine(
             return when (battle.rule) {
                 DefenseRule.TAP -> "已选星锤，点敌人敲击"
                 DefenseRule.BOWLING -> "已选${battle.rule.label(card.plant)}，点一行发射"
-                else -> "已选${battle.rule.label(card.plant)}"
+                else -> "已选${card.label(battle.rule)}"
             }
         }
         val problem = card.problem ?: MathEngine.generate(settings, random)
             ?: return "当前范围无法出题，请调整练习设置"
         card.problem = problem
         question = DefenseQuestion(problem, -1, 0, 0, 0f, value = 0, card = card)
-        return "答对解锁${battle.rule.label(card.plant)}"
+        return "答对解锁${card.label(battle.rule)}"
     }
 
-    private fun spendCard(card: SupplyCard) {
+    internal fun spendCard(card: SupplyCard) {
         if (--card.uses > 0) return
         special?.discard(card, elapsedMs)
         selected = null
@@ -1456,6 +1518,7 @@ internal class DefenseEngine(
 
     private fun playSpecial(battle: SpecialBattle, row: Int, col: Int): String? {
         val card = battle.picked
+        garden?.arcade?.tap(this, row, col, card)?.let { return it }
         if (battle.rule == DefenseRule.VASE) {
             battle.vases.firstOrNull { it.row == row && it.col == col }?.let {
                 if (card != null) return "先取消选卡，再打开星瓶"
@@ -1464,6 +1527,7 @@ internal class DefenseEngine(
         }
         if (card == null || !card.unlocked || card !in battle.cards || card.plant != selected)
             return if (battle.cards.any { it.unlocked }) "先点一张已解锁的卡" else "点左侧卡片答题解锁"
+        if (garden?.reverse == true) return garden!!.puzzle!!.deploy(this, card, row, col)
         when (battle.rule) {
             DefenseRule.BOWLING -> {
                 battle.nuts += RollingNut(row, card.plant.bowlingKind)
@@ -1513,6 +1577,7 @@ internal class DefenseEngine(
             shovelMode = false
             if (target == null) return "这里没有可铲除的植物"
             plants.remove(target)
+            if (garden?.reserve == true) garden!!.arcade!!.points += target.type.cost
             return "已铲除：${target.type.title}"
         }
         special?.let { battle -> playSpecial(battle, row, col)?.let { return it } }
@@ -1643,7 +1708,10 @@ internal class DefenseEngine(
         if (type == DefensePlant.GLOOM && upgradeFrom?.awake == true) unit.awake = true
         if (upgradeBase != null && upgradeFrom != null) plants.remove(upgradeFrom)
         plants += unit
-        if (card != null) spendCard(card)
+        if (card != null) {
+            garden?.arcade?.planted(this, unit, card)
+            spendCard(card)
+        }
         else readyAt[packet] = elapsedMs + if (packet == DefensePlant.IMITATER) type.rechargeMs else packet.rechargeMs
         selected = null
         imitaterTarget = null
@@ -1942,7 +2010,10 @@ internal class DefenseEngine(
             zombie.armor -= armorDamage
             zombie.health -= amount - armorDamage
         }
-        if (alive && zombie.totalHealth <= 0) special?.recordVaseDefeat()
+        if (alive && zombie.totalHealth <= 0) {
+            special?.recordVaseDefeat()
+            garden?.defeated()
+        }
         if (hadGear && zombie.armor == 0 && zombie.type in DAMAGEABLE_GEAR) {
             zombie.equipmentRemoved = true
             zombie.gearLostMs = 650L

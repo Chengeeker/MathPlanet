@@ -20,6 +20,15 @@ private val shell = Color(0xFF663922)
 /** The same shell, face and markings are used on the card and during play. */
 internal fun DrawScope.drawBowlingNut(kind: NutKind, c: Offset, r: Float) {
     val hot = kind == NutKind.EXPLOSIVE
+    if (kind == NutKind.GIANT) {
+        drawCircle(Color(0xFF153865), r, c)
+        drawCircle(Color(0xFF72DEFC), r * .86f, c)
+        drawCircle(Color(0xFF24436B), r * .65f, c)
+        for (dx in listOf(-.3f, .1f)) for (sign in listOf(-1, 1))
+            drawLine(Color.White, c + Offset(dx * r, sign * r * .28f),
+                c + Offset((dx + .28f) * r, 0f), .1f * r, StrokeCap.Round)
+        return
+    }
     val rim = if (hot) Color(0xFF801F2D) else shell
     val grain = if (hot) honey else Color(0xFFA85D29)
     fun at(x: Float, y: Float) = c + Offset(x * r, y * r)
@@ -50,7 +59,7 @@ internal fun DrawScope.drawBowlingNut(kind: NutKind, c: Offset, r: Float) {
 }
 
 internal fun DrawScope.drawRollingNut(nut: RollingNut, w: Float, h: Float) {
-    val r = min(w, h) * .34f
+    val r = min(w, h) * if (nut.kind == NutKind.GIANT) .47f else .34f
     val ground = Offset(nut.x * w, (nut.lane + .85f) * h)
     val c = ground - Offset(0f, r * (1f + nut.lift * .64f))
     val shadow = r * (1f - .32f * nut.lift)
