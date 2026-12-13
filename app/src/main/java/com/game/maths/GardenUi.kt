@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
@@ -22,10 +24,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
@@ -52,7 +58,13 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
         GardenMode.PUZZLE -> "先通过本路线的上一关"
         GardenMode.SURVIVAL -> if (preview.endless) "完成全部十个有限关卡" else "先完成相同场景的普通关"
     }
-    Column(Modifier.fillMaxSize().background(night).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Keep four rows reachable on short landscape screens without shrinking touch targets.
+    val compact = LocalConfiguration.current.screenHeightDp < 420
+    val gap = if (compact) 4.dp else 6.dp
+    val minWidth = with(LocalDensity.current) { maxOf(134.dp, 11.sp.toDp() * 10 + 24.dp) }
+    val titleSize = remember { TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 15.sp, stepSize = 0.5.sp) }
+    Column(Modifier.fillMaxSize().background(night).padding(horizontal = 10.dp, vertical = if (compact) 5.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(gap)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(mode.title, fontSize = 21.sp, color = gold, fontWeight = FontWeight.Black)
             Text("   已通过 ${levels.count { it.key in cleared }}/${levels.count { !it.endless }}" +
@@ -64,8 +76,8 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
         }
         val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         LaunchedEffect(mode) { grid.scrollToItem(levels.indexOf(start)) }
-        LazyVerticalGrid(GridCells.Adaptive(134.dp), state = grid,
-            modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp),
+        LazyVerticalGrid(GridCells.Adaptive(minWidth), state = grid,
+            modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(levels, key = { it.key }) { level ->
                 val chosen = preview == level
@@ -80,15 +92,17 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
                 Column(Modifier.clip(RoundedCornerShape(12.dp))
                     .background(if (chosen) gold else if (playable) panel else ink)
                     .semantics { selected = chosen }.clickable(role = Role.Button) { audio.tap(); focus = level.key }
-                    .heightIn(min = 62.dp).padding(horizontal = 10.dp, vertical = 7.dp),
+                    .heightIn(min = if (compact) 48.dp else 62.dp)
+                    .padding(horizontal = 10.dp, vertical = if (compact) 3.dp else 7.dp),
                     verticalArrangement = Arrangement.Center) {
-                    Text("${level.label} · $marker", color = if (!chosen && playable) aqua else tint, fontSize = 11.sp)
-                    Text(level.title, color = tint, fontWeight = FontWeight.Bold,
-                        fontSize = if (level.title.length > 7) 13.sp else 15.sp)
+                    Text("${level.label} · $marker", color = if (!chosen && playable) aqua else tint, fontSize = 11.sp,
+                        lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(level.title, style = TextStyle(color = tint, fontWeight = FontWeight.Bold, lineHeight = 21.sp),
+                        autoSize = titleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ink).padding(10.dp),
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ink).padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
                 val heading = if (mode == GardenMode.SURVIVAL) "${preview.title}（${preview.route}）"
