@@ -271,6 +271,24 @@ class GardenRunTest {
         assertTrue(results.joinToString(), results.isEmpty())
     }
 
+    @Test fun remainingActionsBelongToOnePhysicalCardAndAreVisibleInItsLabel() {
+        for (key in listOf("MINI_5", "MINI_8", "MINI_9", "MINI_15")) {
+            val g = game(key)
+            val belt = g.special!!
+            val first = belt.cards[0]
+            val other = belt.cards[1]
+            g.pick(first)
+            assertTrue(first.label(belt.rule).endsWith("×2"))
+            g.spendCard(first)
+            assertSame(first, belt.picked)
+            assertTrue(first.label(belt.rule).endsWith("×1"))
+            assertTrue(other.label(belt.rule).endsWith("×2"))
+            g.spendCard(first)
+            assertNull(belt.picked)
+            assertFalse(first in belt.cards)
+        }
+    }
+
     @Test fun catalogAndProgressDoNotUseAdventureIds() {
         val all = GardenLevels.all
         assertEquals(51, all.map { it.key }.distinct().size)

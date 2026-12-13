@@ -1216,6 +1216,7 @@ private fun DefenseBoard(
                 }
             }
         }
+        if (engine.garden?.sideBoard == true) return@Canvas
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.rgb(37, 52, 83)
             textAlign = Paint.Align.CENTER

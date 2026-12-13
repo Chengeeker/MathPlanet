@@ -1,5 +1,9 @@
 package com.game.maths
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -65,9 +69,11 @@ internal class SupplyCard(val plant: DefensePlant, val arrivedAt: Long,
                           val tool: GardenTool? = null, val attacker: ZombieKind? = null,
                           val price: Int = 0) {
     var problem: MathProblem? = null
-    var unlocked = false
-    var mistakes = 0
-    var uses = tool?.charges ?: if (plant == DefensePlant.GRAVE) HAMMER_USES else 1
+    // A partial use changes neither the selected card nor its belt position.
+    // Observe the counters directly so the label and accessibility text update together.
+    var unlocked by mutableStateOf(false)
+    var mistakes by mutableIntStateOf(0)
+    var uses by mutableIntStateOf(tool?.charges ?: if (plant == DefensePlant.GRAVE) HAMMER_USES else 1)
     fun label(rule: DefenseRule): String {
         val name = tool?.title ?: attacker?.title?.removeSuffix("僵尸") ?: rule.label(plant)
         return when {
