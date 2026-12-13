@@ -1869,6 +1869,8 @@ internal class DefenseEngine(
         val candidates = if (forced != null) listOf(forced) else
             pool.filter {
                 it in allowed && it !in pendingIntroductions &&
+                    // Late armor can keep a lone kernel-pult busy long after the raid ends.
+                    !(special?.rule == DefenseRule.RAID && elapsedMs >= 90_000 && it == ZombieKind.HEAVY) &&
                     it != ZombieKind.SIGNAL && it != ZombieKind.DASHER
             }
         val eligible = candidates.filter { it.threatPoints() <= availableThreat &&

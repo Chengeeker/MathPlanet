@@ -400,12 +400,15 @@ class DefenseSpecialTest {
         assertTrue(mini.zombies.size >= 2)
         assertTrue(mini.zombies.all { it.health <= it.type.health / 4 })
         val raid = game(45)
+        assertFalse(ZombieKind.BUNGEE in raid.campaignLevel!!.roofZombiePool!!)
         raid.runFor(18_000)
         assertNotNull(raid.special!!.drop)
         raid.runFor(4900)
         assertNotNull(raid.special!!.drop)
         raid.runFor(100)
         assertTrue(raid.zombies.any { it.type == ZombieKind.BUNGEE })
+        raid.runFor(96_000)
+        assertNull(raid.special!!.drop)
     }
 
     @Test fun fifteenHammerHitsTakeEightAnswersAndSeventyTwoSeconds() {
@@ -560,9 +563,12 @@ class DefenseSpecialTest {
                 val runs = (1..12).map { seed -> playTimedLevel(id, difficulty, seed, mistakes) }
                 val wins = runs.count { it.won }
                 val message = "level=$id $difficulty mistakes=$mistakes wins=$wins/12 " +
-                    "lives=${runs.sumOf { it.lives }} answers=${runs.sumOf { it.answeredCorrectly }}"
+                    "lives=${runs.sumOf { it.lives }} answers=${runs.sumOf { it.answeredCorrectly }} " +
+                    "maxMs=${runs.maxOf { it.elapsedMs }}"
                 println(message)
-                assertTrue(message, runs.all { it.finished })
+                runs.forEachIndexed { index, game ->
+                    assertTrue("$message seed=${index + 1} remaining=${game.zombies}", game.finished)
+                }
                 assertTrue(message, runs.all { !it.won || (it.answeredCorrectly >= 10 && it.elapsedMs >= 150_000) })
                 assertTrue(message, wins > 0)
             }

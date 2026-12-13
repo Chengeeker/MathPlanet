@@ -50,7 +50,8 @@ internal data class DefenseCampaignLevel(
         add(ZombieKind.SHELL)
         if (id in 42..49) add(ZombieKind.HEAVY)
         if (id in 43..49) add(ZombieKind.LADDER)
-        if (id in 44..45 || id == 49) add(ZombieKind.BUNGEE)
+        // Roof raid supplies its own telegraphed drops. Random grabs bypass the warning.
+        if (id == 44 || id == 49) add(ZombieKind.BUNGEE)
         if (id in 46..49) add(ZombieKind.CATAPULT)
         if (id in 48..49) add(ZombieKind.GIANT)
         if (id == 49) add(ZombieKind.JACK)
@@ -202,6 +203,7 @@ internal object DefenseCampaign {
         }
         val groupMax = when {
             id <= 3 -> 1
+            id == 25 -> 1 // One pair per regular spawn; flags still bring groups.
             id <= 10 -> 2
             id <= 30 -> 2
             id in 41..43 || id == 50 -> 1
