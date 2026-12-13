@@ -90,7 +90,8 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ink).padding(10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
-                Text("${preview.title} · ${preview.field.title}", color = gold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                val heading = if (mode == GardenMode.SURVIVAL) preview.route else preview.title
+                Text("$heading · ${preview.field.title}", color = gold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Text(if (canPlay) preview.objective else condition, color = Color.White, fontSize = 12.sp, lineHeight = 16.sp)
             }
             Button(enabled = canPlay, onClick = { audio.tap(); onOpen(preview) },

@@ -38,7 +38,8 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
     private val arrivals = ArrayDeque<GardenArrival>()
     private var flagStart = 0L
     val multiFlag get() = survival || reserve
-    val nextFlag get() = completed + 1
+    // The battlefield header remains visible behind the result dialog.
+    val nextFlag get() = (completed + 1).coerceAtMost(level.flags)
     val answerGoal get() = when {
         survival -> 3
         reserve -> if (completed == 0) 5 else 0
@@ -249,6 +250,7 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
     }
 
     fun hint(game: DefenseEngine): String {
+        if (game.won && multiFlag) return "已守住 $completed/${level.flags} 旗"
         val flag = if (level.endless) "第 $nextFlag 旗" else "第 $nextFlag/${level.flags} 旗"
         val need = "还需击倒 ${killsLeft()} · 答对 ${answersLeft(game)}"
         val extra = warning(game)

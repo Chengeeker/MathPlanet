@@ -58,6 +58,7 @@ class GardenRunTest {
             assertTrue(g.elapsedMs > 150_000)
             assertEquals((1 until flags).filter { i <= 5 || it % 2 == 0 }, rests)
             assertEquals(i != 11, g.won)
+            if (g.won) assertEquals("已守住 $flags/$flags 旗", run.hint(g))
             assertTrue(g.answeredCorrectly >= flags * 3)
         }
     }
@@ -430,6 +431,25 @@ class GardenRunTest {
         assertTrue(run.planning)
         assertEquals(1, run.completed)
         assertEquals(1500, run.arcade.points)
+    }
+
+    @Test fun reserveShowsTheLastFlagAtVictoryAndKeepsUnspentBonuses() {
+        val g = game("MINI_16")
+        val run = g.garden!!
+        for (col in 0..1) for (row in 0..5) {
+            g.pick(g.special!!.cards.first { it.plant == DefensePlant.DOUBLE })
+            g.tapCell(row, col)
+        }
+        for (flag in 1..5) {
+            assertEquals(300 * (flag - 1), run.arcade!!.points)
+            assertTrue(run.launch(g))
+            g.waitMs(120_000)
+            assertEquals(flag, run.completed)
+            assertEquals(flag < 5, run.planning)
+        }
+        assertTrue(g.won)
+        assertEquals("已守住 5/5 旗", run.hint(g))
+        assertEquals(5, run.nextFlag)
     }
 
     @Test fun vaseRecoveryAndReversePlacementAreNotNormalLawnVictory() {
