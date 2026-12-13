@@ -113,7 +113,7 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
             4 -> listOf(LADDER, VAULT, HEAVY)
             5 -> listOf(BALLOON, HEAVY)
             6 -> listOf(GIANT, FOOTBALL)
-            7 -> listOf(DANCER, SHELL)
+            7 -> listOf(DANCER, SHELL, HEAVY)
             8 -> listOf(VAULT, HEAVY)
             else -> listOf(VAULT, LADDER, BALLOON, GIANT, HEAVY)
         }

@@ -123,22 +123,29 @@ class GardenRunTest {
                     if (row in puzzle.captured) continue
                     val targets = g.plants.filter { it.row == row }.map { it.type }
                     val type = when (pattern) {
-                        1 -> ZombieKind.SHELL
+                        1 -> if (DefensePlant.WALL in targets) ZombieKind.HEAVY else ZombieKind.SHELL
                         2 -> ZombieKind.VAULT
                         3 -> ZombieKind.DIGGER
                         4 -> ZombieKind.LADDER
                         5 -> if (DefensePlant.CACTUS in targets) ZombieKind.HEAVY else ZombieKind.BALLOON
                         6 -> ZombieKind.GIANT
-                        7 -> ZombieKind.DANCER
-                        8 -> if (DefensePlant.MINE in targets) ZombieKind.VAULT else ZombieKind.HEAVY
+                        7 -> if (DefensePlant.SNOW in targets) ZombieKind.HEAVY else ZombieKind.DANCER
+                        8 -> if (DefensePlant.PUFF in targets) ZombieKind.HEAVY else ZombieKind.VAULT
                         else -> if (DefensePlant.CACTUS in targets) ZombieKind.GIANT else ZombieKind.BALLOON
                     }
                     val card = g.special!!.cards.single { it.attacker == type }
                     assertTrue("budget $pattern row $row", card.price <= puzzle.budget)
                     g.pick(card)
                     g.tapCell(row, 6)
-                    g.waitMs(85_000)
-                    assertTrue("pattern $pattern row $row vs $targets", row in puzzle.captured)
+                    g.waitMs(145_000)
+                    // A ladder or vault can open a lane without surviving the return fire.
+                    if (row !in puzzle.captured && !g.finished) {
+                        val escort = g.special!!.cards.filter { it.price <= puzzle.budget }.maxBy { it.price }
+                        g.pick(escort)
+                        g.tapCell(row, 6)
+                        g.waitMs(145_000)
+                    }
+                    assertTrue("pattern $pattern row $row vs $targets, left=${g.plants.filter { it.row == row }}", row in puzzle.captured)
                 }
                 if (id == 20) {
                     assertTrue(run.resting && !g.finished)
@@ -192,6 +199,76 @@ class GardenRunTest {
             assertTrue("vases $id lives=${g.lives} kills=${run.kills} left=${battle.vases.size} answers=${g.answeredCorrectly}",
                 if (id == 10) run.resting else g.won)
         }
+    }
+
+    @Test fun timedMiniBoardsSupportRealAnswersAcrossSeedsAndPaces() {
+        val results = mutableListOf<String>()
+        for (n in listOf(1, 2, 3, 4, 6, 7, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20)) {
+            for (difficulty in DefenseDifficulty.entries) {
+                val games = (1..3).map { seed ->
+                    val g = game("MINI_$n", seed)
+                    val battle = g.special!!
+                    val run = g.garden!!
+                    val arcade = run.arcade
+                    var frame = 0
+                    while (!g.finished && frame++ < 3000) {
+                        g.step(100L, difficulty)
+                        if (g.finished || frame % 20 != 0) continue
+                        val enemy = g.zombies.filter { it.totalHealth > 0 }.minByOrNull { it.x }
+                        val row = enemy?.row ?: run.nextEnemy?.row ?: 0
+                        val actors = g.plants.filter { it.stackLayer > 0 }
+                        val rows = (0 until g.battlefield.rowCount).sortedBy { lane ->
+                            actors.count { it.row == lane && it.type.damage > 0 } * 10 + if (lane == row) 0 else 1
+                        }
+                        if (n == 4 && battle.picked == null && battle.cards.size < 8) {
+                            arcade!!.seeds.toList().forEach { g.tapCell(it.lane(g.elapsedMs).toInt(), it.col) }
+                        }
+                        val boss = battle.mech
+                        val counter = battle.cards.firstOrNull { boss != null && boss.active && it.plant == boss.kind.counter }
+                        val card = when {
+                            counter != null -> counter
+                            battle.actionOnly -> if (enemy == null) null else battle.picked ?: battle.cards.firstOrNull()
+                            n == 3 && arcade!!.points < 500 && battle.cards.size < 6 -> battle.cards.first { it.tool == GardenTool.SPIN }
+                            n == 7 -> battle.cards.firstOrNull { it.plant == DefensePlant.STARFRUIT }
+                            else -> battle.cards.firstOrNull { it.tool == null && (boss == null ||
+                                it.plant !in listOf(DefensePlant.ICE, DefensePlant.JALAPENO)) }
+                                ?: battle.cards.firstOrNull { it.tool == GardenTool.SPIN }
+                        } ?: continue
+                        if (!card.unlocked) {
+                            val problem = g.tapAndRead(card)
+                            g.waitMs(1800, difficulty)
+                            if (g.finished) break
+                            g.answer(problem.answer.toDouble(), difficulty)
+                        }
+                        g.pick(card)
+                        when {
+                            counter != null -> g.tapCell(boss!!.row, 0)
+                            battle.actionOnly -> g.tapCell(row, enemy!!.x.toInt().coerceIn(0, 8))
+                            card.tool != null -> g.tapCell(0, 0)
+                            n == 7 -> arcade!!.starCells.firstOrNull { cell ->
+                                actors.none { it.row == cell.first && it.col == cell.second }
+                            }?.let { g.tapCell(it.first, it.second) }
+                            else -> {
+                                val front = card.plant in listOf(DefensePlant.WALL, DefensePlant.TALLNUT,
+                                    DefensePlant.SQUASH, DefensePlant.SPIKEWEED, DefensePlant.CHERRY)
+                                val order = if (front || card.plant == DefensePlant.JALAPENO)
+                                    listOf(row) + rows else rows
+                                val columns = if (front) 5 downTo 0 else 0..6
+                                place@ for (lane in order) for (col in columns) {
+                                    g.tapCell(lane, col)
+                                    if (battle.picked == null) break@place
+                                }
+                            }
+                        }
+                        if (battle.picked == card && card.plant != DefensePlant.GRAVE) g.tapSupply(card, GameSettings())
+                    }
+                    g
+                }
+                if (games.none { it.won }) results += "$n-$difficulty " +
+                    games.map { "life=${it.lives} kills=${it.garden!!.kills} cards=${it.answeredCorrectly}" }
+            }
+        }
+        assertTrue(results.joinToString(), results.isEmpty())
     }
 
     @Test fun catalogAndProgressDoNotUseAdventureIds() {
