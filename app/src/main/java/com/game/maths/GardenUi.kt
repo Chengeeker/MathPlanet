@@ -62,6 +62,8 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
     val compact = LocalConfiguration.current.screenHeightDp < 420
     val gap = if (compact) 4.dp else 6.dp
     val minWidth = with(LocalDensity.current) { maxOf(134.dp, 11.sp.toDp() * 10 + 24.dp) }
+    // A smaller fitted font must not change the height of just one card.
+    val titleHeight = with(LocalDensity.current) { 24.sp.toDp() }
     val titleSize = remember { TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 15.sp, stepSize = 0.5.sp) }
     Column(Modifier.fillMaxSize().background(night).padding(horizontal = 10.dp, vertical = if (compact) 5.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -97,7 +99,8 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
                     verticalArrangement = Arrangement.Center) {
                     Text("${level.label} · $marker", color = if (!chosen && playable) aqua else tint, fontSize = 11.sp,
                         lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicText(level.title, style = TextStyle(color = tint, fontWeight = FontWeight.Bold, lineHeight = 21.sp),
+                    BasicText(level.title, modifier = Modifier.height(titleHeight).wrapContentHeight(),
+                        style = TextStyle(color = tint, fontWeight = FontWeight.Bold),
                         autoSize = titleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
