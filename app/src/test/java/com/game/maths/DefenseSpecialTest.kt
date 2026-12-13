@@ -228,6 +228,19 @@ class DefenseSpecialTest {
         assertTrue(chili in battle.cards && chili.unlocked)
     }
 
+    @Test fun bothNutEffectsPassThroughVisibleIntermediateFrames() {
+        for (kind in NutKind.entries) {
+            val game = game(5)
+            game.nutImpact(game.specialEnemy(ZombieKind.DRIFTER, 1, 5f), kind)
+            val impact = game.explosions.single()
+            assertEquals(0f, impact.progress, .001f)
+            repeat(5) { game.step(impact.durationMs / 10, DefenseDifficulty.RELAXED) }
+            assertEquals(.5f, impact.progress, .001f)
+            repeat(5) { game.step(impact.durationMs / 10, DefenseDifficulty.RELAXED) }
+            assertTrue(game.explosions.isEmpty())
+        }
+    }
+
     @Test fun normalNutStopsOnContactThenReboundsAndHitsAgain() {
         val game = game(5)
         val battle = game.special!!

@@ -75,8 +75,10 @@ internal fun DrawScope.drawRollingNut(nut: RollingNut, w: Float, h: Float) {
     }
 }
 
-internal fun DrawScope.drawNutImpact(c: Offset, radius: Float, progress: Float, explosive: Boolean) {
-    val fade = 1f - progress
+internal fun DrawScope.drawNutImpact(c: Offset, maxRadius: Float, progress: Float, explosive: Boolean) {
+    val expansion = (1f - 2.2f * progress).coerceAtLeast(0f)
+    val radius = maxRadius * (1f - .8f * expansion * expansion)
+    val fade = 1f - progress * progress
     if (explosive) {
         repeat(8) { i ->
             val angle = i * Math.PI.toFloat() / 4

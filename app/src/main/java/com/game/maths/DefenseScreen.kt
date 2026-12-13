@@ -274,7 +274,7 @@ internal fun DefenseScreen(
                             }
                         }
                     }
-                    Text(special.hint(engine), color = StarGold, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                    Text(special.hint(engine, statusMessage), color = StarGold, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 } else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -531,7 +531,7 @@ internal fun DefenseScreen(
                             }
                         }
                     }
-                    if (statusMessage.isNotEmpty() && question == null && !engine.finished && !paused) {
+                    if (statusMessage.isNotEmpty() && special?.actionOnly != true && question == null && !engine.finished && !paused) {
                         Text(statusMessage, color = statusTone, fontSize = 11.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp)
@@ -1040,7 +1040,7 @@ private fun DefenseBoard(
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(7f))
         }
         engine.explosions.forEach { blast ->
-            val progress = (1f - blast.remainingMs / blast.durationMs).coerceIn(0f, 1f)
+            val progress = blast.progress
             val grow = 1f - (1f - progress) * (1f - progress)
             val fade = 1f - progress * .72f
             val center = Offset(blast.x * cellW, (blast.row + .53f) * cellH +
@@ -1048,7 +1048,7 @@ private fun DefenseBoard(
             val radius = min(cellW, cellH) * blast.radiusCells * (.08f + .92f * grow)
             when (blast.kind) {
                 DefenseEffectKind.NUT_IMPACT, DefenseEffectKind.NUT_BLAST ->
-                    drawNutImpact(center, radius, progress, blast.kind == DefenseEffectKind.NUT_BLAST)
+                    drawNutImpact(center, min(cellW, cellH) * blast.radiusCells, progress, blast.kind == DefenseEffectKind.NUT_BLAST)
                 DefenseEffectKind.FLAME_ROW -> {
                     val y = (blast.row + .53f) * cellH
                     drawLine(Color(0xFFFF4C2F).copy(alpha = fade), Offset(0f, y),
@@ -1057,7 +1057,7 @@ private fun DefenseBoard(
                         Offset(size.width, y), strokeWidth = cellH * .06f)
                 }
                 DefenseEffectKind.FREEZE -> {
-                    drawRect(Color(0x5577DEFF).copy(alpha = fade), size = size)
+                    drawRect(Color(0xFF77DEFF).copy(alpha = .33f * fade), size = size)
                     drawCircle(Color(0x5577DEFF).copy(alpha = fade), radius, center,
                         style = androidx.compose.ui.graphics.drawscope.Stroke(cellH * .07f))
                 }

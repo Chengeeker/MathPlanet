@@ -48,7 +48,7 @@ private val mint = Color(0xFF8BD9B4)
 private val frost = Color(0xFF80E5FF)
 private val ember = Color(0xFFFF8546)
 
-internal fun SpecialBattle.hint(game: DefenseEngine): String {
+internal fun SpecialBattle.hint(game: DefenseEngine, status: String): String {
     val prefix = "答对 ${game.answeredCorrectly}"
     mech?.let {
         val counter = if (it.kind == OrbKind.FIRE) "寒冰菇 · 任意行" else "辣椒 · 同一行"
@@ -64,7 +64,8 @@ internal fun SpecialBattle.hint(game: DefenseEngine): String {
     }
     drop?.let { return "第 ${it.row + 1} 行 · ${if (it.thief) "蹦极来袭" else "即将空降"}" }
     return when {
-        actionOnly -> "${rule.title}  $hits / $goal · " + if (rule == DefenseRule.TAP) "点敌人敲击" else "点一行发球"
+        actionOnly -> "${rule.title}  $hits / $goal · " +
+            status.ifEmpty { if (rule == DefenseRule.TAP) "点敌人敲击" else "点一行发球" }
         rule == DefenseRule.VASE -> "剩余 ${vases.size} 个星瓶 · $prefix / $goal"
         else -> "$prefix / $goal · " + (game.flagWarning() ?: "守护 ${game.elapsedMs / 1000} 秒")
     }

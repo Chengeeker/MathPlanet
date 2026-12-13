@@ -266,8 +266,10 @@ internal data class DefenseExplosion(
     val endX: Float = x
 )
 internal enum class DefenseEffectKind { BLAST, FREEZE, FLAME_ROW, WIND, MAGNET, CHARM, WAKE, SQUASH, KELP, TRANSFORM, SHIELD, ROOF_IMPACT, NUT_IMPACT, NUT_BLAST, MOWER }
+internal val DefenseExplosion.progress: Float
+    get() = (1f - remainingMs / durationMs.toFloat()).coerceIn(0f, 1f)
 internal val DefenseExplosion.mowerX: Float
-    get() = x + (9.30f - x) * (1f - remainingMs / durationMs.toFloat()).coerceIn(0f, 1f)
+    get() = x + (9.30f - x) * progress
 
 internal data class DefenseZombieShot(
     val row: Int, val col: Int, val targetRow: Int, val targetCol: Int,
