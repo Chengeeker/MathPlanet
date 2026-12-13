@@ -142,12 +142,13 @@ internal fun DefenseScreen(
     val cardElapsedMs = remember(engine, hudRevision) { engine.elapsedMs }
     val run = engine.garden
     val resting = run?.resting == true
+    var inspected by remember(engine) { mutableStateOf<DefenseZombieUnit?>(null) }
     var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
     var boardOrigin by remember { mutableStateOf(Offset.Zero) }
     var boardExtent by remember { mutableStateOf(Offset.Zero) }
     var starTarget by remember { mutableStateOf(Offset.Zero) }
 
-    BackHandler(enabled = guideOpen) { guideOpen = false; guideZombieName = null; guidePlantName = null }
+    BackHandler(enabled = guideOpen) { guideOpen = false; guideZombieName = null; guidePlantName = null; inspected = null }
     BackHandler(enabled = flowPage == "CAMPAIGN" || flowPage == "GARDEN") { flowPage = "MODES" }
     BackHandler(enabled = flowPage == "SETUP" && !started && !guideOpen) {
         flowPage = mapPage
@@ -263,8 +264,8 @@ internal fun DefenseScreen(
     }
 
     if (guideOpen) {
-        DefenseGuidebook(onBack = { guideOpen = false; guideZombieName = null; guidePlantName = null },
-            battlefield = activeBattlefield,
+        DefenseGuidebook(onBack = { guideOpen = false; guideZombieName = null; guidePlantName = null; inspected = null },
+            battlefield = activeBattlefield, inspected = inspected,
             initialZombie = guideZombieName?.let { name -> ZombieKind.entries.firstOrNull { it.name == name } },
             initialPlant = guidePlantName?.let { name -> DefensePlant.entries.firstOrNull { it.name == name } })
         return
@@ -452,8 +453,9 @@ internal fun DefenseScreen(
                             } else { audio.retry(); StarGold }
                             actionRevision++
                         },
-                        onTapZombie = { type ->
-                            guideZombieName = type.name
+                        onTapZombie = { unit ->
+                            inspected = unit
+                            guideZombieName = unit.type.name
                             guidePlantName = null
                             paused = true
                             guideOpen = true
@@ -838,7 +840,7 @@ private fun HudPill(text: String, tint: Color, contentColor: Color = SpaceInk, m
 @Composable
 private fun DefenseBoard(
     engine: DefenseEngine, frameState: MutableIntState, enabled: Boolean, focusedCell: Pair<Int, Int>?,
-    onTapCell: (Int, Int) -> Unit, onTapZombie: (ZombieKind) -> Unit,
+    onTapCell: (Int, Int) -> Unit, onTapZombie: (DefenseZombieUnit) -> Unit,
     onTapPlant: (DefensePlant) -> Unit, onTapStar: (Long) -> Unit
 ) {
     Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(15.dp))
@@ -893,7 +895,7 @@ private fun DefenseBoard(
                 when {
                     enabled && engine.special?.actionOnly == true -> onTapCell(pointerRow, pointerCol)
                     star != null -> onTapStar(star.id)
-                    zombie != null -> onTapZombie(zombie.type)
+                    zombie != null -> onTapZombie(zombie)
                     plant != null -> onTapPlant(plant.type)
                     enabled -> onTapCell((pointerY / cellH).toInt(), (point.x / cellW).toInt())
                 }

@@ -1,5 +1,6 @@
 package com.game.maths
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,11 +40,14 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun DefenseGuidebook(
     onBack: () -> Unit, battlefield: DefenseBattlefield = DefenseBattlefield.LAWN_POOL,
-    initialZombie: ZombieKind? = null, initialPlant: DefensePlant? = null
+    initialZombie: ZombieKind? = null, initialPlant: DefensePlant? = null,
+    inspected: DefenseZombieUnit? = null
 ) {
     var tab by remember { mutableIntStateOf(if (initialZombie != null) 1 else 0) }
     var plant by remember { mutableStateOf(initialPlant ?: DefensePlant.PEA) }
     var zombie by remember { mutableStateOf(initialZombie ?: ZombieKind.DRIFTER) }
+    val active = inspected?.takeIf { it.type == zombie }
+    val graft = active?.bud
     Column(Modifier.fillMaxSize().background(Color(0xFF17223F)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -69,7 +73,7 @@ internal fun DefenseGuidebook(
                 if (tab == 0) items(DefensePlant.entries) { entry ->
                     GuideListPlant(entry, plant == entry) { plant = entry }
                 } else if (tab == 1) items(ZombieKind.entries) { entry ->
-                    GuideListZombie(entry, zombie == entry) { zombie = entry }
+                    GuideListZombie(entry, zombie == entry, inspected?.takeIf { it.type == entry }) { zombie = entry }
                 }
             }
             Column(Modifier.weight(.57f).fillMaxHeight().clip(RoundedCornerShape(15.dp))
@@ -92,16 +96,27 @@ internal fun DefenseGuidebook(
                     GuideSection("克制与限制", plant.counterText())
                 } else if (tab == 1) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                        ZombiePortrait(zombie, Modifier.size(72.dp))
+                        GuideEnemy(zombie, active, Modifier.size(72.dp))
                         Column {
-                            Text(zombie.title, color = Color(0xFF253453), fontSize = 23.sp, fontWeight = FontWeight.Black)
-                            Text(zombie.roleLabel(), color = Color(0xFF4D6681), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(graft?.graftName() ?: zombie.title, color = Color(0xFF253453), fontSize = 23.sp, fontWeight = FontWeight.Black)
+                            Text(if (graft != null) "植物僵尸 · ${zombie.title}" else zombie.roleLabel(), color = Color(0xFF4D6681), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text("生命 ${zombie.health}  ·  护甲 ${zombie.armor}  ·  速度 ${zombie.speed} 格/秒  ·  啃食间隔 ${zombie.biteMs / 1_000f}s",
+                    Text("${if (active == null) "生命" else "当前生命"} ${active?.health ?: zombie.health}  ·  护甲 ${active?.armor ?: zombie.armor}  ·  速度 ${zombie.speed} 格/秒  ·  啃食间隔 ${zombie.biteMs / 1_000f}s",
                         color = Color(0xFF253453), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    GuideSection("它会做什么", zombie.guideText())
-                    GuideSection("如何应对", zombie.counterText())
+                    GuideSection("它会做什么", when (graft) {
+                        DefensePlant.PEA -> "每 1.5 秒向左直射一颗豌豆，每颗造成 20 点伤害。"
+                        DefensePlant.DOUBLE -> "每 1.5 秒连射两颗豌豆，两发相隔 0.18 秒，每颗造成 20 点伤害。"
+                        DefensePlant.WALL -> "坚果壳额外提供 280 点护甲。外壳受损时会裂开，它只会近身啃咬。"
+                        DefensePlant.JALAPENO -> "进入中场后头部发亮，蓄力 1.1 秒后烧掉这一行的植物，保留荷叶。"
+                        else -> zombie.guideText()
+                    })
+                    GuideSection("如何应对", when (graft) {
+                        DefensePlant.PEA, DefensePlant.DOUBLE -> "在前排种坚果挡弹。它开始啃咬后就会停火，后排射手可以继续攻击。"
+                        DefensePlant.JALAPENO -> "优先集火或用窝瓜提前拦截。寒冰射手能延缓它的蓄力。"
+                        DefensePlant.WALL -> "用双发射手持续破甲，或用窝瓜近身拦截。"
+                        else -> zombie.counterText()
+                    })
                 } else {
                     Text("这关的轨道", color = Color(0xFF253453), fontSize = 21.sp, fontWeight = FontWeight.Black)
                     GuideSection("当前战场：${battlefield.title}", battlefield.detail)
@@ -156,16 +171,23 @@ private fun GuideListPlant(entry: DefensePlant, selected: Boolean, onClick: () -
 }
 
 @Composable
-private fun GuideListZombie(entry: ZombieKind, selected: Boolean, onClick: () -> Unit) {
+private fun GuideEnemy(type: ZombieKind, unit: DefenseZombieUnit?, modifier: Modifier) {
+    if (unit?.graft != null) Canvas(modifier) {
+        drawGraftZombie(unit, center, size.minDimension * .33f, frame = 0, swimming = type == ZombieKind.DUCK)
+    } else ZombiePortrait(type, modifier)
+}
+
+@Composable
+private fun GuideListZombie(entry: ZombieKind, selected: Boolean, unit: DefenseZombieUnit?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(10.dp))
         .background(if (selected) Color(0xFFFFC65A) else Color(0xFF34486B))
         .clickable(onClick = onClick).padding(horizontal = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        ZombiePortrait(entry, Modifier.size(36.dp))
+        GuideEnemy(entry, unit, Modifier.size(36.dp))
         Column(Modifier.weight(1f)) {
-            Text(entry.title, color = if (selected) Color(0xFF253453) else Color.White,
+            Text(unit?.bud?.graftName() ?: entry.title, color = if (selected) Color(0xFF253453) else Color.White,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("生命 ${entry.health} · 护甲 ${entry.armor}",
+            Text("生命 ${unit?.health ?: entry.health} · 护甲 ${unit?.armor ?: entry.armor}",
                 color = if (selected) Color(0xFF253453) else Color(0xFFD2DFEF), fontSize = 9.sp)
         }
     }

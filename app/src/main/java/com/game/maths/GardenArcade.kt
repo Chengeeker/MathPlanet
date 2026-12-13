@@ -156,8 +156,10 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
         DefenseZombieUnit(0L, ZombieKind.DRIFTER, 0, 0f).also { attachGraft(it, bud) }
     }
 
+    val nextGraft get() = if (graftCycle.isEmpty()) null else graftCycle[spawns % graftCycle.size]
+
     fun onArrival(unit: DefenseZombieUnit) {
-        if (graftCycle.isNotEmpty()) attachGraft(unit, graftCycle[spawns % graftCycle.size])
+        nextGraft?.let { attachGraft(unit, it) }
         spawns++
     }
 

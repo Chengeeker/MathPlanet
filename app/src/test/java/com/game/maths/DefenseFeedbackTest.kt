@@ -52,6 +52,24 @@ class DefenseFeedbackTest {
         assertEquals(listOf(1, 2), game.graftPeas.map { it.row })
     }
 
+    @Test fun liveWavePreviewsNameTheActualGraftAndSuccessiveWalkersFireOffBeat() {
+        val game = mini(1)
+        val run = game.garden!!
+        game.advance(15_900)
+        assertTrue(run.warning(game)!!.contains("豌豆僵尸"))
+        game.advance(10_600)
+        val second = game.zombies.last()
+        assertEquals(PEA, second.bud)
+        game.advance(1_500)
+        assertTrue(game.graftPeas.none { it.row == second.row })
+        game.advance(350)
+        assertTrue(game.graftPeas.any { it.row == second.row })
+        game.advance(8_500)
+        assertTrue(run.warning(game)!!.contains("坚果僵尸"))
+        game.advance(150)
+        assertEquals(WALL, game.zombies.last().bud)
+    }
+
     @Test fun doubleGraftFiresAt180msGapWithoutDelayingTheNextBurst() {
         val game = mini(17)
         game.walker(DOUBLE)

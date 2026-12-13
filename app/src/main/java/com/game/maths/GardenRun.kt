@@ -247,7 +247,8 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
     fun warning(game: DefenseEngine): String? {
         val next = nextEnemy ?: return null
         if (next.at - game.elapsedMs > 8_000L) return null
-        return "第 ${next.row + 1} 行 · ${next.enemy.title} ${(next.at - game.elapsedMs + 999) / 1000} 秒"
+        val name = arcade?.nextGraft?.graftName() ?: next.enemy.title
+        return "第 ${next.row + 1} 行 · $name ${(next.at - game.elapsedMs + 999) / 1000} 秒"
     }
 
     fun hint(game: DefenseEngine): String {

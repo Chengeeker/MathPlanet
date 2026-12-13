@@ -2,6 +2,13 @@ package com.game.maths
 
 import com.game.maths.DefensePlant.*
 
+internal fun DefensePlant.graftName() = when (this) {
+    DOUBLE -> "双发僵尸"
+    WALL -> "坚果僵尸"
+    JALAPENO -> "辣椒僵尸"
+    else -> "豌豆僵尸"
+}
+
 /** One clock per walker. A burst can be interrupted before the next pea leaves. */
 internal class GraftAttack(val type: DefensePlant, initialDelay: Long = 0L) {
     companion object {
