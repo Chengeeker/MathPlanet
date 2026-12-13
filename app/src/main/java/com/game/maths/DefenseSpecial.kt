@@ -3,32 +3,44 @@ package com.game.maths
 import kotlin.math.abs
 import kotlin.random.Random
 
-/** Special campaign rules. Free battles and the other forty levels keep their regular economy. */
-internal enum class DefenseRule(val title: String, val help: String, val rotation: List<DefensePlant>) {
+internal const val HAMMER_USES = 2
+internal const val VASE_DEFEATS = 3
+private const val VASE_ANSWERS = 5
+private const val WAVE_ANSWERS = 10
+
+/** Regular delivery excludes emergency pots, vase rewards and mech counters. */
+internal enum class DefenseRule(val title: String, val help: String, val rotation: List<DefensePlant>,
+                                val deliveryMs: Long) {
     BOWLING("坚果保龄球", "点一行发射。普通坚果碰敌换行，遇到路障先撞掉帽子，再来一颗才能击倒。爆炸坚果清除周围约 3×3 格的敌人。击倒 10 个过关。",
-        listOf(DefensePlant.WALL, DefensePlant.WALL, DefensePlant.CHERRY)),
-    TAP("遗迹敲击", "答题给星锤充能，每张能敲 3 次。点从墓碑出现的敌人，敲中 15 个过关。",
-        listOf(DefensePlant.GRAVE)),
-    MINI("微型风暴", "小敌跑得快、耐久低。注意成群目标，泳池已有荷叶。答对 5 题并守住两波进攻。",
-        listOf(DefensePlant.PEA, DefensePlant.DOUBLE, DefensePlant.CHERRY, DefensePlant.LILYPAD, DefensePlant.SQUASH)),
-    VASE("星瓶探秘", "点瓶子找卡或释放敌人。绿瓶一定有卡，灯笼草能照出附近瓶子的内容。答对 3 题，开完瓶子并清场。",
-        listOf(DefensePlant.PLANTERN, DefensePlant.SQUASH, DefensePlant.DOUBLE, DefensePlant.CHERRY)),
-    RAID("屋顶空袭", "守住屋顶，准星标出空降点。用投手清路，用樱桃炸弹拦截蹦极。答对 5 题并守到最后。",
-        listOf(DefensePlant.CABBAGE, DefensePlant.CHERRY, DefensePlant.KERNEL, DefensePlant.FLOWERPOT, DefensePlant.CABBAGE)),
-    DAY("日光传送带", "先布置射手，再用坚果阻挡敌人。答对 5 题并守住全场。",
-        listOf(DefensePlant.PEA, DefensePlant.DOUBLE, DefensePlant.WALL, DefensePlant.CHERRY, DefensePlant.SNOW)),
-    NIGHT("月光传送带", "用大喷菇穿透护具，樱桃炸弹清理密集目标。答对 5 题并守住全场。",
-        listOf(DefensePlant.FUME, DefensePlant.DOUBLE, DefensePlant.CHERRY, DefensePlant.WALL, DefensePlant.ICE)),
-    POOL("潮汐传送带", "泳池预铺荷叶。补充水路火力，留下火爆辣椒清整行。答对 5 题并守住全场。",
-        listOf(DefensePlant.THREEPEATER, DefensePlant.DOUBLE, DefensePlant.LILYPAD, DefensePlant.JALAPENO, DefensePlant.SQUASH)),
-    STORM("星夜传送带", "雾幕会周期性散开，灯笼草能持续照亮附近。注意水路和空中。答对 5 题并守住全场。",
-        listOf(DefensePlant.THREEPEATER, DefensePlant.CACTUS, DefensePlant.PLANTERN, DefensePlant.LILYPAD, DefensePlant.JALAPENO)),
+        listOf(DefensePlant.WALL, DefensePlant.WALL, DefensePlant.CHERRY, DefensePlant.WALL), 5_500),
+    TAP("遗迹敲击", "每张星锤能敲 $HAMMER_USES 次，点空不扣次数。敲中 15 个敌人过关。",
+        listOf(DefensePlant.GRAVE), 8_000),
+    MINI("微型风暴", "小敌成群出现，泳池已有荷叶。答对 $WAVE_ANSWERS 题并守住两波进攻。",
+        listOf(DefensePlant.PEA, DefensePlant.WALL, DefensePlant.PEA, DefensePlant.SQUASH,
+            DefensePlant.DOUBLE, DefensePlant.LILYPAD, DefensePlant.PEA, DefensePlant.CHERRY), 8_000),
+    VASE("星瓶探秘", "绿瓶有卡，灯笼草能看清附近的瓶子。答对 $VASE_ANSWERS 题，用植物击倒至少 $VASE_DEFEATS 个敌人，开完瓶子并清场。",
+        listOf(DefensePlant.PLANTERN, DefensePlant.SQUASH, DefensePlant.DOUBLE, DefensePlant.CHERRY), 6_000),
+    RAID("屋顶空袭", "留意空降准星，提前备好投手和樱桃炸弹。答对 $WAVE_ANSWERS 题并守到最后。",
+        listOf(DefensePlant.CABBAGE, DefensePlant.CHERRY, DefensePlant.KERNEL, DefensePlant.CABBAGE,
+            DefensePlant.FLOWERPOT, DefensePlant.KERNEL, DefensePlant.SQUASH), 7_500),
+    DAY("日光传送带", "先布置射手，再用坚果阻挡敌人。答对 $WAVE_ANSWERS 题并守住全场。",
+        listOf(DefensePlant.PEA, DefensePlant.DOUBLE, DefensePlant.WALL, DefensePlant.PEA,
+            DefensePlant.MINE, DefensePlant.SNOW, DefensePlant.WALL, DefensePlant.CHERRY), 9_000),
+    NIGHT("月光传送带", "用大喷菇穿透护具，樱桃炸弹清理密集目标。答对 $WAVE_ANSWERS 题并守住全场。",
+        listOf(DefensePlant.FUME, DefensePlant.DOUBLE, DefensePlant.WALL, DefensePlant.PUFF,
+            DefensePlant.CHERRY, DefensePlant.FUME, DefensePlant.ICE), 8_000),
+    POOL("潮汐传送带", "泳池预铺荷叶。补充水路火力，留下火爆辣椒清整行。答对 $WAVE_ANSWERS 题并守住全场。",
+        listOf(DefensePlant.THREEPEATER, DefensePlant.PEA, DefensePlant.WALL, DefensePlant.LILYPAD,
+            DefensePlant.JALAPENO, DefensePlant.PEA, DefensePlant.SQUASH, DefensePlant.DOUBLE), 9_000),
+    STORM("星夜传送带", "雾幕会周期性散开，灯笼草能持续照亮附近。注意水路和空中。答对 $WAVE_ANSWERS 题并守住全场。",
+        listOf(DefensePlant.THREEPEATER, DefensePlant.CACTUS, DefensePlant.PLANTERN, DefensePlant.PEA,
+            DefensePlant.LILYPAD, DefensePlant.JALAPENO, DefensePlant.CACTUS, DefensePlant.WALL), 8_500),
     FINALE("星轨机甲", "用投手守住各行，机甲低头时自动集火。火球用寒冰菇，冰球用同一行的火爆辣椒。击败机甲并清场。",
-        listOf(DefensePlant.CABBAGE, DefensePlant.KERNEL, DefensePlant.MELON, DefensePlant.FLOWERPOT, DefensePlant.CABBAGE));
+        listOf(DefensePlant.CABBAGE, DefensePlant.KERNEL, DefensePlant.MELON, DefensePlant.FLOWERPOT, DefensePlant.CABBAGE), 7_000);
 
     fun label(plant: DefensePlant): String = when (this) {
         BOWLING -> plant.bowlingKind.title
-        TAP -> "星锤 ×3"
+        TAP -> "星锤 ×$HAMMER_USES"
         else -> plant.title
     }
 
@@ -53,7 +65,7 @@ internal class SupplyCard(val plant: DefensePlant, val arrivedAt: Long) {
     var problem: MathProblem? = null
     var unlocked = false
     var mistakes = 0
-    var uses = if (plant == DefensePlant.GRAVE) 3 else 1
+    var uses = if (plant == DefensePlant.GRAVE) HAMMER_USES else 1
 }
 
 internal enum class NutKind(val title: String) { NORMAL("普通坚果"), EXPLOSIVE("爆炸坚果") }
@@ -257,10 +269,18 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
     private var enemies = 0
     private var nextDropAt = 18_000L
     private var drops = 0
+    var practiceRow: Int? = null
+        private set
+    private var practiceAt = 0L
     val usesWaves = rule in listOf(DefenseRule.DAY, DefenseRule.NIGHT, DefenseRule.POOL,
         DefenseRule.STORM, DefenseRule.RAID, DefenseRule.MINI)
     val actionOnly get() = rule == DefenseRule.BOWLING || rule == DefenseRule.TAP
-    val goal get() = when (rule) { DefenseRule.BOWLING -> 10; DefenseRule.TAP -> 15; DefenseRule.VASE -> 3; else -> 5 }
+    val goal get() = when (rule) {
+        DefenseRule.BOWLING -> 10
+        DefenseRule.TAP -> 15
+        DefenseRule.VASE -> VASE_ANSWERS
+        else -> WAVE_ANSWERS
+    }
 
     fun start(game: DefenseEngine) {
         if (started) return
@@ -283,7 +303,7 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
 
     private fun deliver(time: Long) {
         cards += SupplyCard(rule.rotation[issued++ % rule.rotation.size], time)
-        nextCardAt = time + if (actionOnly) 4_000L else 6_000L
+        nextCardAt = time + rule.deliveryMs
     }
 
     fun ensureCounter(type: DefensePlant, time: Long) {
@@ -299,7 +319,9 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
         if (picked === card) picked = null
         if (mech != null && card.plant in listOf(DefensePlant.ICE, DefensePlant.JALAPENO))
             replaceCounterAt = time + 2_000
-        nextCardAt = minOf(nextCardAt, time + 3_000L)
+        // Spending a card must not turn every conveyor into a three-second conveyor.
+        if (!card.unlocked || rule == DefenseRule.VASE)
+            nextCardAt = minOf(nextCardAt, time + 3_000L)
     }
 
     fun reveal(game: DefenseEngine, vase: StarVase): String {
@@ -320,6 +342,24 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
         if (rule == DefenseRule.TAP) game.explosions += DefenseExplosion(target.row, target.x, radiusCells = .55f)
     }
 
+    fun recordVaseDefeat() {
+        if (rule == DefenseRule.VASE) hits++
+    }
+
+    // A missed vase enemy can leave via a cleaner or retreat. Give the player another
+    // opportunity with a visible lane and time to plant, without credit for either exit.
+    private fun prepareExtraTarget(game: DefenseEngine) {
+        if (vases.isNotEmpty() || hits >= VASE_DEFEATS || game.zombies.isNotEmpty()) return
+        val row = practiceRow
+        if (row == null) {
+            practiceRow = enemies++ % game.battlefield.rowCount
+            practiceAt = game.elapsedMs + 8_000
+        } else if (game.elapsedMs >= practiceAt) {
+            game.specialEnemy(ZombieKind.DRIFTER, row, 8.8f)
+            practiceRow = null
+        }
+    }
+
     fun step(game: DefenseEngine, dt: Long) {
         val time = game.elapsedMs
         val needsPot = game.battlefield.roof && time >= nextCardAt &&
@@ -329,14 +369,15 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
             } }
         if (needsPot) {
             cards.add(0, SupplyCard(DefensePlant.FLOWERPOT, time))
-            nextCardAt = time + 6_000L
+            nextCardAt = time + rule.deliveryMs
         }
         if (time >= nextCardAt && cards.size < 8 &&
             (rule != DefenseRule.VASE || cards.isEmpty())) deliver(time)
         mech?.step(game, dt, random, this)
+        if (rule == DefenseRule.VASE) prepareExtraTarget(game)
         if (rule == DefenseRule.RAID && time >= nextDropAt && time < 145_000L && drop == null) {
             val target = game.plants.firstOrNull { it.stackLayer > 0 }
-            drop = AirDrop(target?.row ?: random.nextInt(5), target?.col ?: 2, time + 3_500, drops++ % 2 == 0)
+            drop = AirDrop(target?.row ?: random.nextInt(5), target?.col ?: 2, time + 5_000, drops++ % 2 == 0)
             nextDropAt = time + 24_000L
         }
         drop?.let { event ->
@@ -358,7 +399,7 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
             val x = grave?.second?.plus(.5f) ?: 8.8f
             game.specialEnemy(if (!tap && enemies % 4 == 3) ZombieKind.SHELL else ZombieKind.DRIFTER, row, x)
             enemies++
-            nextEnemyAt = time + if (tap) 3_500L else 5_200L
+            nextEnemyAt = time + if (tap) 5_000L else 7_500L
         }
         val rolling = nuts.iterator()
         while (rolling.hasNext()) {
@@ -383,7 +424,8 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
     fun won(game: DefenseEngine): Boolean = when {
         actionOnly -> hits >= goal
         mech != null -> mech.health == 0 && game.zombies.isEmpty()
-        rule == DefenseRule.VASE -> vases.isEmpty() && game.answeredCorrectly >= goal && game.zombies.isEmpty()
+        rule == DefenseRule.VASE -> vases.isEmpty() && hits >= VASE_DEFEATS &&
+            game.answeredCorrectly >= goal && game.zombies.isEmpty()
         else -> game.elapsedMs >= 150_000 && game.zombies.isEmpty() && game.answeredCorrectly >= goal
     }
 }

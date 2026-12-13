@@ -53,7 +53,7 @@ class DefenseSpecialTest {
         game.unlock(double)
         game.tapCell(0, 0)
         assertTrue(game.plants.isEmpty())
-        game.runFor(36_000)
+        game.runFor(45_000)
         assertEquals(8, battle.cards.size)
         assertTrue(pea.unlocked && double.unlocked)
         assertTrue(battle.cards.any { it.plant == pea.plant && !it.unlocked })
@@ -67,6 +67,8 @@ class DefenseSpecialTest {
         assertFalse(double in battle.cards)
         assertEquals(2, game.answeredCorrectly)
         game.runFor(3000)
+        assertEquals(7, battle.cards.size)
+        game.runFor(6000)
         assertEquals(8, battle.cards.size)
         assertFalse(battle.cards.last().unlocked)
     }
@@ -283,6 +285,7 @@ class DefenseSpecialTest {
                 else -> 1
             }
             for (shot in 1..required) {
+                if (shot == 3) game.runFor(2500) // Wait for the fourth card at 5.5 s.
                 val card = battle.cards.first { it.plant.bowlingKind == NutKind.NORMAL }
                 game.unlockAndPick(card)
                 game.tapCell(0, 0)
@@ -363,12 +366,12 @@ class DefenseSpecialTest {
         val hammer = tap.special!!.cards.first()
         tap.unlockAndPick(hammer)
         tap.tapCell(0, 0)
-        assertEquals(3, hammer.uses)
+        assertEquals(2, hammer.uses)
         tap.runFor(2100)
         val enemy = tap.zombies.single()
         tap.tapCell(enemy.row, enemy.x.toInt())
         assertEquals(1, tap.special!!.hits)
-        assertEquals(2, hammer.uses)
+        assertEquals(1, hammer.uses)
     }
 
     @Test fun vasesRevealBothRewardsAndThreatsWithoutOrdinaryWaves() {
@@ -399,8 +402,144 @@ class DefenseSpecialTest {
         val raid = game(45)
         raid.runFor(18_000)
         assertNotNull(raid.special!!.drop)
-        raid.runFor(3500)
+        raid.runFor(4900)
+        assertNotNull(raid.special!!.drop)
+        raid.runFor(100)
         assertTrue(raid.zombies.any { it.type == ZombieKind.BUNGEE })
+    }
+
+    @Test fun fifteenHammerHitsTakeEightAnswersAndSeventyTwoSeconds() {
+        for (difficulty in DefenseDifficulty.entries) {
+            val engine = game(15)
+            val battle = engine.special!!
+            assertEquals("星锤 ×2", battle.rule.label(DefensePlant.GRAVE))
+            for (hit in 1..15) {
+                engine.runFor(if (hit == 1) 1900 else 4900, difficulty)
+                assertTrue(engine.zombies.isEmpty())
+                engine.step(100, difficulty)
+                val enemy = engine.zombies.single()
+                if (battle.picked == null) engine.unlockAndPick(battle.cards.first())
+                engine.tapCell(enemy.row, enemy.x.toInt())
+                assertEquals(hit, battle.hits)
+                assertEquals((hit + 1) / 2, engine.answeredCorrectly)
+            }
+            assertEquals(72_000L, engine.elapsedMs)
+            engine.step(100, difficulty)
+            assertTrue(engine.won)
+        }
+    }
+
+    @Test fun eachConveyorUsesItsOwnClockAndUnlocksStayIndependent() {
+        for (id in listOf(5, 10, 15, 20, 25, 30, 40, 45)) {
+            val engine = game(id)
+            val battle = engine.special!!
+            val gap = battle.rule.deliveryMs.toInt()
+            val first = battle.cards.first()
+            engine.unlockAndPick(first)
+            if (id == 15) {
+                engine.runFor(2000)
+                val enemy = engine.zombies.single()
+                engine.tapCell(enemy.row, enemy.x.toInt())
+            } else engine.tapCell(0, 0)
+            engine.runFor(gap - 100 - engine.elapsedMs.toInt())
+            assertTrue(battle.cards.none { it.arrivedAt > 0 })
+            engine.step(100, DefenseDifficulty.RELAXED)
+            assertEquals(gap.toLong(), battle.cards.last().arrivedAt)
+            assertFalse(battle.cards.last().unlocked)
+            if (battle.usesWaves) {
+                assertEquals(10, battle.goal)
+                assertTrue(3 + 150_000 / gap in 19..23)
+            }
+        }
+        assertEquals(1, DefenseRule.BOWLING.rotation.count { it == DefensePlant.CHERRY })
+        assertEquals(4, DefenseRule.BOWLING.rotation.size)
+    }
+
+    @Test fun openingEverythingAndOnlyAnsweringCannotWinButRecoveryIsPlayable() {
+        val engine = game(35)
+        val battle = engine.special!!
+        battle.vases.toList().forEach { engine.tapCell(it.row, it.col) }
+        assertEquals(11, battle.cards.size)
+        engine.runFor(36_000)
+        battle.cards.filter { it.plant == DefensePlant.DOUBLE }.forEach { engine.unlock(it) }
+        engine.step(100, DefenseDifficulty.RELAXED)
+        assertEquals(5, engine.answeredCorrectly)
+        assertEquals(0, battle.hits)
+        assertFalse(engine.finished)
+        assertNotNull(battle.practiceRow)
+        repeat(3) { index ->
+            val lane = checkNotNull(battle.practiceRow)
+            engine.tapSupply(battle.cards.first { it.unlocked }, GameSettings())
+            assertTrue(engine.tapCell(lane, 0).startsWith("已种下"))
+            val deadline = engine.elapsedMs + 25_000
+            while (battle.hits == index && !engine.finished && engine.elapsedMs < deadline)
+                engine.step(100, DefenseDifficulty.RELAXED)
+            assertEquals(index + 1, battle.hits)
+            engine.step(100, DefenseDifficulty.RELAXED)
+        }
+        assertEquals(3, battle.hits)
+        assertTrue(engine.won)
+    }
+
+    @Test fun plantingBeforeOpeningTheVasesCanWinWithoutExtraTargets() {
+        val engine = game(35)
+        val battle = engine.special!!
+        for (row in 0..4) {
+            val vase = battle.vases.first { it.row == row && it.marked }
+            engine.tapCell(row, vase.col)
+            engine.unlockAndPick(battle.cards.first())
+            assertTrue(engine.tapCell(row, 0).startsWith("已种下"))
+        }
+        battle.vases.toList().forEach { engine.tapCell(it.row, it.col) }
+        engine.runFor(40_000)
+        assertTrue(battle.hits >= 4)
+        assertNull(battle.practiceRow)
+        assertTrue(engine.won)
+    }
+
+    @Test fun timedConveyorsSupportAnAnswerEveryNineBattleSeconds() {
+        // Use only visible cards and legal placements. No injected damage or removed threats.
+        for (id in listOf(10, 20, 25, 30, 40, 45)) {
+            val level = DefenseCampaign.level(id)!!
+            for (difficulty in DefenseDifficulty.entries) {
+                val engine = game(id)
+                val battle = engine.special!!
+                var nextAnswer = 0L
+                while (!engine.finished && engine.elapsedMs < 240_000) {
+                    engine.step(100, difficulty)
+                    if (engine.finished || engine.elapsedMs < nextAnswer || engine.elapsedMs >= 150_000) continue
+                    val card = battle.cards.firstOrNull { !it.unlocked } ?: continue
+                    nextAnswer = engine.elapsedMs + 9_000
+                    engine.tapSupply(card, GameSettings())
+                    val value = checkNotNull(engine.question).problem.answer
+                    engine.runFor(4000, difficulty)
+                    if (engine.finished) break
+                    assertTrue(engine.answer(value.toDouble(), difficulty))
+                    engine.tapSupply(card, GameSettings())
+                    val front = engine.zombies.filter { it.totalHealth > 0 }.minByOrNull { it.x }
+                    val rows = level.activeRows.sortedBy { row ->
+                        engine.plants.count { it.row == row && it.stackLayer > 0 && it.type.damage > 0 } * 2 -
+                            if (row == front?.row) 1 else 0
+                    }
+                    val col = when (card.plant) {
+                        DefensePlant.WALL, DefensePlant.MINE, DefensePlant.PUFF -> 4
+                        DefensePlant.CHERRY, DefensePlant.SQUASH -> front?.x?.toInt() ?: 3
+                        else -> 0
+                    }
+                    val order = if (col != 0 || card.plant == DefensePlant.JALAPENO)
+                        rows.sortedBy { it != front?.row } else rows
+                    place@ for (row in order) for (column in (0..8).sortedBy { kotlin.math.abs(it - col) }) {
+                        if (engine.tapCell(row, column).startsWith("已种下")) break@place
+                    }
+                }
+                val result = "${level.label} $difficulty answers=${engine.answeredCorrectly} " +
+                    "time=${engine.elapsedMs} lives=${engine.lives} win=${engine.won}"
+                println(result)
+                assertTrue(result, engine.answeredCorrectly in 10..17)
+                assertTrue(result, engine.finished)
+                if (difficulty == DefenseDifficulty.RELAXED) assertTrue(result, engine.won)
+            }
+        }
     }
 
     @Test fun realConveyorAndLobbersCanWinFinaleWithoutInjectingDamage() {

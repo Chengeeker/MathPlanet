@@ -1927,6 +1927,7 @@ internal class DefenseEngine(
 
     private fun damage(zombie: DefenseZombieUnit, amount: Int, source: PlantKind? = null) {
         if (zombie.swallowedMs > 0) return
+        val alive = zombie.totalHealth > 0
         plantHitSoundEvents++
         val hadGear = zombie.armor > 0
         if (zombie.type == ZombieKind.SCREEN && source in SHIELD_BYPASS_SHOTS) {
@@ -1939,6 +1940,7 @@ internal class DefenseEngine(
             zombie.armor -= armorDamage
             zombie.health -= amount - armorDamage
         }
+        if (alive && zombie.totalHealth <= 0) special?.recordVaseDefeat()
         if (hadGear && zombie.armor == 0 && zombie.type in DAMAGEABLE_GEAR) {
             zombie.equipmentRemoved = true
             zombie.gearLostMs = 650L

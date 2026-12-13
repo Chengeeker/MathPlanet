@@ -66,7 +66,14 @@ internal fun SpecialBattle.hint(game: DefenseEngine, status: String): String {
     return when {
         actionOnly -> "${rule.title}  $hits / $goal · " +
             status.ifEmpty { if (rule == DefenseRule.TAP) "点敌人敲击" else "点一行发球" }
-        rule == DefenseRule.VASE -> "剩余 ${vases.size} 个星瓶 · $prefix / $goal"
+        rule == DefenseRule.VASE -> {
+            val task = practiceRow?.let { "准备守第 ${it + 1} 行" } ?: "星瓶 ${vases.size}"
+            "$task · 植物击倒 $hits/$VASE_DEFEATS · $prefix/$goal"
+        }
+        game.answeredCorrectly < goal && cards.size >= 8 && cards.all { it.unlocked } ->
+            "$prefix / $goal · 先用一张卡，腾出位置接新卡"
+        game.elapsedMs >= 150_000 && game.answeredCorrectly < goal ->
+            "$prefix / $goal · 还需答对 ${goal - game.answeredCorrectly} 题"
         else -> "$prefix / $goal · " + (game.flagWarning() ?: "守护 ${game.elapsedMs / 1000} 秒")
     }
 }
