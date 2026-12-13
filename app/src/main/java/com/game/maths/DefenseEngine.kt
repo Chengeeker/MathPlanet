@@ -563,10 +563,18 @@ internal class DefenseEngine(
         DefenseZombieUnit(nextId++, type, row, x).also { zombies += it }
 
     internal fun nutImpact(target: DefenseZombieUnit, kind: NutKind) {
-        plantHitSoundEvents++
         explosions += when (kind) {
-            NutKind.EXPLOSIVE -> DefenseExplosion(target.row, target.x, 580L, 580L, 1.5f, DefenseEffectKind.NUT_BLAST)
-            NutKind.NORMAL -> DefenseExplosion(target.row, target.x, 420L, 420L, .72f, DefenseEffectKind.NUT_IMPACT)
+            NutKind.EXPLOSIVE -> {
+                plantHitSoundEvents++
+                DefenseExplosion(target.row, target.x, 580L, 580L, 1.5f, DefenseEffectKind.NUT_BLAST)
+            }
+            NutKind.NORMAL -> {
+                // A hit removes one cone or half a bucket. Never carry armor damage into the body.
+                val amount = if (target.armor > 0) minOf(target.armor, ZombieKind.HEAVY.armor / 2)
+                    else target.health
+                damage(target, amount)
+                DefenseExplosion(target.row, target.x, 420L, 420L, .72f, DefenseEffectKind.NUT_IMPACT)
+            }
         }
     }
 

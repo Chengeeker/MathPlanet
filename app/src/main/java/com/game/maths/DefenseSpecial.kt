@@ -5,7 +5,7 @@ import kotlin.random.Random
 
 /** Special campaign rules. Free battles and the other forty levels keep their regular economy. */
 internal enum class DefenseRule(val title: String, val help: String, val rotation: List<DefensePlant>) {
-    BOWLING("坚果保龄球", "点一行发射。普通坚果撞倒敌人后换行继续滚。爆炸坚果碰敌即炸，清除周围约 3×3 格的敌人。击倒 10 个过关。",
+    BOWLING("坚果保龄球", "点一行发射。普通坚果碰敌换行，遇到路障先撞掉帽子，再来一颗才能击倒。爆炸坚果清除周围约 3×3 格的敌人。击倒 10 个过关。",
         listOf(DefensePlant.WALL, DefensePlant.WALL, DefensePlant.CHERRY)),
     TAP("遗迹敲击", "答题给星锤充能，每张能敲 3 次。点从墓碑出现的敌人，敲中 15 个过关。",
         listOf(DefensePlant.GRAVE)),
@@ -72,6 +72,7 @@ internal class RollingNut(var row: Int, val kind: NutKind) {
     private var fromLane = row.toFloat()
     private var bounceMs = 0L
     private var contactMs = 0L
+    private val hitIds = mutableSetOf<Long>()
     val compression get() = contactMs / 85f
     val lane get() = row + (fromLane - row) * bounceMs / 360f
     val lift: Float get() {
@@ -89,11 +90,12 @@ internal class RollingNut(var row: Int, val kind: NutKind) {
             bounceMs = (bounceMs - step).coerceAtLeast(0)
             var closest: DefenseZombieUnit? = null
             for (enemy in enemies) {
-                if (enemy.totalHealth <= 0 || abs(enemy.row - lane) > .5f ||
+                if (enemy.totalHealth <= 0 || enemy.id in hitIds || abs(enemy.row - lane) > .5f ||
                     enemy.x !in (x - .3f)..(next + .5f)) continue
                 if (closest == null || enemy.x < closest.x) closest = enemy
             }
             if (closest != null) {
+                hitIds.add(closest.id)
                 x = (closest.x - .5f).coerceIn(x, next)
                 contactMs = 85L
                 return closest
@@ -372,7 +374,7 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
                     .forEach { strike(game, it) }
                 rolling.remove()
             } else {
-                strike(game, target)
+                if (target.totalHealth <= 0) hits++
                 nut.rebound(when (target.row) { 0 -> 1; 4 -> 3; else -> target.row + if (random.nextBoolean()) 1 else -1 })
             }
         }

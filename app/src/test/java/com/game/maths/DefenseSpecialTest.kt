@@ -272,13 +272,64 @@ class DefenseSpecialTest {
         assertSame(nut, battle.nuts.single())
     }
 
+    @Test fun separateNormalNutsMustBreakEachArmorLayerBeforeScoring() {
+        for (type in listOf(ZombieKind.DRIFTER, ZombieKind.SHELL, ZombieKind.HEAVY)) {
+            val game = game(5)
+            val battle = game.special!!
+            val target = game.specialEnemy(type, 0, 2.8f)
+            val required = when (type) {
+                ZombieKind.SHELL -> 2
+                ZombieKind.HEAVY -> 3
+                else -> 1
+            }
+            for (shot in 1..required) {
+                val card = battle.cards.first { it.plant.bowlingKind == NutKind.NORMAL }
+                game.unlockAndPick(card)
+                game.tapCell(0, 0)
+                game.runFor(600)
+                assertEquals(shot.toLong(), game.plantHitSoundEvents)
+                if (shot < required) {
+                    assertTrue(target in game.zombies)
+                    assertEquals(type.health, target.health)
+                    val armorGone = shot == required - 1
+                    assertEquals(if (armorGone) 0 else type.armor / 2, target.armor)
+                    assertEquals(armorGone, target.equipmentRemoved)
+                    assertEquals(armorGone, target.gearLostMs > 0)
+                    assertEquals(0, battle.hits)
+                } else {
+                    assertFalse(target in game.zombies)
+                    assertEquals(1, battle.hits)
+                }
+                // Let the nut finish bouncing past this target before firing again.
+                game.runFor(900)
+                assertEquals(shot.toLong(), game.plantHitSoundEvents)
+            }
+        }
+    }
+
+    @Test fun strippingAConeStillReboundsAndCanScoreOnAnotherLane() {
+        val game = game(5)
+        val battle = game.special!!
+        val cone = game.specialEnemy(ZombieKind.SHELL, 0, 2f)
+        val plain = game.specialEnemy(ZombieKind.DRIFTER, 1, 4f)
+        game.unlockAndPick(battle.cards.first())
+        game.tapCell(0, 0)
+        repeat(80) { game.step(16L, DefenseDifficulty.RELAXED) }
+        assertTrue(cone.equipmentRemoved)
+        assertEquals(cone.type.health, cone.health)
+        assertTrue(cone in game.zombies)
+        assertFalse(plain in game.zombies)
+        assertEquals(1, battle.hits)
+        assertEquals(2L, game.plantHitSoundEvents)
+    }
+
     @Test fun explosiveNutOnlyDetonatesOnContactAndClearsNearbyEnemiesOnce() {
         val game = game(5)
         val battle = game.special!!
         val card = battle.cards.first { it.plant.bowlingKind == NutKind.EXPLOSIVE }
         assertEquals("爆炸坚果", battle.rule.label(card.plant))
         game.unlockAndPick(card)
-        game.specialEnemy(ZombieKind.DRIFTER, 1, 1.5f)
+        game.specialEnemy(ZombieKind.HEAVY, 1, 1.5f)
         game.specialEnemy(ZombieKind.DRIFTER, 3, 3.6f)
         val farRow = game.specialEnemy(ZombieKind.DRIFTER, 0, 2.4f)
         val farCol = game.specialEnemy(ZombieKind.DRIFTER, 2, 4.3f)
