@@ -23,10 +23,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +60,7 @@ fun SettingsScreen(
         mutableStateOf(initial.maxNumber !in listOf(10, 50, 100, 1000))
     }
     var showError by remember { mutableStateOf(false) }
+    var showPrivacyPolicy by rememberSaveable { mutableStateOf(false) }
     val max = maxText.toIntOrNull()
     val valid = max != null && max in 3..1_000_000
 
@@ -141,6 +144,7 @@ fun SettingsScreen(
                         ComplexitySection(edit, audio, { n -> edit = edit.copy(terms = n) }, { n -> edit = edit.copy(roundLength = n) })
                         Spacer(Modifier.height(12.dp))
                         AudioSection(edit, audio, { update(it) }, onPreviewAudio)
+                        TextButton(onClick = { showPrivacyPolicy = true }) { Text("隐私政策") }
                         Spacer(Modifier.height(10.dp))
                     }
                 }
@@ -185,6 +189,7 @@ fun SettingsScreen(
                     ComplexitySection(edit, audio, { n -> edit = edit.copy(terms = n) }, { n -> edit = edit.copy(roundLength = n) })
                     Spacer(Modifier.height(13.dp))
                     AudioSection(edit, audio, { update(it) }, onPreviewAudio)
+                    TextButton(onClick = { showPrivacyPolicy = true }) { Text("隐私政策") }
                     Spacer(Modifier.height(13.dp))
                 }
                 Spacer(Modifier.height(11.dp))
@@ -192,6 +197,7 @@ fun SettingsScreen(
             }
         }
     }
+    if (showPrivacyPolicy) PrivacyPolicyDialog(onClose = { showPrivacyPolicy = false })
 }
 
 @Composable

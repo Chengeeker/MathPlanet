@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.rgb(111, 209, 248)
         @Suppress("DEPRECATION")
         window.navigationBarColor = android.graphics.Color.rgb(255, 246, 226)
-        setContent { MaterialTheme { MathPlanetApp() } }
+        setContent { MaterialTheme { PrivacyNotice { MathPlanetApp() } } }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

@@ -15,8 +15,9 @@ android {
         applicationId = "com.game.maths"
         minSdk = 26
         targetSdk = 35
-        versionCode = 79
-        versionName = "2.0.28"
+        versionCode = 82
+        versionName = "2.1.0"
+        buildConfigField("boolean", "UNLOCK_DEFENSE_CAMPAIGN", "false")
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -37,12 +38,17 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
         }
+        create("developer") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "UNLOCK_DEFENSE_CAMPAIGN", "true")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }

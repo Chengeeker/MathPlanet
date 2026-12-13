@@ -80,7 +80,7 @@ class DefenseEngineTest {
                 if (level.id == 41) setOf(DefensePlant.FLOWERPOT) else emptySet()
             val expectedZombies = setOf(ZombieKind.DRIFTER) +
                 firstEnemyLevels.filterKeys { it <= level.id }.values.flatten()
-            val expectedEvents = firstEnemyLevels[level.id].orEmpty()
+            val expectedEvents = if (level.id == 35) emptySet() else firstEnemyLevels[level.id].orEmpty()
                 .filterNot {
                     it in setOf(ZombieKind.SIGNAL, ZombieKind.BACKUP, ZombieKind.BOSS, ZombieKind.DASHER)
                 }.toSet()
@@ -109,23 +109,51 @@ class DefenseEngineTest {
     }
 
     @Test fun mowerStartsAtLaneEntryAndCrushesZombiesAsItPasses() {
+        for (field in DefenseBattlefield.entries) {
+            val game = engine(field)
+            assertEquals((0 until field.rowCount).toSet(), game.mowerRows)
+            game.plants.removeAll { it.row == 2 && it.col == 0 }
+            val trigger = DefenseZombieUnit(10_001, if (field.hasPool) ZombieKind.DUCK else ZombieKind.BALLOON, 2, .33f)
+            val ahead = DefenseZombieUnit(10_002, if (field.hasPool) ZombieKind.SNORKEL else ZombieKind.DRIFTER, 2, 8.95f)
+            val otherLane = DefenseZombieUnit(10_003, ZombieKind.DRIFTER, 1, 2f)
+            game.zombies += listOf(trigger, ahead, otherLane)
+
+            game.step(100, DefenseDifficulty.RELAXED)
+            assertFalse(2 in game.mowerRows)
+            val cleaner = game.explosions.single { it.kind == DefenseEffectKind.MOWER }
+            assertEquals(2, cleaner.row)
+            assertEquals(MOWER_START_X, cleaner.mowerX, .001f)
+            assertTrue(trigger.mowerCrushedMs > 0)
+            assertTrue(ahead.totalHealth > 0)
+
+            game.advance(3_000)
+            assertFalse(game.zombies.any { it.id == trigger.id || it.id == ahead.id })
+            assertTrue(game.zombies.any { it.id == otherLane.id })
+            assertEquals(5, game.lives)
+
+            game.zombies += DefenseZombieUnit(10_004, trigger.type, 2, -.49f)
+            game.step(100, DefenseDifficulty.RELAXED)
+            assertEquals(4, game.lives)
+            assertFalse(game.explosions.any { it.kind == DefenseEffectKind.MOWER })
+            game.reset()
+            assertEquals((0 until field.rowCount).toSet(), game.mowerRows)
+        }
+        val firstLevel = DefenseCampaign.level(1)!!
+        val firstBattle = DefenseEngine(Random(1), firstLevel.battlefield, firstLevel).also { it.start() }
+        assertEquals(firstLevel.activeRows, firstBattle.mowerRows)
+    }
+
+    @Test fun mowerImmediatelyCatchesAVaultAcrossTheFirstTile() {
         val game = engine(DefenseBattlefield.DAY_LAWN)
-        val trigger = DefenseZombieUnit(10_001, ZombieKind.DRIFTER, 2, .16f)
-        val ahead = DefenseZombieUnit(10_002, ZombieKind.DRIFTER, 2, 2f)
-        val otherLane = DefenseZombieUnit(10_003, ZombieKind.DRIFTER, 3, 2f)
-        game.zombies += listOf(trigger, ahead, otherLane)
+        game.plants += DefensePlantUnit(DefensePlant.SUN, 2, 0)
+        val vaulter = DefenseZombieUnit(10_001, ZombieKind.VAULT, 2, .7f)
+        game.zombies += vaulter
+        game.zombies += DefenseZombieUnit(10_002, ZombieKind.DRIFTER, 1, 2f, health = 0)
 
         game.step(100, DefenseDifficulty.RELAXED)
-
-        assertTrue(game.mowerRows.none { it == 2 })
-        assertTrue(game.explosions.any { it.kind == DefenseEffectKind.MOWER && it.row == 2 })
-        assertTrue(trigger.mowerCrushedMs > 0)
-        assertTrue(ahead.totalHealth > 0)
-
-        game.advance(3_000)
-
-        assertFalse(game.zombies.any { it.id == trigger.id || it.id == ahead.id })
-        assertTrue(game.zombies.any { it.id == otherLane.id })
+        assertTrue(vaulter.jumped)
+        assertTrue(vaulter.mowerCrushedMs > 0)
+        assertTrue(vaulter in game.zombies)
         assertEquals(5, game.lives)
     }
 
@@ -166,36 +194,33 @@ class DefenseEngineTest {
         }
     }
 
-    @Test fun finalCampaignBossSpawnsOnAnOpenLane() {
+    @Test fun finalCampaignHasStationaryMechOutsideWalkerList() {
         val level = DefenseCampaign.level(50)!!
         val game = DefenseEngine(Random(50), level.battlefield, level).also { it.start() }
-        level.activeRows.forEach { row ->
-            repeat(9) { col -> game.plants += DefensePlantUnit(DefensePlant.PEA, row, col) }
-        }
-        var bossRow: Int? = null
-        repeat(1_400) {
+        val boss = game.special!!.mech!!
+        assertFalse(boss.hit(9999))
+        repeat(1600) {
             game.step(100, DefenseDifficulty.HARD)
-            if (bossRow == null) bossRow = game.zombies.firstOrNull { it.type == ZombieKind.BOSS }?.row
-            // Keep this spawn-phase test alive even if the preceding flag
-            // waves overwhelm the fixed demonstration defense.
-            game.zombies.filter { it.type != ZombieKind.BOSS && it.x < 3f }.forEach {
-                it.health = 0
-                it.armor = 0
-            }
+            assertFalse(game.zombies.any { it.type == ZombieKind.BOSS })
+            assertTrue(boss.row in level.activeRows)
+            game.zombies.clear()
         }
-        assertNotNull("5-10 did not reach its boss phase", bossRow)
-        assertTrue("5-10 boss spawned on a locked lane", bossRow?.let { it in level.activeRows } == true)
+        assertEquals(160_000L, game.elapsedMs)
+        assertFalse(game.finished)
+        assertEquals(boss.maxHealth, boss.health)
     }
 
     @Test fun roofRequiresAndStacksPlantsOnFlowerpots() {
         val game = engine(DefenseBattlefield.ROOFTOP)
+        assertEquals(15, game.plants.count { it.type == DefensePlant.FLOWERPOT && it.col in 0..2 })
         game.select(DefensePlant.PEA)
-        assertTrue(game.tapCell(0, 0).contains("花盆"))
+        assertTrue(game.tapCell(0, 3).contains("花盆"))
         game.select(DefensePlant.FLOWERPOT)
-        game.tapCell(0, 0)
+        game.tapCell(0, 3)
         game.select(DefensePlant.PEA)
-        game.tapCell(0, 0)
-        assertEquals(listOf(DefensePlant.FLOWERPOT, DefensePlant.PEA), game.plants.map { it.type })
+        game.tapCell(0, 3)
+        assertEquals(listOf(DefensePlant.FLOWERPOT, DefensePlant.PEA),
+            game.plants.filter { it.row == 0 && it.col == 3 }.map { it.type })
     }
 
     @Test fun placementUsesTileRulesForBasesSupportAndGroundPlants() {
@@ -256,6 +281,7 @@ class DefenseEngineTest {
             DefenseBattlefield.DAY_POOL to DefensePlant.LILYPAD
         )) {
             val game = engine(field)
+            game.plants.clear()
             val base = DefensePlantUnit(baseType, 2, 2, health = 20)
             val plant = DefensePlantUnit(DefensePlant.SUN, 2, 2, health = 20)
             val pumpkin = DefensePlantUnit(DefensePlant.PUMPKIN, 2, 2, health = 20)
@@ -289,10 +315,23 @@ class DefenseEngineTest {
             assertTrue(DefensePlant.CABBAGE in deck && DefensePlant.FLOWERPOT in deck)
             assertTrue(level.roofZombiePool!!.none { it in setOf(ZombieKind.DUCK, ZombieKind.DOLPHIN) })
             val game = DefenseEngine(Random(id), level.battlefield, level).also { it.start() }
-            assertEquals(10, game.plants.count { it.type == DefensePlant.FLOWERPOT })
+            val columns = when (id) {
+                41 -> 5
+                42 -> 4
+                else -> 3
+            }
+            val expected = level.activeRows.flatMap { row -> (0 until columns).map { col -> row to col } }.toSet()
+            assertTrue(game.plants.all { it.type == DefensePlant.FLOWERPOT })
+            assertEquals(expected, game.plants.map { it.row to it.col }.toSet())
+            assertEquals(level.activeRows, game.mowerRows)
             game.reset()
             game.start()
-            assertEquals(10, game.plants.size)
+            assertEquals(expected, game.plants.map { it.row to it.col }.toSet())
+            if (id == 45 || id == 50) {
+                assertTrue(game.special!!.cards.isNotEmpty())
+                assertTrue(game.stars.isEmpty())
+                continue
+            }
             game.advance(36_000)
             assertTrue(game.zombies.isEmpty())
             game.advance(4_000)
@@ -515,7 +554,10 @@ class DefenseEngineTest {
     @Test fun chapterFourVaseLevelHasNoFogAndStillAllowsPlantern() {
         val level = DefenseCampaign.level(35)!!
         val game = DefenseEngine(Random(35), level.battlefield, level).also { it.start() }
-        game.select(DefensePlant.PLANTERN)
+        val lamp = game.special!!.cards.single()
+        assertEquals(DefensePlant.PLANTERN, lamp.plant)
+        game.tapSupply(lamp, GameSettings())
+        assertTrue(game.answer(game.question!!.problem.answer.toDouble(), DefenseDifficulty.RELAXED))
         assertTrue(game.tapCell(0, 0).startsWith("已种下"))
         assertFalse(game.isFogged(0, 8))
     }
@@ -537,13 +579,14 @@ class DefenseEngineTest {
 
     @Test fun roofBossLaunchesVisibleProjectileAtPlants() {
         val game = engine(DefenseBattlefield.ROOFTOP)
-        game.plants += DefensePlantUnit(DefensePlant.PEA, 2, 3)
+        val pea = DefensePlantUnit(DefensePlant.PEA, 2, 2)
+        game.plants += pea
         val boss = DefenseZombieUnit(1, ZombieKind.BOSS, 2, 7f, specialMs = 2_500)
         game.zombies += boss
         game.step(100, DefenseDifficulty.RELAXED)
         assertNotNull(game.zombieShots.singleOrNull())
         game.advance(700)
-        assertTrue(game.plants.single().health < DefensePlant.PEA.health)
+        assertTrue(pea.health < DefensePlant.PEA.health)
     }
     @Test fun armedMineDetonatesBeforeAnEnemyCanChewIt() {
         val game = engine(DefenseBattlefield.DAY_LAWN)

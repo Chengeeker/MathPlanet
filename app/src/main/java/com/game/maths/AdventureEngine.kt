@@ -141,7 +141,7 @@ object TrainingHistory {
     }.getOrDefault(emptyList())
 
     fun enabled(context: Context): Boolean =
-        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean("record_enabled", true)
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean("record_enabled", false)
     fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
             .putBoolean("record_enabled", enabled).apply()

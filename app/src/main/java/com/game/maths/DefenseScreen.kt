@@ -49,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -74,7 +75,7 @@ private val OrbitMint = Color(0xFF8BD9B4)
 private val StarGold = Color(0xFFFFC65A)
 private val DangerCoral = Color(0xFFF47C78)
 
-private fun DefenseBattlefield.roofSurfaceOffset(column: Float, cellH: Float) =
+internal fun DefenseBattlefield.roofSurfaceOffset(column: Float, cellH: Float) =
     if (roof) (5f - column).coerceIn(0f, 5f) * cellH * .048f else 0f
 
 private fun DefenseBattlefield.boardCellHeight(height: Float) =
@@ -129,6 +130,7 @@ internal fun DefenseScreen(
     val activeBattlefield = campaignLevel?.battlefield ?: battlefield
     val engine = remember(activeBattlefield, campaignLevel?.id) {
         DefenseEngine(battlefield = activeBattlefield, campaignLevel = campaignLevel)
+            .also { if (started) it.start() }
     }
     var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
     var boardOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -141,6 +143,12 @@ internal fun DefenseScreen(
         flowPage = if (campaignLevel != null) "CAMPAIGN" else "MODES"
     }
     BackHandler(enabled = started && !guideOpen) {
+        if (engine.question?.card != null) {
+            engine.abandonQuestion()
+            statusMessage = "卡片保留，点卡可继续原题"
+            actionRevision++
+            return@BackHandler
+        }
         paused = !paused
         statusMessage = if (paused) "已暂停，可继续、查看图鉴或返回准备" else "战局继续"
     }
@@ -236,7 +244,9 @@ internal fun DefenseScreen(
         },
             onBack = { flowPage = if (campaignLevel != null) "CAMPAIGN" else "MODES" },
             onGuide = { guideOpen = true }, onStart = {
-                engine.start(); started = true; statusMessage = "战斗开始：先布置产能，再部署火力"; audio.tap()
+                engine.start(); started = true
+                statusMessage = if (engine.special != null) "点左侧卡片答题，答对即可使用" else "战斗开始：先布置产能，再部署火力"
+                audio.tap()
             })
         return
     }
@@ -244,15 +254,29 @@ internal fun DefenseScreen(
     @Suppress("UNUSED_VARIABLE") val actionFrame = actionRevision
     val cardElapsedMs = remember(hudRevision) { engine.elapsedMs }
     val question = engine.question
+    val special = engine.special
+    val mech = special?.mech
     Box(Modifier.fillMaxSize().background(SpaceNight).padding(4.dp)) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                HudPill("☀ ${engine.sun}", StarGold, modifier = Modifier.onGloballyPositioned {
+                if (special == null) HudPill("☀ ${engine.sun}", StarGold, modifier = Modifier.onGloballyPositioned {
                     val position = it.positionInRoot()
                     starTarget = Offset(position.x + it.size.width / 2f, position.y + it.size.height / 2f)
                 })
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                if (special != null) {
+                    HudPill("♥ ${engine.lives}", DangerCoral)
+                    if (mech != null) {
+                        Column(Modifier.width(106.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("机甲 ${mech.phase} · ${mech.health}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(SpaceInk)) {
+                                Box(Modifier.fillMaxWidth(mech.health.toFloat() / mech.maxHealth).fillMaxHeight().background(DangerCoral))
+                            }
+                        }
+                    }
+                    Text(special.hint(engine), color = StarGold, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                } else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     HudPill("♥ ${engine.lives}/5", DangerCoral)
                     if (engine.autoPickupCharges > 0) HudPill("自动收集 ×${engine.autoPickupCharges}", OrbitMint)
@@ -261,7 +285,7 @@ internal fun DefenseScreen(
                     HudPill(engine.battlefield.title, Color(0xFF34486B), Color.White)
                     HudPill("波 ${engine.attackWaveCount} · ${engine.elapsedMs / 60_000}:${(engine.elapsedMs / 1_000 % 60).toString().padStart(2, '0')}", Color(0xFF34486B), Color.White)
                 }
-                Box(Modifier.width(64.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(9.dp))
+                if (special?.actionOnly != true) Box(Modifier.width(64.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(9.dp))
                     .background(if (engine.shovelMode) StarGold else Color(0xFFE8F2E9))
                     .clickable(enabled = question == null && !paused) {
                         engine.toggleShovel()
@@ -284,7 +308,15 @@ internal fun DefenseScreen(
                 }
             }
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Column(Modifier.width(88.dp).fillMaxSize()
+                if (special != null) {
+                    SupplyRail(special.rule, special.cards.toList(), special.picked, cardElapsedMs,
+                        question == null && !paused && !engine.finished) { card ->
+                        statusMessage = engine.tapSupply(card, settings)
+                        statusTone = StarGold
+                        audio.tap()
+                        actionRevision++
+                    }
+                } else Column(Modifier.width(88.dp).fillMaxSize()
                     .clip(RoundedCornerShape(12.dp)).background(Color(0xFF27385C)).padding(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("植物 · 费用", color = StarGold, fontSize = 9.sp, fontWeight = FontWeight.Black,
@@ -355,7 +387,7 @@ internal fun DefenseScreen(
                         onTapCell = { row, col ->
                             focusedCell = row to col
                             statusMessage = engine.tapCell(row, col)
-                            statusTone = if (statusMessage.startsWith("已部署") || statusMessage.startsWith("已铲除")) {
+                            statusTone = if (statusMessage.startsWith("已")) {
                                 audio.success(); OrbitMint
                             } else { audio.retry(); StarGold }
                             actionRevision++
@@ -413,11 +445,21 @@ internal fun DefenseScreen(
                     if (question != null) {
                         DefenseQuestionPanel(question.problem, question.value, difficulty, settings.answerMode,
                             question.largeSun, question.challengeHint,
+                            cardName = question.card?.let { special?.rule?.label(it.plant) },
+                            mistakes = question.card?.mistakes ?: 0,
                             onAnswer = { answer ->
+                                if (engine.question !== question) return@DefenseQuestionPanel
                                 val correct = engine.answer(answer, difficulty)
                                 if (correct) audio.success() else audio.retry()
                                 val autoPickupEarned = correct && engine.lastAutoPickupAward > 0
                                 statusMessage = when {
+                                    question.card != null && correct -> when (special?.rule) {
+                                        DefenseRule.TAP -> "星锤已就绪，直接点敌人"
+                                        DefenseRule.BOWLING -> "选一行，发射坚果球"
+                                        else -> "答对了，已选中${question.card.plant.title}"
+                                    }
+                                    question.card != null && difficulty == DefenseDifficulty.NIGHTMARE -> "答错了，这张卡已销毁"
+                                    question.card != null -> "再算一次，卡片还在"
                                     correct && question.largeSun && autoPickupEarned -> "大阳光答对！+${question.value} 阳光；另获 2 次自动收集"
                                     correct && question.largeSun -> "大阳光答对！+${question.value} 阳光"
                                     autoPickupEarned -> "答对3题！+${question.value} 阳光，获得 2 次自动收集"
@@ -429,7 +471,8 @@ internal fun DefenseScreen(
                                 statusTone = if (correct) OrbitMint else DangerCoral
                                 actionRevision++
                             }, onKeypadTap = { audio.keypadTap() }, onAbandon = { engine.abandonQuestion(); statusMessage =
-                                if (question.largeSun) "已放弃，大阳光消散" else "已放弃，这份阳光消散"
+                                if (question.card != null) "卡片保留，下次继续原题"
+                                else if (question.largeSun) "已放弃，大阳光消散" else "已放弃，这份阳光消散"
                                 statusTone = StarGold; actionRevision++ })
                     }
                     if (engine.finished) {
@@ -438,9 +481,11 @@ internal fun DefenseScreen(
                             .padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(if (engine.won) "轨道守住了！" else "星球核心失守", color = SpaceInk,
                                 fontSize = 25.sp, fontWeight = FontWeight.Black)
-                            Text("守护 ${(engine.elapsedMs / 60_000)} 分 ${(engine.elapsedMs / 1_000 % 60)} 秒  ·  到达第 ${engine.elapsedMs / 45_000 + 1} 波",
+                            Text(if (special != null) "${special.rule.title} · 战斗 ${engine.elapsedMs / 1000} 秒"
+                                else "守护 ${(engine.elapsedMs / 60_000)} 分 ${(engine.elapsedMs / 1_000 % 60)} 秒  ·  到达第 ${engine.elapsedMs / 45_000 + 1} 波",
                                 color = SpaceInk, fontSize = 13.sp)
-                            Text("答对 ${engine.answeredCorrectly} 题  ·  答错 ${engine.answeredIncorrectly} 题  ·  收集 ${engine.collectedStars} 份阳光",
+                            Text("答对 ${engine.answeredCorrectly} 题  ·  答错 ${engine.answeredIncorrectly} 题" +
+                                (if (special == null) "  ·  收集 ${engine.collectedStars} 份阳光" else ""),
                                 color = SpaceInk, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(if (engine.won) "核心生命：${engine.lives}/5" else "核心已被突破，重新布防后再试试资源生产和减速组合。",
                                 color = SpaceInk, fontSize = 12.sp)
@@ -488,7 +533,7 @@ internal fun DefenseScreen(
                             }
                         }
                     }
-                    if (statusMessage.isNotEmpty()) {
+                    if (statusMessage.isNotEmpty() && question == null && !engine.finished && !paused) {
                         Text(statusMessage, color = statusTone, fontSize = 11.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp)
@@ -517,6 +562,7 @@ private fun DefenseSetup(
     onBattlefield: (DefenseBattlefield) -> Unit, onDifficulty: (DefenseDifficulty) -> Unit,
     onBack: () -> Unit, onGuide: () -> Unit, onStart: () -> Unit
 ) {
+    val rule = campaignLevel?.rule
     Column(Modifier.fillMaxSize().background(SpaceNight).padding(horizontal = 16.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -530,9 +576,25 @@ private fun DefenseSetup(
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF34486B))
                     .clickable(onClick = onGuide).heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 9.dp))
             Spacer(Modifier.width(8.dp))
-            Text("${deck.size}/8", color = StarGold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            if (rule == null) Text("${deck.size}/8", color = StarGold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
-        LazyVerticalGrid(columns = GridCells.Fixed(7), modifier = Modifier.weight(1f).fillMaxWidth()
+        if (rule != null) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("传送带送卡 · 点卡答题 · 答对后点棋盘使用", color = OrbitMint, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    deck.forEach { plant ->
+                        Column(Modifier.width(84.dp).clip(RoundedCornerShape(14.dp)).background(SpaceInk).padding(5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            SupplyIcon(plant, rule, Modifier.size(46.dp))
+                            Text(rule.label(plant), color = Color.White, fontSize = 12.sp)
+                        }
+                    }
+                }
+                Text(if (rule == DefenseRule.FINALE) "反制卡提前送达。机甲蓄力或球滚动时点对应行，不占花盆。"
+                    else "不用阳光，卡片可留着稍后使用。", color = StarGold, fontSize = 13.sp)
+            }
+        } else LazyVerticalGrid(columns = GridCells.Fixed(7), modifier = Modifier.weight(1f).fillMaxWidth()
             .padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(DefensePlant.entries.filter { campaignLevel == null || it in campaignLevel.allowedPlants }) { plant ->
@@ -555,7 +617,7 @@ private fun DefenseSetup(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+        if (campaignLevel == null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("场景", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             DefenseBattlefield.entries.filter { campaignLevel == null }.forEach { option ->
@@ -586,7 +648,7 @@ private fun DefenseSetup(
                     Text(when (option) {
                         DefenseDifficulty.RELAXED -> "答题暂停"
                         DefenseDifficulty.HARD -> "继续计时"
-                        DefenseDifficulty.NIGHTMARE -> "继续计时 · 错题 −25"
+                        DefenseDifficulty.NIGHTMARE -> if (rule != null) "不停战 · 答错毁卡" else "继续计时 · 错题 −25"
                     },
                         color = if (option == difficulty) SpaceInk else Color.White, fontSize = 10.sp)
                 }
@@ -659,6 +721,7 @@ private fun DefenseBoard(
                     }.maxByOrNull { it.stackLayer }
                 } else null
                 when {
+                    enabled && engine.special?.actionOnly == true -> onTapCell(pointerRow, pointerCol)
                     star != null -> onTapStar(star.id)
                     zombie != null -> onTapZombie(zombie.type)
                     plant != null -> onTapPlant(plant.type)
@@ -806,8 +869,9 @@ private fun DefenseBoard(
                     androidx.compose.ui.geometry.Size(size.width, cellH))
             }
         }
+        engine.special?.let { drawSpecialBoard(it, engine, cellW, cellH) }
         engine.mowerRows.forEach { row ->
-            drawLawnMower(Offset(cellW * .1f, (row + .84f) * cellH), cellW * .28f, cellH * .22f)
+            drawLaneCleaner(field, row, MOWER_START_X, cellW, cellH)
         }
         var potCells = 0L
         var padCells = 0L
@@ -925,7 +989,8 @@ private fun DefenseBoard(
                 }
             }
         }
-        engine.zombies.forEach { drawZombie(it, cellW, cellH, frame, field) }
+        engine.zombies.forEach { drawZombie(it, cellW, cellH, frame, field, engine.special?.rule == DefenseRule.MINI) }
+        engine.special?.let { drawSpecialEffects(it, field, cellW, cellH) }
         engine.zombieShots.forEach { shot ->
             val progress = 1f - shot.remainingMs / shot.durationMs.toFloat()
             val x = shot.col + .5f + (shot.targetCol - shot.col) * progress
@@ -1018,13 +1083,7 @@ private fun DefenseBoard(
                         Offset(center.x + radius * .8f, center.y), cellH * .025f)
                 }
                 DefenseEffectKind.MOWER -> {
-                    val mowerX = (-.12f + 9.25f * progress) * cellW
-                    val mowerY = (blast.row + .84f) * cellH
-                    drawLine(Color(0x99F4D49A).copy(alpha = fade),
-                        Offset(mowerX - cellW * .28f, mowerY + cellH * .08f),
-                        Offset(mowerX - cellW * .08f, mowerY + cellH * .08f),
-                        strokeWidth = cellH * .035f)
-                    drawLawnMower(Offset(mowerX, mowerY), cellW * .35f, cellH * .25f)
+                    drawLaneCleaner(field, blast.row, blast.mowerX, cellW, cellH, fade)
                 }
                 else -> {
                     val tint = when (blast.kind) {
@@ -1059,7 +1118,51 @@ private fun DefenseBoard(
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLawnMower(
+private fun DrawScope.drawLaneCleaner(
+    field: DefenseBattlefield, row: Int, column: Float, cellW: Float, cellH: Float,
+    wake: Float = 0f
+) {
+    val water = row in field.waterRows
+    val center = Offset(column * cellW, (row + .83f) * cellH + field.roofSurfaceOffset(column, cellH))
+    val w = cellW * .36f
+    val h = cellH * .24f
+    fun at(x: Float, y: Float) = center + Offset(w * x, h * y)
+    fun body(color: Long, x: Float, y: Float, width: Float, height: Float) {
+        drawRoundRect(Color(color), at(x, y), androidx.compose.ui.geometry.Size(w * width, h * height),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(h * .09f))
+    }
+    if (wake > 0f) {
+        val trail = Color(if (water) 0xFFB4F4FF else 0xFFF4D49A).copy(alpha = .75f * wake)
+        drawLine(trail, at(-.92f, .39f), at(-.25f, .34f), strokeWidth = h * .12f)
+        if (water) drawLine(trail, at(-.74f, .58f), at(-.38f, .53f), strokeWidth = h * .08f)
+    }
+    when {
+        field.roof -> {
+            val rise = field.roofSurfaceOffset(column + .2f, cellH) -
+                field.roofSurfaceOffset(column - .2f, cellH)
+            rotate(atan2(rise, cellW * .4f) * 180f / Math.PI.toFloat(), center) {
+                body(0xFF34334E, -.43f, .04f, .86f, .43f)
+                body(0xFF7763A2, -.36f, -.39f, .67f, .59f)
+                body(0xFFC4B2E0, -.27f, -.50f, .38f, .18f)
+                body(0xFFF3C25B, .19f, -.32f, .29f, .59f)
+                drawLine(Color(0xFF59446D), at(.34f, -.25f), at(.34f, .16f), strokeWidth = h * .11f)
+                drawCircle(Color(0xFFB9AFD0), h * .10f, at(-.23f, .28f))
+            }
+        }
+        water -> {
+            body(0xFF164C6D, -.45f, -.23f, .90f, .69f)
+            body(0xFF4DBDD0, -.48f, -.32f, .91f, .26f)
+            body(0xFF7FDBE7, -.48f, .19f, .91f, .26f)
+            body(0xFF287EAA, -.36f, -.48f, .48f, .53f)
+            body(0xFFFFCF68, -.25f, -.43f, .27f, .24f)
+            drawLine(Color(0xFFA6F1F6), at(.20f, -.07f), at(.43f, .06f), strokeWidth = h * .10f)
+            drawLine(Color(0xFFA6F1F6), at(.43f, .06f), at(.20f, .17f), strokeWidth = h * .10f)
+        }
+        else -> drawLawnMower(center, w, h)
+    }
+}
+
+private fun DrawScope.drawLawnMower(
     center: Offset, width: Float, height: Float
 ) {
     drawLine(Color(0xFF454C49), Offset(center.x - width * .24f, center.y - height * .17f),
@@ -1179,7 +1282,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLadder(center: 
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
-    zombie: DefenseZombieUnit, cellW: Float, cellH: Float, frame: Int, field: DefenseBattlefield
+    zombie: DefenseZombieUnit, cellW: Float, cellH: Float, frame: Int, field: DefenseBattlefield, mini: Boolean
 ) {
     val surfaceYOffset = field.roofSurfaceOffset(zombie.x, cellH)
     if (zombie.mowerCrushedMs > 0) {
@@ -1210,7 +1313,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
         ZombieKind.IMP -> .2f
         else -> .28f
     }
-    val radius = min(cellW, cellH) * sizeScale * (1f - swallowed * .82f)
+    val radius = min(cellW, cellH) * sizeScale * (1f - swallowed * .82f) * if (mini) .6f else 1f
     val spriteY = (zombie.row + .53f - jump * .45f - bob) * cellH + surfaceYOffset
     val start = Offset(zombie.x * cellW,
         if (zombie.type == ZombieKind.BALLOON) spriteY.coerceAtLeast(radius * 1.82f) else spriteY)
@@ -1288,10 +1391,11 @@ private fun DrawScope.drawStarFlight(
 @Composable
 private fun BoxScope.DefenseQuestionPanel(
     problem: MathProblem, reward: Int, difficulty: DefenseDifficulty, answerMode: AnswerMode,
-    largeSun: Boolean, challengeHint: String?, onAnswer: (Double) -> Unit,
+    largeSun: Boolean, challengeHint: String?, cardName: String?, mistakes: Int, onAnswer: (Double) -> Unit,
     onKeypadTap: () -> Unit, onAbandon: () -> Unit
 ) {
-    var typed by remember(problem) { mutableStateOf("") }
+    var typed by remember(problem, mistakes) { mutableStateOf("") }
+    val heading = if (cardName == null) "答对领取 $reward 阳光" else "答对解锁 · $cardName"
     val answer = AnswerExpression.evaluate(typed)
     val configuration = LocalConfiguration.current
     val phoneLayout = configuration.smallestScreenWidthDp < 600
@@ -1305,25 +1409,26 @@ private fun BoxScope.DefenseQuestionPanel(
         if (phoneLayout) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("答对领取 $reward 阳光", color = SpaceInk, fontSize = 14.sp,
+                Text(heading, color = SpaceInk, fontSize = 14.sp,
                     fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
-                DefenseAnswerKey("放弃", Color(0xFFE5EAF1), Color(0xFF9AA8BC),
+                DefenseAnswerKey(if (cardName != null) "稍后" else "放弃", Color(0xFFE5EAF1), Color(0xFF9AA8BC),
                     Modifier.width(54.dp).height(28.dp)) { onAbandon() }
             }
         } else {
-            Text("答对领取 $reward 阳光", color = SpaceInk, fontSize = 16.sp, fontWeight = FontWeight.Black,
+            Text(heading, color = SpaceInk, fontSize = 16.sp, fontWeight = FontWeight.Black,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (mistakes > 0) Text("再算一次，卡片已保留", color = Color(0xFF993A24), fontSize = 13.sp)
         if (largeSun) Text("☀ 大阳光挑战 · ${challengeHint.orEmpty()}", color = Color(0xFF9C6500),
             fontSize = if (phoneLayout) 10.sp else 12.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(problem.expression, color = SpaceInk, fontSize = if (phoneLayout) 22.sp else 26.sp,
             fontWeight = FontWeight.Black,
             modifier = Modifier.padding(vertical = if (phoneLayout) 4.dp else 6.dp),
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            textAlign = TextAlign.Center)
         if (answerMode == AnswerMode.MULTIPLE_CHOICE) {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 problem.choices.forEach { choice ->
                     Button(onClick = { onAnswer(choice.toDouble()) }, colors = ButtonDefaults.buttonColors(containerColor = Color.White)) {
                         Text(choice.toString(), color = SpaceInk, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -1380,14 +1485,14 @@ private fun BoxScope.DefenseQuestionPanel(
         Text(when (difficulty) {
             DefenseDifficulty.RELAXED -> "战局已暂停"
             DefenseDifficulty.HARD -> "轨道仍在运行，尽快作答"
-            DefenseDifficulty.NIGHTMARE -> "噩梦模式：轨道运行，答错扣 25 阳光"
+            DefenseDifficulty.NIGHTMARE -> if (cardName != null) "战斗继续，答错会销毁这张卡" else "噩梦模式：轨道运行，答错扣 25 阳光"
         },
             color = if (difficulty.keepsRunningWhileAnswering) DangerCoral else SpaceInk,
             fontSize = if (phoneLayout) 9.sp else 11.sp,
             modifier = Modifier.padding(top = if (phoneLayout) 1.dp else 3.dp))
         if (!phoneLayout) {
             Button(onClick = onAbandon, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A7891))) {
-                Text("放弃这份阳光", color = Color.White)
+                Text(if (cardName != null) "稍后再答" else "放弃这份阳光", color = Color.White)
             }
         }
     }

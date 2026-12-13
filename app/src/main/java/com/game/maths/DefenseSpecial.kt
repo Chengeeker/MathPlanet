@@ -1,0 +1,320 @@
+package com.game.maths
+
+import kotlin.math.abs
+import kotlin.random.Random
+
+/** Special campaign rules. Free battles and the other forty levels keep their regular economy. */
+internal enum class DefenseRule(val title: String, val help: String, val rotation: List<DefensePlant>) {
+    BOWLING("坚果保龄球", "答题拿球，点一行发射。坚果击中后反弹换行，爆破球清除附近敌人。击倒 10 个过关。",
+        listOf(DefensePlant.WALL, DefensePlant.WALL, DefensePlant.CHERRY)),
+    TAP("遗迹敲击", "答题给星锤充能，每张能敲 3 次。点从墓碑出现的敌人，敲中 15 个过关。",
+        listOf(DefensePlant.GRAVE)),
+    MINI("微型风暴", "小敌跑得快、耐久低。注意成群目标，泳池已有荷叶。答对 5 题并守住两波进攻。",
+        listOf(DefensePlant.PEA, DefensePlant.DOUBLE, DefensePlant.CHERRY, DefensePlant.LILYPAD, DefensePlant.SQUASH)),
+    VASE("星瓶探秘", "点瓶子找卡或释放敌人。绿瓶一定有卡，灯笼草能照出附近瓶子的内容。答对 3 题，开完瓶子并清场。",
+        listOf(DefensePlant.PLANTERN, DefensePlant.SQUASH, DefensePlant.DOUBLE, DefensePlant.CHERRY)),
+    RAID("屋顶空袭", "守住屋顶，准星标出空降点。用投手清路，用樱桃炸弹拦截蹦极。答对 5 题并守到最后。",
+        listOf(DefensePlant.CABBAGE, DefensePlant.CHERRY, DefensePlant.KERNEL, DefensePlant.FLOWERPOT, DefensePlant.CABBAGE)),
+    DAY("日光传送带", "先布置射手，再用坚果阻挡敌人。答对 5 题并守住全场。",
+        listOf(DefensePlant.PEA, DefensePlant.DOUBLE, DefensePlant.WALL, DefensePlant.CHERRY, DefensePlant.SNOW)),
+    NIGHT("月光传送带", "用大喷菇穿透护具，樱桃炸弹清理密集目标。答对 5 题并守住全场。",
+        listOf(DefensePlant.FUME, DefensePlant.DOUBLE, DefensePlant.CHERRY, DefensePlant.WALL, DefensePlant.ICE)),
+    POOL("潮汐传送带", "泳池预铺荷叶。补充水路火力，留下火爆辣椒清整行。答对 5 题并守住全场。",
+        listOf(DefensePlant.THREEPEATER, DefensePlant.DOUBLE, DefensePlant.LILYPAD, DefensePlant.JALAPENO, DefensePlant.SQUASH)),
+    STORM("星夜传送带", "雾幕会周期性散开，灯笼草能持续照亮附近。注意水路和空中。答对 5 题并守住全场。",
+        listOf(DefensePlant.THREEPEATER, DefensePlant.CACTUS, DefensePlant.PLANTERN, DefensePlant.LILYPAD, DefensePlant.JALAPENO)),
+    FINALE("星轨机甲", "用投手守住各行，机甲低头时自动集火。火球用寒冰菇，冰球用同一行的火爆辣椒。击败机甲并清场。",
+        listOf(DefensePlant.CABBAGE, DefensePlant.KERNEL, DefensePlant.MELON, DefensePlant.FLOWERPOT, DefensePlant.CABBAGE));
+
+    fun label(plant: DefensePlant): String = when (this) {
+        BOWLING -> if (plant == DefensePlant.WALL) "坚果球" else "爆破球"
+        TAP -> "星锤 ×3"
+        else -> plant.title
+    }
+
+    companion object {
+        fun forLevel(id: Int) = when (id) {
+            5 -> BOWLING
+            10 -> DAY
+            15 -> TAP
+            20 -> NIGHT
+            25 -> MINI
+            30 -> POOL
+            35 -> VASE
+            40 -> STORM
+            45 -> RAID
+            50 -> FINALE
+            else -> null
+        }
+    }
+}
+
+internal class SupplyCard(val plant: DefensePlant, val arrivedAt: Long) {
+    var problem: MathProblem? = null
+    var ready = false
+    var mistakes = 0
+    var uses = if (plant == DefensePlant.GRAVE) 3 else 1
+}
+
+internal class RollingNut(var row: Int, val explosive: Boolean) {
+    var x = .2f
+    var fromRow = row
+    var bounceMs = 0L
+    val lane get() = row + (fromRow - row) * bounceMs / 360f
+}
+
+internal data class StarVase(val row: Int, val col: Int, val card: DefensePlant?, val marked: Boolean)
+internal data class AirDrop(val row: Int, val col: Int, val due: Long, val thief: Boolean)
+
+internal enum class OrbKind(val label: String, val counter: DefensePlant) {
+    FIRE("火球", DefensePlant.ICE), ICE("冰球", DefensePlant.JALAPENO)
+}
+
+/** A fixed multi-lane target. It never enters the walkers list or the bite, swallow and mower code. */
+internal class RoofMech {
+    val maxHealth = 6_400
+    var health = maxHealth
+        private set
+    val phase get() = 1 + (4 * (maxHealth - health) / maxHealth).coerceAtMost(3)
+    var cycle = 0
+        private set
+    var row = 2
+        private set
+    var kind = OrbKind.FIRE
+        private set
+    var warningMs = 0L
+        private set
+    var ballX: Float? = null
+        private set
+    var exposedMs = 0L
+        private set
+    var hitMs = 0L
+        private set
+    var staggerMs = 0L
+        private set
+    var stompRow: Int? = null
+        private set
+    var stompMs = 0L
+        private set
+    private var nextCast = 12_000L
+    private var nextSummon = 7_000L
+    private var marked = false
+    private var summons = 0
+    val active get() = warningMs > 0 || ballX != null
+    val vulnerable get() = health > 0 && exposedMs > 0
+
+    fun hit(amount: Int): Boolean {
+        if (!vulnerable) return false
+        health = (health - amount).coerceAtLeast(0)
+        hitMs = 160
+        if (health == 0) {
+            ballX = null
+            warningMs = 0
+            exposedMs = 0
+            stompRow = null
+        }
+        return true
+    }
+
+    fun counter(game: DefenseEngine) {
+        game.explosions += DefenseExplosion(row, ballX ?: 7.3f, radiusCells = 1.1f,
+            kind = if (kind == OrbKind.FIRE) DefenseEffectKind.FREEZE else DefenseEffectKind.BLAST)
+        ballX = null
+        warningMs = 0
+        staggerMs = 3_000
+        exposedMs += staggerMs
+    }
+
+    fun step(game: DefenseEngine, dt: Long, random: Random, supply: SpecialBattle) {
+        if (health == 0) return
+        val time = game.elapsedMs
+        hitMs = (hitMs - dt).coerceAtLeast(0)
+        staggerMs = (staggerMs - dt).coerceAtLeast(0)
+        exposedMs = (exposedMs - dt).coerceAtLeast(0)
+        if (time >= nextSummon) {
+            val lane = (summons * 2 + 2) % 5
+            val type = when {
+                phase >= 3 && summons % 4 == 3 -> ZombieKind.HEAVY
+                phase >= 2 && summons % 2 == 1 -> ZombieKind.SHELL
+                else -> ZombieKind.DRIFTER
+            }
+            game.specialEnemy(type, lane, 7.1f)
+            if (phase == 3) game.specialEnemy(ZombieKind.DRIFTER, (lane + 1) % 5, 7.1f)
+            summons++
+            nextSummon = time + when (phase) { 2 -> 10_000L; 3 -> 9_000L; else -> 13_000L }
+        }
+        if (stompRow != null) {
+            stompMs -= dt
+            if (stompMs <= 0) {
+                val target = checkNotNull(stompRow)
+                game.plants.removeAll { it.row == target && it.col in 4..6 }
+                game.explosions += DefenseExplosion(target, 5.5f, radiusCells = 1.4f)
+                stompRow = null
+            }
+        }
+        if (!marked && time >= nextCast - 8_000L) {
+            marked = true
+            kind = if (cycle % 2 == 0) OrbKind.FIRE else OrbKind.ICE
+            row = random.nextInt(5)
+            if (phase in 2..3) {
+                stompRow = game.plants.firstOrNull { it.col in 4..6 }?.row
+                stompMs = 3_500
+            }
+        }
+        if (time >= nextCast) {
+            marked = false
+            cycle++
+            warningMs = 5_000
+            exposedMs = 12_000
+            nextCast = time + 25_000L
+        } else if (warningMs > 0) {
+            warningMs = (warningMs - dt).coerceAtLeast(0)
+            if (warningMs == 0L) ballX = 7.4f
+        } else {
+            ballX?.let { x ->
+                val next = x - dt * .0012f
+                game.plants.removeAll { it.row == row && it.col + .5f in next..x }
+                if (next <= MOWER_START_X) {
+                    game.mowerRows.remove(row)
+                    ballX = null
+                } else ballX = next
+            }
+        }
+        if (marked || active) supply.ensureCounter(kind.counter, time)
+    }
+}
+
+internal class SpecialBattle(val rule: DefenseRule, private val random: Random) {
+    val cards = mutableListOf<SupplyCard>()
+    val nuts = mutableListOf<RollingNut>()
+    val vases = mutableListOf<StarVase>()
+    val mech = if (rule == DefenseRule.FINALE) RoofMech() else null
+    var drop: AirDrop? = null
+        private set
+    var picked: SupplyCard? = null
+    var hits = 0
+        private set
+    private var issued = 0
+    private var nextCardAt = 0L
+    private var replaceCounterAt = 0L
+    private var nextEnemyAt = if (rule == DefenseRule.TAP) 2_000L else 5_000L
+    private var enemies = 0
+    private var nextDropAt = 18_000L
+    private var drops = 0
+    val usesWaves = rule in listOf(DefenseRule.DAY, DefenseRule.NIGHT, DefenseRule.POOL,
+        DefenseRule.STORM, DefenseRule.RAID, DefenseRule.MINI)
+    val actionOnly get() = rule == DefenseRule.BOWLING || rule == DefenseRule.TAP
+    val goal get() = when (rule) { DefenseRule.BOWLING -> 10; DefenseRule.TAP -> 15; DefenseRule.VASE -> 3; else -> 5 }
+
+    fun start(game: DefenseEngine) {
+        if (rule == DefenseRule.TAP) {
+            game.gravestones.clear()
+            repeat(5) { game.gravestones += it to (5 + it % 3) }
+        }
+        if (game.battlefield.hasPool) for (row in game.battlefield.waterRows) {
+            for (col in 0..1) game.plants += DefensePlantUnit(DefensePlant.LILYPAD, row, col)
+        }
+        if (rule == DefenseRule.VASE) {
+            for (r in 0..4) {
+                val rewards = listOf(DefensePlant.DOUBLE, DefensePlant.SQUASH, null).shuffled(random)
+                rewards.forEachIndexed { i, plant -> vases += StarVase(r, i + 5, plant, plant == DefensePlant.DOUBLE) }
+            }
+        }
+        repeat(if (rule == DefenseRule.VASE) 1 else 3) { deliver(0L) }
+    }
+
+    private fun deliver(time: Long) {
+        cards += SupplyCard(rule.rotation[issued++ % rule.rotation.size], time)
+        nextCardAt = time + if (actionOnly) 4_000L else 6_000L
+    }
+
+    fun ensureCounter(type: DefensePlant, time: Long) {
+        if (time >= replaceCounterAt && cards.none { it.plant == type }) cards.add(0, SupplyCard(type, time))
+    }
+
+    fun discard(card: SupplyCard, time: Long) {
+        cards.remove(card)
+        if (picked === card) picked = null
+        if (mech != null && card.plant in listOf(DefensePlant.ICE, DefensePlant.JALAPENO))
+            replaceCounterAt = time + 2_000
+        nextCardAt = minOf(nextCardAt, time + 3_000L)
+    }
+
+    fun reveal(game: DefenseEngine, vase: StarVase): String {
+        vases.remove(vase)
+        game.explosions += DefenseExplosion(vase.row, vase.col + .5f, radiusCells = .5f)
+        if (vase.card != null) {
+            cards.add(0, SupplyCard(vase.card, game.elapsedMs))
+            return "找到${vase.card.title}，点卡答题"
+        }
+        game.specialEnemy(if (vase.row == 2) ZombieKind.YETI else ZombieKind.DRIFTER, vase.row, vase.col + .5f)
+        return "瓶子里有敌人，守住第 ${vase.row + 1} 行"
+    }
+
+    fun strike(game: DefenseEngine, target: DefenseZombieUnit) {
+        target.armor = 0
+        target.health = 0
+        hits++
+        game.explosions += DefenseExplosion(target.row, target.x, radiusCells = .55f)
+    }
+
+    fun step(game: DefenseEngine, dt: Long) {
+        val time = game.elapsedMs
+        if (time >= nextCardAt && cards.size < 6 &&
+            (rule != DefenseRule.VASE || cards.isEmpty())) deliver(time)
+        mech?.step(game, dt, random, this)
+        if (rule == DefenseRule.RAID && time >= nextDropAt && time < 145_000L && drop == null) {
+            val target = game.plants.firstOrNull { it.stackLayer > 0 }
+            drop = AirDrop(target?.row ?: random.nextInt(5), target?.col ?: 2, time + 3_500, drops++ % 2 == 0)
+            nextDropAt = time + 24_000L
+        }
+        drop?.let { event ->
+            if (time >= event.due) {
+                if (event.thief) {
+                    game.specialEnemy(ZombieKind.BUNGEE, event.row, event.col + 1.1f).apply {
+                        targetRow = event.row
+                        targetCol = event.col
+                    }
+                } else game.specialEnemy(ZombieKind.DRIFTER, event.row, event.col + .5f)
+                drop = null
+            }
+        }
+        if (!actionOnly) return
+        if (time >= nextEnemyAt && hits < goal) {
+            val tap = rule == DefenseRule.TAP
+            val grave = if (tap) game.gravestones.randomOrNull(random) else null
+            val row = grave?.first ?: random.nextInt(5)
+            val x = grave?.second?.plus(.5f) ?: 8.8f
+            game.specialEnemy(if (!tap && enemies % 4 == 3) ZombieKind.SHELL else ZombieKind.DRIFTER, row, x)
+            enemies++
+            nextEnemyAt = time + if (tap) 3_500L else 5_200L
+        }
+        for (nut in nuts) {
+            val old = nut.x
+            nut.x += dt * .004f
+            nut.bounceMs = (nut.bounceMs - dt).coerceAtLeast(0)
+            val target = game.zombies.firstOrNull {
+                it.totalHealth > 0 && abs(it.row - nut.lane) < .55f && it.x in (old - .3f)..(nut.x + .3f)
+            } ?: continue
+            if (nut.explosive) {
+                game.zombies.filter { it.totalHealth > 0 && abs(it.row - target.row) <= 1 && abs(it.x - target.x) <= 1.5f }
+                    .forEach { strike(game, it) }
+                game.explosions += DefenseExplosion(target.row, target.x, radiusCells = 1.5f)
+                nut.x = 10f
+            } else {
+                strike(game, target)
+                nut.fromRow = target.row
+                nut.row = when (target.row) { 0 -> 1; 4 -> 3; else -> target.row + if (random.nextBoolean()) 1 else -1 }
+                nut.bounceMs = 360
+            }
+        }
+        nuts.removeAll { it.x > 9.4f }
+    }
+
+    fun won(game: DefenseEngine): Boolean = when {
+        actionOnly -> hits >= goal
+        mech != null -> mech.health == 0 && game.zombies.isEmpty()
+        rule == DefenseRule.VASE -> vases.isEmpty() && game.answeredCorrectly >= goal && game.zombies.isEmpty()
+        else -> game.elapsedMs >= 150_000 && game.zombies.isEmpty() && game.answeredCorrectly >= goal
+    }
+}

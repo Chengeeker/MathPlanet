@@ -39,6 +39,7 @@ internal data class DefenseCampaignLevel(
     val maxNormalGroupSize: Int = 2,
     val normalSpawnDelayMs: Long = 0L
 ) {
+    val rule = DefenseRule.forLevel(id)
     val chapter get() = (id - 1) / 10 + 1
     val numberInChapter get() = (id - 1) % 10 + 1
     val label get() = "$chapter-${numberInChapter}"
@@ -165,7 +166,7 @@ internal object DefenseCampaign {
             local in 3..6 -> 48
             else -> 78
         }
-        val event = levelIntro?.zombies?.filterNot {
+        val event = levelIntro?.takeUnless { id == 35 }?.zombies?.filterNot {
             it in setOf(ZombieKind.BOSS, ZombieKind.BACKUP, ZombieKind.DASHER)
         }
             ?.mapIndexed { index, zombie ->
@@ -179,7 +180,7 @@ internal object DefenseCampaign {
         }
         // The 150-second educational battles use fewer, later flag waves.
         val flagSchedule = when {
-            id == 1 -> emptyList()
+            id in setOf(1, 5, 15, 35) -> emptyList()
             id <= 8 -> listOf(116)
             id <= 10 -> listOf(96, 135)
             id <= 16 -> listOf(112)
@@ -227,15 +228,15 @@ internal object DefenseCampaign {
             id = id,
             theme = theme,
             battlefield = battlefield,
-            title = titles[chapter][local - 1],
-            objective = objectives[chapter][local - 1],
+            title = DefenseRule.forLevel(id)?.title ?: titles[chapter][local - 1],
+            objective = DefenseRule.forLevel(id)?.help ?: objectives[chapter][local - 1],
             difficulty = starRatings[chapter][local - 1],
             activeRows = rows,
             allowedPlants = availablePlants,
             allowedZombies = available,
             spawnEvents = event,
             budgetOffset = budgetOffset.coerceIn(-2, 2),
-            startingSun = if (id == 1) 150 else 200,
+            startingSun = when { id == 1 -> 150; DefenseRule.forLevel(id) != null -> 0; else -> 200 },
             postKillSpawnDelayMs = (10_000L - starRatings[chapter][local - 1] * 1_000L).coerceAtLeast(5_000L),
             flagWaveTimesSec = flagSchedule,
             flagWaveSize = flagSize,
@@ -247,6 +248,10 @@ internal object DefenseCampaign {
 
     fun level(id: Int) = levels.getOrNull(id - 1)
     fun defaultDeck(level: DefenseCampaignLevel): List<DefensePlant> {
+        level.rule?.let { rule ->
+            return (rule.rotation + if (rule == DefenseRule.FINALE)
+                listOf(DefensePlant.ICE, DefensePlant.JALAPENO) else emptyList()).distinct()
+        }
         if (level.battlefield.roof) return listOf(
             DefensePlant.SUN, DefensePlant.CABBAGE, DefensePlant.WALL, DefensePlant.SQUASH,
             DefensePlant.CHERRY, DefensePlant.UMBRELLA, DefensePlant.KERNEL, DefensePlant.FLOWERPOT
@@ -264,10 +269,14 @@ internal object DefenseCampaignProgress {
     private const val FILE = "star_guard_campaign"
     private const val KEY_UNLOCKED = "unlocked_level"
 
-    fun unlockedThrough(context: Context): Int = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        .getInt(KEY_UNLOCKED, 1).coerceIn(1, 50)
+    fun unlockedThrough(context: Context): Int {
+        if (BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) return DefenseCampaign.levels.size
+        return context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getInt(KEY_UNLOCKED, 1).coerceIn(1, 50)
+    }
 
     fun complete(context: Context, id: Int) {
+        if (BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) return
         val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val next = (id + 1).coerceAtMost(50)
         if (next > preferences.getInt(KEY_UNLOCKED, 1)) {

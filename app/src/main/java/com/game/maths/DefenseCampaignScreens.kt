@@ -170,7 +170,7 @@ internal fun DefenseCampaignMap(
                 Column(Modifier.weight(1f)) {
                     Text("花园保卫战 · 冒险模式", color = CampaignGold, fontSize = 20.sp,
                         fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("已解锁 ${unlocked.intValue.coerceAtMost(50)} / 50 关 · 每关 150 秒",
+                    Text("已解锁 ${unlocked.intValue.coerceAtMost(50)} / 50 关 · 每章两场特别挑战",
                         color = Color.White, fontSize = 10.sp, maxLines = 1)
                 }
                 Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(11.dp))

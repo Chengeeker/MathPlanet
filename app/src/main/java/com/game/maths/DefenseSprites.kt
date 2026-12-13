@@ -880,7 +880,7 @@ private fun DrawScope.drawSledCrew(center: Offset, r: Float) {
     drawLine(Color(0xFF87C7D2), at(-.96f, .48f), at(1.04f, .47f), r * .10f, StrokeCap.Round)
 }
 
-private fun DrawScope.drawRoofMech(center: Offset, r: Float, actionMs: Long) {
+internal fun DrawScope.drawRoofMech(center: Offset, r: Float, actionMs: Long) {
     fun at(x: Float, y: Float) = Offset(center.x + x * r, center.y + y * r)
 
     val frame = Color(0xFF36485B)

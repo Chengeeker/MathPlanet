@@ -169,7 +169,8 @@ fun ParentDashboard(context: Context, maxNumber: Int,
                         maxLines=1,softWrap=false)
                 }
             }
-            PinyinText("记录仅保存在这台设备，可随时清除", color = AdventureInk, fontSize = 13.sp)
+            PinyinText("监护人可开启统计。练习记录仅保存在这台设备，可随时清除。",
+                color = AdventureInk, fontSize = 13.sp)
             AdventureChip(if (recording) "🔒 本地统计：已开启" else "🔕 本地统计：已关闭",
                 recording) {
                 recording = !recording
