@@ -17,29 +17,29 @@ internal enum class DefenseRule(val title: String, val help: String, val rotatio
                                 val deliveryMs: Long) {
     BOWLING("坚果保龄球", "点一行发射。普通坚果碰敌换行，遇到路障先撞掉帽子，再来一颗才能击倒。爆炸坚果清除周围约 3×3 格的敌人。击倒 10 个过关。",
         listOf(DefensePlant.WALL, DefensePlant.WALL, DefensePlant.CHERRY, DefensePlant.WALL), 5_500),
-    TAP("遗迹敲击", "每张星锤能敲 $HAMMER_USES 次，点空不扣次数。敲中 15 个敌人过关。",
+    TAP("锤僵尸", "每张星锤能敲 $HAMMER_USES 次，点空不扣次数。敲中 15 个敌人过关。",
         listOf(DefensePlant.GRAVE), 8_000),
-    MINI("微型风暴", "小敌成群出现，泳池已有荷叶。答对 $WAVE_ANSWERS 题并守住两波进攻。",
+    MINI("小僵尸大麻烦", "小敌成群出现，泳池已有荷叶。答对 $WAVE_ANSWERS 题并守住两波进攻。",
         listOf(DefensePlant.PEA, DefensePlant.WALL, DefensePlant.PEA, DefensePlant.SQUASH,
             DefensePlant.DOUBLE, DefensePlant.LILYPAD, DefensePlant.PEA, DefensePlant.CHERRY), 8_000),
-    VASE("星瓶探秘", "绿瓶有卡，灯笼草能看清附近的瓶子。答对 $VASE_ANSWERS 题，用植物击倒至少 $VASE_DEFEATS 个敌人，开完瓶子并清场。",
+    VASE("砸罐子", "绿色罐子里有卡片，灯笼草能照亮附近的罐子。答对 $VASE_ANSWERS 题，用植物击倒至少 $VASE_DEFEATS 个敌人，砸完罐子并清场。",
         listOf(DefensePlant.PLANTERN, DefensePlant.SQUASH, DefensePlant.DOUBLE, DefensePlant.CHERRY), 6_000),
     RAID("屋顶空袭", "留意空降准星，提前备好投手和樱桃炸弹。答对 $WAVE_ANSWERS 题并守到最后。",
         listOf(DefensePlant.CABBAGE, DefensePlant.CHERRY, DefensePlant.KERNEL, DefensePlant.CABBAGE,
             DefensePlant.FLOWERPOT, DefensePlant.KERNEL, DefensePlant.SQUASH), 7_500),
-    DAY("日光传送带", "先布置射手，再用坚果阻挡敌人。答对 $WAVE_ANSWERS 题并守住全场。",
+    DAY("白天传送带", "先布置射手，再用坚果阻挡敌人。答对 $WAVE_ANSWERS 题并守住全场。",
         listOf(DefensePlant.PEA, DefensePlant.DOUBLE, DefensePlant.WALL, DefensePlant.PEA,
             DefensePlant.MINE, DefensePlant.SNOW, DefensePlant.WALL, DefensePlant.CHERRY), 9_000),
-    NIGHT("月光传送带", "用大喷菇穿透护具，樱桃炸弹清理密集目标。答对 $WAVE_ANSWERS 题并守住全场。",
+    NIGHT("黑夜传送带", "用大喷菇穿透护具，樱桃炸弹清理密集目标。答对 $WAVE_ANSWERS 题并守住全场。",
         listOf(DefensePlant.FUME, DefensePlant.DOUBLE, DefensePlant.WALL, DefensePlant.PUFF,
             DefensePlant.CHERRY, DefensePlant.FUME, DefensePlant.ICE), 8_000),
-    POOL("潮汐传送带", "泳池预铺荷叶。补充水路火力，留下火爆辣椒清整行。答对 $WAVE_ANSWERS 题并守住全场。",
+    POOL("泳池传送带", "泳池预铺荷叶。补充水路火力，留下火爆辣椒清整行。答对 $WAVE_ANSWERS 题并守住全场。",
         listOf(DefensePlant.THREEPEATER, DefensePlant.PEA, DefensePlant.WALL, DefensePlant.LILYPAD,
             DefensePlant.JALAPENO, DefensePlant.PEA, DefensePlant.SQUASH, DefensePlant.DOUBLE), 9_000),
-    STORM("星夜传送带", "雾幕会周期性散开，灯笼草能持续照亮附近。注意水路和空中。答对 $WAVE_ANSWERS 题并守住全场。",
+    STORM("浓雾传送带", "雾幕会周期性散开，灯笼草能持续照亮附近。注意水路和空中。答对 $WAVE_ANSWERS 题并守住全场。",
         listOf(DefensePlant.THREEPEATER, DefensePlant.CACTUS, DefensePlant.PLANTERN, DefensePlant.PEA,
             DefensePlant.LILYPAD, DefensePlant.JALAPENO, DefensePlant.CACTUS, DefensePlant.WALL), 8_500),
-    FINALE("星轨机甲", "用投手守住各行，机甲低头时自动集火。火球用寒冰菇，冰球用同一行的火爆辣椒。击败机甲并清场。",
+    FINALE("决战僵王博士", "用投手守住各行，机甲低头时自动集火。火球用寒冰菇，冰球用同一行的火爆辣椒。击败机甲并清场。",
         listOf(DefensePlant.CABBAGE, DefensePlant.KERNEL, DefensePlant.MELON, DefensePlant.FLOWERPOT, DefensePlant.CABBAGE), 7_000);
 
     fun label(plant: DefensePlant): String = when (this) {
@@ -362,7 +362,7 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random, 
             return "找到${vase.card.title}，点卡答题"
         }
         game.specialEnemy(vase.enemy, vase.row, vase.col + .5f)
-        return "瓶子里有敌人，守住第 ${vase.row + 1} 行"
+        return "罐子里有僵尸，守住第 ${vase.row + 1} 行"
     }
 
     fun strike(game: DefenseEngine, target: DefenseZombieUnit) {

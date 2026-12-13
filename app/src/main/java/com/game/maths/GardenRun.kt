@@ -258,7 +258,7 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
         if (planning) return "$flag · 预算 ${arcade!!.points} · 还需答对 ${answersLeft(game)} 题，布置火力后出击"
         if (reserve) return "$flag · 守住阵地 · " + (extra ?: need)
         if (reverse) return "第 $nextFlag 盘 · 预算 ${puzzle!!.budget} · 夺星 ${puzzle.captured.size}/5 · 点右侧蓝区"
-        if (task == VASES) return "第 $nextFlag 盘 · 剩 ${game.special!!.vases.size} 瓶 · $need" +
+        if (task == VASES) return "第 $nextFlag 盘 · 剩 ${game.special!!.vases.size} 个罐子 · $need" +
             (extra?.let { " · $it" } ?: "")
         if (arcade == null) return game.special!!.hint(game, "")
         val status = arcade.status(game)

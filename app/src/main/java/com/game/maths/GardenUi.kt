@@ -83,15 +83,17 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
                     .heightIn(min = 62.dp).padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalArrangement = Arrangement.Center) {
                     Text("${level.label} · $marker", color = if (!chosen && playable) aqua else tint, fontSize = 11.sp)
-                    Text(level.title, color = tint, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(level.title, color = tint, fontWeight = FontWeight.Bold,
+                        fontSize = if (level.title.length > 7) 13.sp else 15.sp)
                 }
             }
         }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ink).padding(10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
-                val heading = if (mode == GardenMode.SURVIVAL) preview.route else preview.title
-                Text("$heading · ${preview.field.title}", color = gold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                val heading = if (mode == GardenMode.SURVIVAL) "${preview.title}（${preview.route}）"
+                    else "${preview.title} · ${preview.field.title}"
+                Text(heading, color = gold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Text(if (canPlay) preview.objective else condition, color = Color.White, fontSize = 12.sp, lineHeight = 16.sp)
             }
             Button(enabled = canPlay, onClick = { audio.tap(); onOpen(preview) },

@@ -43,13 +43,19 @@ internal data class GardenLevel(
         else -> DefenseRule.DAY
     }
     val route get() = when (task) {
-        VASES -> "星瓶"
-        BREACH -> "突围"
+        VASES -> DefenseRule.VASE.title
+        BREACH -> "我是僵尸"
         HOLD -> if (endless) "无尽" else if (number > 5) "困难" else "普通"
         else -> "挑战"
     }
-    val label get() = if (endless) "${route.removeSuffix("无尽")}无尽" else
-        "$route " + if (mode == MINI) number else (number - 1) % (if (mode == PUZZLE) 10 else 5) + 1
+    val label get() = when (mode) {
+        MINI -> "挑战 $number"
+        PUZZLE -> {
+            val index = (number - 1) % 10 + 1
+            if (index == 1 || endless) "第 $index 关" else "$route $index"
+        }
+        SURVIVAL -> if (endless) route else "$route ${(number - 1) % 5 + 1}"
+    }
 }
 
 internal object GardenLevels {
@@ -60,58 +66,66 @@ internal object GardenLevels {
                     cards: List<DefensePlant> = lawn) {
             add(GardenLevel(MINI, size + 1, task, name, field, help, cards))
         }
-        addGame(GRAFT, "反向光束", DAY_LAWN, "带芽的敌人会远射。坚果吸收伤害，射手在后排反击。")
-        addGame(BOWL, "弧线球场", DAY_LAWN, "点一行发球。普通球反弹，红球炸开，击倒 12 个。", DefenseRule.BOWLING.rotation)
-        addGame(REELS, "三格补给站", DAY_LAWN, "解锁摇杆后点棋盘抽取补给。图案配对加分，积满 500 光点并击倒 5 个敌人。", listOf(DOUBLE, WALL, SNOW, CHERRY))
-        addGame(RAIN, "流星种子雨", DAY_POOL, "点飘落的种子存入传送带，再答题种下。水路已有荷叶。", pool)
-        addGame(SWAP, "花圃连线", NIGHT_LAWN, "每题两步。依次点相邻两株交换，横竖连成三个消除。累计消除 36 株。", emptyList())
-        addGame(STEALTH, "听风辨影", DAY_POOL, "敌人隐身，观察水纹、弹着点和短暂显影。灯笼草可照亮周围。", pool + PLANTERN)
-        addGame(STARS, "星座拼图", DAY_LAWN, "用杨桃点亮全部九个星位，保护图案并击倒 4 个敌人。", listOf(STARFRUIT, STARFRUIT, DOUBLE, STARFRUIT, WALL))
-        addGame(AQUARIUM, "星湾水族馆", DAY_POOL, "解锁饲料，点小鱼喂食，再点金泡收集。可用 75 光点添鱼，攒够 500 换奖杯。别让鱼全部饿跑。", emptyList())
-        addGame(TWIST, "旋转花圃", NIGHT_LAWN, "每题两步。点方块左上角，将四株顺时针转动。横竖三连，累计消除 42 株。", emptyList())
-        addGame(TINY, "双路微粒", DAY_POOL, "微型敌人成对涌入，三线火力可兼顾水陆。", DefenseRule.MINI.rotation)
-        addGame(PORTAL, "折光隧道", NIGHT_LAWN, "同色门连接两行。敌人向左穿门，直射弹向右穿门，留意门的位置变化。", listOf(DOUBLE, FUME, WALL, SNOW, PEA, CHERRY))
-        addGame(COLUMN, "一列花开", ROOFTOP, "点有空盆的位置，投手会种满同一列的空盆。花盆卡也能一次补齐一列。", listOf(CABBAGE, KERNEL, FLOWERPOT, MELON, WALL, FLOWERPOT))
-        addGame(SLED, "冰道接力", DAY_POOL, "陆路冰车铺冰，雪橇沿冰加速。辣椒融冰，地刺拦车。", listOf(SPIKEWEED, JALAPENO, THREEPEATER, SPIKEWEED, DOUBLE, SQUASH, JALAPENO))
-        addGame(RUSH, "追光快线", DAY_POOL, "全场加速，卡片和攻击也变快。先备好水陆两侧的火力。", pool)
-        addGame(HAMMER, "遗迹快敲", NIGHT_LAWN, "一题两锤。点准从遗迹中冒出的敌人，敲中 18 个过关。", listOf(GRAVE))
-        addGame(RESERVE, "最后的储备", DAY_POOL, "先用 2400 点预算答题布阵，点出击后不能种植。每旗后补 300 点，守过五旗。", listOf(DOUBLE, THREEPEATER, WALL, SNOW, MELON, LILYPAD, TALLNUT, CACTUS))
-        addGame(GRAFT_POOL, "潮汐反击", DAY_POOL, "带芽敌人有连射、坚甲和行爆三种变化。用坚果掩护，先解决红芽。", pool + TALLNUT)
-        addGame(GIANT_BOWL, "重力球场", DAY_LAWN, "铁桶要撞三次。用蓝色巨球一路贯穿，累计击倒 18 个。", listOf(WALL, CHERRY, WALL, TALLNUT, WALL))
-        addGame(POGO, "云端跳跃", ROOFTOP, "跳跃者能越过普通防线。用高坚果截停，再用投手越坡攻击。", listOf(TALLNUT, CABBAGE, MELON, TALLNUT, KERNEL, SQUASH, FLOWERPOT))
-        addGame(MECH, "二次着陆", NIGHT_ROOF, "加强机甲会呼叫护卫。火球用任意行寒冰菇，冰球用同行辣椒，趁低头集火并清场。", DefenseRule.FINALE.rotation + listOf(ICE, JALAPENO))
+        addGame(GRAFT, "植物僵尸", DAY_LAWN, "豌豆僵尸会远射。坚果吸收伤害，射手在后排反击。")
+        addGame(BOWL, DefenseRule.BOWLING.title, DAY_LAWN, "点一行发球。普通球反弹，红球炸开，击倒 12 个。", DefenseRule.BOWLING.rotation)
+        addGame(REELS, "老虎机", DAY_LAWN, "解锁摇杆后点棋盘抽取补给。图案配对加分，积满 500 光点并击倒 5 个敌人。", listOf(DOUBLE, WALL, SNOW, CHERRY))
+        addGame(RAIN, "雨中种植物", DAY_POOL, "点飘落的种子存入传送带，再答题种下。水路已有荷叶。", pool)
+        addGame(SWAP, "宝石迷阵", NIGHT_LAWN, "每题两步。依次点相邻两株交换，横竖连成三个消除。累计消除 36 株。", emptyList())
+        addGame(STEALTH, "隐形食脑者", DAY_POOL, "敌人隐身，观察水纹、弹着点和短暂显影。灯笼草可照亮周围。", pool + PLANTERN)
+        addGame(STARS, "看星星", DAY_LAWN, "用杨桃点亮全部九个星位，保护图案并击倒 4 个敌人。", listOf(STARFRUIT, STARFRUIT, DOUBLE, STARFRUIT, WALL))
+        addGame(AQUARIUM, "小鱼水族馆", DAY_POOL, "解锁饲料，点小鱼喂食，再点金泡收集。可用 75 光点添鱼，攒够 500 换奖杯。别让鱼全部饿跑。", emptyList())
+        addGame(TWIST, "宝石迷阵转转看", NIGHT_LAWN, "每题两步。点方块左上角，将四株顺时针转动。横竖三连，累计消除 42 株。", emptyList())
+        addGame(TINY, DefenseRule.MINI.title, DAY_POOL, "微型敌人成对涌入，三线火力可兼顾水陆。", DefenseRule.MINI.rotation)
+        addGame(PORTAL, "传送门大战", NIGHT_LAWN, "同色门连接两行。敌人向左穿门，直射弹向右穿门，留意门的位置变化。", listOf(DOUBLE, FUME, WALL, SNOW, PEA, CHERRY))
+        addGame(COLUMN, "你看，他们像柱子一样", ROOFTOP, "点有空盆的位置，投手会种满同一列的空盆。花盆卡也能一次补齐一列。", listOf(CABBAGE, KERNEL, FLOWERPOT, MELON, WALL, FLOWERPOT))
+        addGame(SLED, "雪橇区", DAY_POOL, "陆路冰车铺冰，雪橇沿冰加速。辣椒融冰，地刺拦车。", listOf(SPIKEWEED, JALAPENO, THREEPEATER, SPIKEWEED, DOUBLE, SQUASH, JALAPENO))
+        addGame(RUSH, "僵尸快跑", DAY_POOL, "全场加速，卡片和攻击也变快。先备好水陆两侧的火力。", pool)
+        addGame(HAMMER, DefenseRule.TAP.title, NIGHT_LAWN, "一题两锤。点准从墓碑旁冒出的僵尸，敲中 18 个过关。", listOf(GRAVE))
+        addGame(RESERVE, "坚不可摧", DAY_POOL, "先用 2400 点预算答题布阵，点出击后不能种植。每旗后补 300 点，守过五旗。", listOf(DOUBLE, THREEPEATER, WALL, SNOW, MELON, LILYPAD, TALLNUT, CACTUS))
+        addGame(GRAFT_POOL, "植物僵尸2", DAY_POOL, "植物僵尸有连射、坚甲和整行爆炸三种能力。用坚果掩护，先解决红芽。", pool + TALLNUT)
+        addGame(GIANT_BOWL, "坚果保龄球2", DAY_LAWN, "铁桶要撞三次。用蓝色巨球一路贯穿，累计击倒 18 个。", listOf(WALL, CHERRY, WALL, TALLNUT, WALL))
+        addGame(POGO, "跳跳舞会", ROOFTOP, "跳跳僵尸能连续跳过植物。用高坚果截停，再用投手越坡攻击。", listOf(TALLNUT, CABBAGE, MELON, TALLNUT, KERNEL, SQUASH, FLOWERPOT))
+        addGame(MECH, "僵王博士的复仇", NIGHT_ROOF, "加强机甲会呼叫护卫。火球用任意行寒冰菇，冰球用同行辣椒，趁低头集火并清场。", DefenseRule.FINALE.rotation + listOf(ICE, JALAPENO))
     }
 
     private val vases = listOf(
-        "第一束光" to "先开绿瓶，部署双发射手。",
-        "回望" to "敌人藏在近侧，用分裂豆向后防守。",
-        "三色侦察" to "灯笼草照瓶，留意会召集同伴的敌人。",
-        "连锁反应" to "小丑爆炸会震开邻瓶，先留好空间。",
-        "磁场" to "铁桶和铁门混入瓶中，磁力菇和大喷菇能破甲。",
-        "暗夜巨影" to "巨人藏在后排，留好窝瓜和樱桃。",
-        "越障" to "用高坚果和减速拦截连续跳跃。",
-        "双重连锁" to "两侧爆点可能同时开瓶，分行准备火力。",
-        "棱镜密室" to "巨人、重甲和跳跃者混合，先侦察再拆瓶。",
-        "无尽星瓶" to "逐盘变阵，保留生命和剩余清扫器，挑战连续清场纪录。"
+        DefenseRule.VASE.title to "先砸绿色罐子，部署双发射手。",
+        "向左看" to "敌人藏在近侧，用分裂豆向后防守。",
+        "第三个罐子" to "用灯笼草照亮罐子，留意会召集同伴的敌人。",
+        "连锁反应" to "小丑爆炸会震碎旁边的罐子，先留好空间。",
+        "M代表金属" to "铁桶和铁门藏在罐子里，磁力菇和大喷菇能破甲。",
+        "巨人藏在罐子里" to "巨人藏在后排，留好窝瓜和樱桃。",
+        "跳跳僵尸" to "用高坚果和减速拦截连续跳跃。",
+        "又一次连锁反应" to "两边的小丑僵尸可能同时炸开罐子，分行准备火力。",
+        "罐子王牌" to "巨人、重甲和跳跃者混合，先照亮再砸罐子。",
+        "砸罐子无尽版" to "逐盘变阵，保留生命和剩余清扫器，挑战连续清场纪录。"
     )
     private val breaches = listOf(
-        "探路" to "优先找火力薄弱的路线，吃掉向日葵补充预算。",
-        "跨栏" to "用撑杆越过前排地雷或坚果。",
-        "地下捷径" to "矿工从地下穿过前线，靠近目标时钻出。",
-        "翻越城墙" to "扶梯可在厚墙留下一条通路。",
-        "高空走廊" to "气球可绕过地面防线，留意仙人掌。",
-        "开路先锋" to "重型先锋能撞开高坚果，受伤时派出小队员。",
-        "节拍小队" to "领舞定时召集同伴，照应相邻行。",
-        "三路选择" to "在轻兵、跨栏和重甲间选择，先拆火力再突破。",
-        "交错防线" to "高墙、防空和地雷交错，先找能补充预算的路线。",
-        "无尽突围" to "每盘轮换阵型，结余预算可带到下一盘。"
+        "我是僵尸" to "优先找火力薄弱的路线，吃掉向日葵补充预算。",
+        "我也是僵尸" to "用撑杆越过前排地雷或坚果。",
+        "你能挖过去吗" to "矿工从地下穿过前线，靠近目标时钻出。",
+        "全是坚果" to "扶梯可在厚墙留下一条通路。",
+        "气球僵尸" to "气球可绕过地面防线，留意仙人掌。",
+        "巨人砸坚果" to "巨人僵尸能砸开高坚果，受伤时扔出小鬼。",
+        "僵尸摇摆" to "舞王僵尸会叫来伴舞，帮你攻打相邻两行。",
+        "三连击" to "选好出场的僵尸，先吃掉挡路的植物。",
+        "星星全是我的" to "避开仙人掌和土豆地雷，先找向日葵。",
+        "我是僵尸无尽版" to "每盘轮换阵型，结余预算可带到下一盘。"
     )
     val all = minis + vases.mapIndexed { i, (title, tip) ->
-        GardenLevel(PUZZLE, i + 1, VASES, title, NIGHT_LAWN, tip + "开完全部星瓶，用植物完成击倒并清场。")
+        GardenLevel(PUZZLE, i + 1, VASES, title, NIGHT_LAWN, tip + "砸完所有罐子，用植物完成击倒并清场。")
     } + breaches.mapIndexed { i, (title, tip) ->
         GardenLevel(PUZZLE, i + 11, BREACH, title, NIGHT_LAWN, tip + "答题选兵，点右侧蓝区出发，夺取五颗星。")
     } + (1..11).map { n ->
         val field = if (n == 11) DAY_POOL else DefenseCampaign.themes[(n - 1) % 5].battlefield
+        val name = when (field) {
+            DAY_LAWN -> "白天"
+            NIGHT_LAWN -> "黑夜"
+            DAY_POOL -> "泳池"
+            FOG_POOL -> "浓雾"
+            ROOFTOP -> "屋顶"
+            else -> field.title
+        }
         val goal = when { n == 11 -> "挑战连续守旗纪录"; n > 5 -> "每两旗整备，守过十旗"; else -> "每旗整备，守过五旗" }
         val deck = when (field) {
             ROOFTOP -> listOf(SUN, CABBAGE, KERNEL, MELON, TALLNUT, CHERRY, UMBRELLA, FLOWERPOT)
@@ -120,7 +134,7 @@ internal object GardenLevels {
             DAY_POOL -> listOf(SUN, PEA, DOUBLE, THREEPEATER, CACTUS, WALL, JALAPENO, LILYPAD)
             else -> listOf(SUN, PEA, DOUBLE, SNOW, WALL, MINE, CHERRY, SQUASH)
         }
-        GardenLevel(SURVIVAL, n, HOLD, field.title, field, "$goal。每旗至少答对 3 题、植物击倒 2 个，整备可换卡，保留阵地和阳光。" +
+        GardenLevel(SURVIVAL, n, HOLD, name, field, "$goal。每旗至少答对 3 题、植物击倒 2 个，整备可换卡，保留阵地和阳光。" +
             if (field.roof) "后期用保护伞拦截投篮。" else "", deck)
     }
     fun get(key: String) = all.firstOrNull { it.key == key }

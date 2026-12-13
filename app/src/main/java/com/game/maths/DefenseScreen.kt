@@ -290,7 +290,7 @@ internal fun DefenseScreen(
                 actionRevision++
                 statusMessage = when {
                     run?.task == GardenTask.RAIN -> "点落下的种子，再解锁卡片"
-                    run?.task == GardenTask.VASES -> "先开绿瓶，点卡答题"
+                    run?.task == GardenTask.VASES -> "先砸绿色罐子，点卡答题"
                     engine.special != null -> "点卡答题解锁，再点选卡"
                     else -> "战斗开始：先布置产能，再部署火力"
                 }
@@ -537,7 +537,7 @@ internal fun DefenseScreen(
                             Text(if (run != null) (if (engine.won) "挑战完成！" else "本局结束")
                                 else if (engine.won) "轨道守住了！" else "星球核心失守", color = SpaceInk,
                                 fontSize = 25.sp, fontWeight = FontWeight.Black)
-                            Text(if (run != null) "${run.level.title} · 战斗 ${engine.elapsedMs / 1000} 秒"
+                            Text(if (run != null) "${run.level.label} · ${run.level.title} · 战斗 ${engine.elapsedMs / 1000} 秒"
                                 else if (special != null) "${special.rule.title} · 战斗 ${engine.elapsedMs / 1000} 秒"
                                 else "守护 ${(engine.elapsedMs / 60_000)} 分 ${(engine.elapsedMs / 1_000 % 60)} 秒  ·  到达第 ${engine.elapsedMs / 45_000 + 1} 波",
                                 color = SpaceInk, fontSize = 13.sp)
@@ -670,7 +670,7 @@ private fun DefenseSetup(
                     }
                 }
                 Text(when {
-                    run?.task == GardenTask.VASES -> "绿瓶是植物。灯笼草能照亮附近星瓶，植物击倒才计分。"
+                    run?.task == GardenTask.VASES -> "绿色罐子里有植物。灯笼草能照亮附近的罐子，植物击倒才计分。"
                     run?.reverse == true -> "每次出发都要答题。夺星后不要再向该行投放，预算用尽且无人可派就会结束。"
                     run?.arcade?.match != null -> "左侧六列是花圃。没有三连不扣次数，空位可用一步补种。"
                     run?.task == GardenTask.AQUARIUM -> "点鱼喂食，等 4 秒点金泡。鱼变红时尽快投喂，选好奖杯后点水面兑换。"

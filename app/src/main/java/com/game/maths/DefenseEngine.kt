@@ -1521,7 +1521,7 @@ internal class DefenseEngine(
         garden?.arcade?.tap(this, row, col, card)?.let { return it }
         if (battle.rule == DefenseRule.VASE) {
             battle.vases.firstOrNull { it.row == row && it.col == col }?.let {
-                if (card != null) return "先取消选卡，再打开星瓶"
+                if (card != null) return "先取消选卡，再砸罐子"
                 return battle.reveal(this, it)
             }
         }

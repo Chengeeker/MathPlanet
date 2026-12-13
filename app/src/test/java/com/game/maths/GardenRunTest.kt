@@ -290,6 +290,28 @@ class GardenRunTest {
         }
     }
 
+    @Test fun stageNamesMatchTheCampaignAndKeepExistingProgressKeys() {
+        val campaign = DefenseCampaign.levels
+        assertEquals("1-1", campaign.first().label)
+        assertEquals("豌豆射手", campaign.first().title)
+        assertEquals("路障僵尸", campaign[2].title)
+        assertEquals("5-10", campaign.last().label)
+        assertEquals(50, campaign.map { it.title }.distinct().size)
+        for (stage in campaign) {
+            assertFalse(stage.title.isBlank())
+            stage.rule?.let { assertEquals(it.title, stage.title) }
+        }
+        val titles = GardenLevels.all.associate { it.key to it.title }
+        assertEquals("植物僵尸", titles["MINI_1"])
+        assertEquals(campaign[4].title, titles["MINI_2"])
+        assertEquals(campaign[14].title, titles["MINI_15"])
+        assertEquals(campaign[24].title, titles["MINI_10"])
+        assertEquals(campaign[34].title, titles["PUZZLE_1"])
+        assertEquals("我是僵尸", titles["PUZZLE_11"])
+        assertEquals("泳池", titles["SURVIVAL_11"])
+        assertEquals(51, GardenLevels.all.map { it.mode to (it.label to it.title) }.distinct().size)
+    }
+
     @Test fun catalogAndProgressDoNotUseAdventureIds() {
         val all = GardenLevels.all
         assertEquals(51, all.map { it.key }.distinct().size)

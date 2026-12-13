@@ -68,7 +68,7 @@ internal fun SpecialBattle.hint(game: DefenseEngine, status: String): String {
         actionOnly -> "${rule.title}  $hits / $goal · " +
             status.ifEmpty { if (rule == DefenseRule.TAP) "点敌人敲击" else "点一行发球" }
         rule == DefenseRule.VASE -> {
-            val task = practiceRow?.let { "准备守第 ${it + 1} 行" } ?: "星瓶 ${vases.size}"
+            val task = practiceRow?.let { "准备守第 ${it + 1} 行" } ?: "剩 ${vases.size} 个罐子"
             val defeats = if (hits >= VASE_DEFEATS) "$hits ✓" else "$hits/$VASE_DEFEATS"
             "$task · 植物击倒 $defeats · $progress"
         }

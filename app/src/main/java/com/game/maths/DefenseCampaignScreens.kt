@@ -93,7 +93,7 @@ internal fun DefenseModeMenu(
                 Spacer(Modifier.height(4.dp))
                 ModeStoneButton("迷你游戏", "20 个短局挑战", Color(0xFFF3D49B)) { audio.tap(); onGarden(GardenMode.MINI) }
                 Spacer(Modifier.height(4.dp))
-                ModeStoneButton("益智模式", "星瓶与突围 · 各 10 关", Color(0xFFE8D2A8)) { audio.tap(); onGarden(GardenMode.PUZZLE) }
+                ModeStoneButton("益智模式", "砸罐子、我是僵尸 · 各 10 关", Color(0xFFE8D2A8)) { audio.tap(); onGarden(GardenMode.PUZZLE) }
                 Spacer(Modifier.height(4.dp))
                 ModeStoneButton("生存模式", "五片战场 · 11 关", Color(0xFFE9C990)) { audio.tap(); onGarden(GardenMode.SURVIVAL) }
                 Spacer(Modifier.height(6.dp))
