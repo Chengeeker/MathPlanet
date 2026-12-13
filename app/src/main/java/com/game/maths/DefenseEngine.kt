@@ -399,16 +399,16 @@ internal class DefenseEngine(
         vectorShot: Boolean = false, laneDirection: Float = 0f, offsetCells: Float = 0f
     ): DefenseShot {
         val kind = plant.type.kind
+        val landingX = target?.x ?: 7.9f
         val butter = plant.type == DefensePlant.KERNEL && random.nextFloat() < .25f
         val lobbed = kind in setOf(PlantKind.LOB, PlantKind.LOB_SLOW, PlantKind.COB) &&
-            (battlefield.roof || kotlin.math.abs(target.x - (plant.col + .5f)) > .6f)
+            (battlefield.roof || kotlin.math.abs(landingX - (plant.col + .5f)) > .6f)
         val homing = kind == PlantKind.CATTAIL
         val launchX = plant.col + when {
             homing -> .5f + offsetCells
             vectorShot -> .5f
             else -> .55f * direction + offsetCells * direction
         }
-        val landingX = target?.x ?: 7.9f
         val splash = when (plant.type) {
             DefensePlant.MELON, DefensePlant.WINTERMELON -> .5f
             DefensePlant.COB -> 1f
@@ -560,6 +560,10 @@ internal class DefenseEngine(
     internal fun specialEnemy(type: ZombieKind, row: Int, x: Float): DefenseZombieUnit =
         DefenseZombieUnit(nextId++, type, row, x).also { zombies += it }
 
+    private fun spawnIntervalMs(): Long =
+        (currentDifficulty.baseSpawnMs + (campaignLevel?.normalSpawnDelayMs ?: 4_000L) -
+            elapsedMs / 45_000L * 400L).coerceAtLeast(currentDifficulty.minSpawnMs)
+
     private fun stepWaves(dt: Long, difficulty: DefenseDifficulty) {
         spawnMs += dt
         if (special == null) sunMs += dt
@@ -621,8 +625,7 @@ internal class DefenseEngine(
                 nextFlagUnitAtMs = elapsedMs + 1_800L
             } else nextFlagUnitAtMs = elapsedMs + 500L
         }
-        val spawnEvery = (difficulty.baseSpawnMs + (campaignLevel?.normalSpawnDelayMs ?: 4_000L) -
-            wave * 400L).coerceAtLeast(difficulty.minSpawnMs)
+        val spawnEvery = spawnIntervalMs()
         val pendingEvent = if (campaignLevel != null && (!battlefield.roof ||
                 normalSpawnedGroups > 0 && pendingFlagWave.isEmpty()))
             campaignLevel.spawnEvents.withIndex().firstOrNull { (index, event) ->
@@ -930,7 +933,7 @@ internal class DefenseEngine(
                         val cleared = zombies.filter { it.type.behavior == ZombieBehavior.AIRBORNE }
                         cleared.forEach(::releaseSpawnBudget)
                         if (cleared.isNotEmpty()) spawnMs =
-                            (spawnEvery - (campaignLevel?.postKillSpawnDelayMs ?: 2_000L)).coerceAtLeast(0L)
+                            (spawnIntervalMs() - (campaignLevel?.postKillSpawnDelayMs ?: 2_000L)).coerceAtLeast(0L)
                         zombies.removeAll { it.type.behavior == ZombieBehavior.AIRBORNE }
                         fogClearedUntilMs = elapsedMs + 12_000L
                         plant.attackMs = 650L
