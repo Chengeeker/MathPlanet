@@ -5,7 +5,7 @@ import kotlin.random.Random
 
 /** Special campaign rules. Free battles and the other forty levels keep their regular economy. */
 internal enum class DefenseRule(val title: String, val help: String, val rotation: List<DefensePlant>) {
-    BOWLING("坚果保龄球", "选中已解锁的球，点一行发射。坚果击中后反弹换行，爆破球清除附近敌人。击倒 10 个过关。",
+    BOWLING("坚果保龄球", "点一行发射。普通坚果撞倒敌人后换行继续滚。爆炸坚果碰敌即炸，清除周围约 3×3 格的敌人。击倒 10 个过关。",
         listOf(DefensePlant.WALL, DefensePlant.WALL, DefensePlant.CHERRY)),
     TAP("遗迹敲击", "答题给星锤充能，每张能敲 3 次。点从墓碑出现的敌人，敲中 15 个过关。",
         listOf(DefensePlant.GRAVE)),
@@ -27,7 +27,7 @@ internal enum class DefenseRule(val title: String, val help: String, val rotatio
         listOf(DefensePlant.CABBAGE, DefensePlant.KERNEL, DefensePlant.MELON, DefensePlant.FLOWERPOT, DefensePlant.CABBAGE));
 
     fun label(plant: DefensePlant): String = when (this) {
-        BOWLING -> if (plant == DefensePlant.WALL) "坚果球" else "爆破球"
+        BOWLING -> plant.bowlingKind.title
         TAP -> "星锤 ×3"
         else -> plant.title
     }
@@ -56,11 +56,59 @@ internal class SupplyCard(val plant: DefensePlant, val arrivedAt: Long) {
     var uses = if (plant == DefensePlant.GRAVE) 3 else 1
 }
 
-internal class RollingNut(var row: Int, val explosive: Boolean) {
+internal enum class NutKind(val title: String) { NORMAL("普通坚果"), EXPLOSIVE("爆炸坚果") }
+
+// Reuse the two existing deck slots only in bowling. Neither deploys its normal plant.
+internal val DefensePlant.bowlingKind: NutKind
+    get() = when (this) {
+        DefensePlant.WALL -> NutKind.NORMAL
+        DefensePlant.CHERRY -> NutKind.EXPLOSIVE
+        else -> error("Invalid bowling card")
+    }
+
+internal class RollingNut(var row: Int, val kind: NutKind) {
     var x = .2f
-    var fromRow = row
-    var bounceMs = 0L
-    val lane get() = row + (fromRow - row) * bounceMs / 360f
+        private set
+    private var fromLane = row.toFloat()
+    private var bounceMs = 0L
+    private var contactMs = 0L
+    val compression get() = contactMs / 85f
+    val lane get() = row + (fromLane - row) * bounceMs / 360f
+    val lift: Float get() {
+        val t = bounceMs / 360f
+        return 4f * t * (1f - t)
+    }
+
+    fun advance(dt: Long, enemies: List<DefenseZombieUnit>): DefenseZombieUnit? {
+        // Hold the point of contact, then sweep the diagonal path even on a slow frame.
+        var left = dt - minOf(dt, contactMs)
+        contactMs = (contactMs - dt).coerceAtLeast(0)
+        while (left > 0) {
+            val step = minOf(16L, left)
+            val next = x + step * .004f
+            bounceMs = (bounceMs - step).coerceAtLeast(0)
+            var closest: DefenseZombieUnit? = null
+            for (enemy in enemies) {
+                if (enemy.totalHealth <= 0 || abs(enemy.row - lane) > .5f ||
+                    enemy.x !in (x - .3f)..(next + .5f)) continue
+                if (closest == null || enemy.x < closest.x) closest = enemy
+            }
+            if (closest != null) {
+                x = (closest.x - .5f).coerceIn(x, next)
+                contactMs = 85L
+                return closest
+            }
+            x = next
+            left -= step
+        }
+        return null
+    }
+
+    fun rebound(destination: Int) {
+        fromLane = lane
+        row = destination
+        bounceMs = 360L
+    }
 }
 
 internal data class StarVase(val row: Int, val col: Int, val card: DefensePlant?, val marked: Boolean)
@@ -267,7 +315,7 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
         target.armor = 0
         target.health = 0
         hits++
-        game.explosions += DefenseExplosion(target.row, target.x, radiusCells = .55f)
+        if (rule == DefenseRule.TAP) game.explosions += DefenseExplosion(target.row, target.x, radiusCells = .55f)
     }
 
     fun step(game: DefenseEngine, dt: Long) {
@@ -310,26 +358,24 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
             enemies++
             nextEnemyAt = time + if (tap) 3_500L else 5_200L
         }
-        for (nut in nuts) {
-            val old = nut.x
-            nut.x += dt * .004f
-            nut.bounceMs = (nut.bounceMs - dt).coerceAtLeast(0)
-            val target = game.zombies.firstOrNull {
-                it.totalHealth > 0 && abs(it.row - nut.lane) < .55f && it.x in (old - .3f)..(nut.x + .3f)
-            } ?: continue
-            if (nut.explosive) {
+        val rolling = nuts.iterator()
+        while (rolling.hasNext()) {
+            val nut = rolling.next()
+            val target = nut.advance(dt, game.zombies)
+            if (target == null) {
+                if (nut.x > 9.4f) rolling.remove()
+                continue
+            }
+            game.nutImpact(target, nut.kind)
+            if (nut.kind == NutKind.EXPLOSIVE) {
                 game.zombies.filter { it.totalHealth > 0 && abs(it.row - target.row) <= 1 && abs(it.x - target.x) <= 1.5f }
                     .forEach { strike(game, it) }
-                game.explosions += DefenseExplosion(target.row, target.x, radiusCells = 1.5f)
-                nut.x = 10f
+                rolling.remove()
             } else {
                 strike(game, target)
-                nut.fromRow = target.row
-                nut.row = when (target.row) { 0 -> 1; 4 -> 3; else -> target.row + if (random.nextBoolean()) 1 else -1 }
-                nut.bounceMs = 360
+                nut.rebound(when (target.row) { 0 -> 1; 4 -> 3; else -> target.row + if (random.nextBoolean()) 1 else -1 })
             }
         }
-        nuts.removeAll { it.x > 9.4f }
     }
 
     fun won(game: DefenseEngine): Boolean = when {

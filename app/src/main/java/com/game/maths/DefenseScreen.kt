@@ -309,8 +309,9 @@ internal fun DefenseScreen(
             }
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (special != null) {
-                    SupplyRail(special.rule, special.cards.toList(), special.picked, cardElapsedMs,
-                        question == null && !paused && !engine.finished) { card ->
+                    SupplyRail(special.rule, special.cards.toList(), special.picked,
+                        battleTime = { boardFrame.intValue.let { engine.elapsedMs } },
+                        enabled = question == null && !paused && !engine.finished) { card ->
                         statusMessage = engine.tapSupply(card, settings)
                         statusTone = StarGold
                         audio.tap()
@@ -1046,6 +1047,8 @@ private fun DefenseBoard(
                 field.roofSurfaceOffset(blast.x, cellH))
             val radius = min(cellW, cellH) * blast.radiusCells * (.08f + .92f * grow)
             when (blast.kind) {
+                DefenseEffectKind.NUT_IMPACT, DefenseEffectKind.NUT_BLAST ->
+                    drawNutImpact(center, radius, progress, blast.kind == DefenseEffectKind.NUT_BLAST)
                 DefenseEffectKind.FLAME_ROW -> {
                     val y = (blast.row + .53f) * cellH
                     drawLine(Color(0xFFFF4C2F).copy(alpha = fade), Offset(0f, y),

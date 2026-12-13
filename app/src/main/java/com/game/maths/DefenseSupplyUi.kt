@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -71,7 +72,9 @@ internal fun SpecialBattle.hint(game: DefenseEngine): String {
 
 @Composable
 internal fun SupplyIcon(plant: DefensePlant, rule: DefenseRule, modifier: Modifier) {
-    if (rule != DefenseRule.TAP) {
+    if (rule == DefenseRule.BOWLING) {
+        Canvas(modifier) { drawBowlingNut(plant.bowlingKind, center, size.minDimension * .45f) }
+    } else if (rule != DefenseRule.TAP) {
         PlantPortrait(plant, modifier)
     } else Canvas(modifier) {
         val r = size.minDimension * .42f
@@ -83,8 +86,36 @@ internal fun SupplyIcon(plant: DefensePlant, rule: DefenseRule, modifier: Modifi
     }
 }
 
+// The track moves toward the head of the queue. Read the game clock in the draw phase only.
+private fun DrawScope.drawSupplyBelt(time: Long) {
+    val edge = 4.dp.toPx()
+    val pitch = 24.dp.toPx()
+    val phase = (time % 1000L) / 1000f
+    val width = size.width
+    drawRect(Color(0xFF142036))
+    var y = -phase * pitch
+    while (y < size.height) {
+        drawRoundRect(Color(0xFF344961), Offset(edge, y), Size(width - edge * 2, pitch - 2.dp.toPx()),
+            CornerRadius(3.dp.toPx()))
+        drawLine(Color(0xFF536B82), Offset(edge * 2, y + 1.dp.toPx()),
+            Offset(width - edge * 2, y + 1.dp.toPx()), 1.dp.toPx())
+        val tip = Offset(width / 2, y + pitch * .32f)
+        for (side in -1..1 step 2) {
+            drawLine(Color(0xFF69869A), tip, tip + Offset(side * pitch * .36f, pitch * .2f),
+                2.dp.toPx(), StrokeCap.Round)
+            val x = if (side < 0) edge / 2 else width - edge / 2
+            repeat(2) { link ->
+                val start = y + link * pitch / 2
+                drawLine(if (link == 0) gold else Color(0xFF849BB4), Offset(x, start + edge * .4f),
+                    Offset(x, start + edge * 2.3f), edge * .64f, StrokeCap.Round)
+            }
+        }
+        y += pitch
+    }
+}
+
 @Composable
-internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: SupplyCard?, time: Long,
+internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: SupplyCard?, battleTime: () -> Long,
                         enabled: Boolean, onTap: (SupplyCard) -> Unit) {
     val scroll = rememberScrollState()
     LaunchedEffect(cards.firstOrNull()) { scroll.scrollTo(0) }
@@ -102,15 +133,28 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
         }
     }
     Column(Modifier.width(railWidth).fillMaxHeight().clip(RoundedCornerShape(12.dp))
-        .background(Color(0xFF27385C)).padding(horizontal = 4.dp, vertical = 2.dp),
+        .background(Color(0xFF27385C)).padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
         Text("传送带 · ${cards.size} 张$arrow", color = gold, fontWeight = FontWeight.Black,
             fontSize = 10.sp, lineHeight = 12.sp)
-        if (cards.isEmpty()) Text("正在送卡…", fontSize = 11.sp, color = Color.White)
-        Column(Modifier.weight(1f).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(gap)) {
-            for (card in cards) key(card) {
-                val arrived = remember { Animatable(if (time - card.arrivedAt < 500) 0f else 1f) }
-                LaunchedEffect(card) { arrived.animateTo(1f, tween(240)) }
+        Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .drawBehind { drawSupplyBelt(battleTime()) }.padding(horizontal = 4.dp).verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (cards.isEmpty()) Text("正在送卡…", fontSize = 11.sp, color = Color.White,
+                modifier = Modifier.padding(top = 10.dp).background(ink, RoundedCornerShape(6.dp)).padding(4.dp))
+            cards.forEachIndexed { index, card -> key(card) {
+                // Move the existing cards with the belt. Priority cards feed in at the top.
+                val slot = remember {
+                    Animatable(when {
+                        card.arrivedAt == 0L -> index + 2f
+                        index == 0 && cards.size > 1 -> -1f
+                        else -> index + 1.35f
+                    })
+                }
+                LaunchedEffect(index) {
+                    val entering = card.arrivedAt == 0L && slot.value > index + 1f
+                    slot.animateTo(index.toFloat(), tween(if (entering) 460 else 320))
+                }
                 val isPicked = card === picked
                 val name = rule.label(card.plant)
                 val state = when {
@@ -122,7 +166,7 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
                 val tint = when { isPicked -> gold; card.unlocked -> mint; else -> Color(0xFFD1D9E5) }
                 val shape = RoundedCornerShape(9.dp)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).graphicsLayer {
-                    translationY = (arrived.value - 1f) * size.height * .6f
+                    translationY = (slot.value - index) * (size.height + gapPx)
                 }.clip(shape).background(tint)
                     .border(2.dp, if (isPicked) Color.White else tint, shape)
                     .clickable(enabled = enabled, role = Role.Button,
@@ -145,7 +189,7 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
                         }
                     }
                 }
-            }
+            } }
         }
     }
 }
@@ -207,13 +251,7 @@ internal fun DrawScope.drawSpecialEffects(battle: SpecialBattle, field: DefenseB
         drawLine(Color.White, c - Offset(.46f * r, 0f), c + Offset(.46f * r, 0f), r * .04f)
         drawLine(Color.White, c - Offset(0f, .46f * r), c + Offset(0f, .46f * r), r * .04f)
     }
-    for (nut in battle.nuts) {
-        val c = Offset(nut.x * w, (nut.lane + .52f) * h)
-        rotate(nut.x * 160f, c) {
-            drawCircle(if (nut.explosive) ember else gold, r * .4f, c)
-            drawPlantGlyph(if (nut.explosive) DefensePlant.CHERRY else DefensePlant.WALL, c, r * .32f)
-        }
-    }
+    for (nut in battle.nuts) drawRollingNut(nut, w, h)
     val boss = battle.mech ?: return
     if (!boss.active) return
     val x = boss.ballX ?: RoofMech.ORB_START_X

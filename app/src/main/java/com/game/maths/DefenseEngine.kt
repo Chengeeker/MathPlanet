@@ -265,7 +265,7 @@ internal data class DefenseExplosion(
     val kind: DefenseEffectKind = DefenseEffectKind.BLAST, val endRow: Int = row,
     val endX: Float = x
 )
-internal enum class DefenseEffectKind { BLAST, FREEZE, FLAME_ROW, WIND, MAGNET, CHARM, WAKE, SQUASH, KELP, TRANSFORM, SHIELD, ROOF_IMPACT, MOWER }
+internal enum class DefenseEffectKind { BLAST, FREEZE, FLAME_ROW, WIND, MAGNET, CHARM, WAKE, SQUASH, KELP, TRANSFORM, SHIELD, ROOF_IMPACT, NUT_IMPACT, NUT_BLAST, MOWER }
 internal val DefenseExplosion.mowerX: Float
     get() = x + (9.30f - x) * (1f - remainingMs / durationMs.toFloat()).coerceIn(0f, 1f)
 
@@ -559,6 +559,14 @@ internal class DefenseEngine(
 
     internal fun specialEnemy(type: ZombieKind, row: Int, x: Float): DefenseZombieUnit =
         DefenseZombieUnit(nextId++, type, row, x).also { zombies += it }
+
+    internal fun nutImpact(target: DefenseZombieUnit, kind: NutKind) {
+        plantHitSoundEvents++
+        explosions += when (kind) {
+            NutKind.EXPLOSIVE -> DefenseExplosion(target.row, target.x, 580L, 580L, 1.5f, DefenseEffectKind.NUT_BLAST)
+            NutKind.NORMAL -> DefenseExplosion(target.row, target.x, 420L, 420L, .72f, DefenseEffectKind.NUT_IMPACT)
+        }
+    }
 
     private fun spawnIntervalMs(): Long =
         (currentDifficulty.baseSpawnMs + (campaignLevel?.normalSpawnDelayMs ?: 4_000L) -
@@ -1448,7 +1456,7 @@ internal class DefenseEngine(
             return if (battle.cards.any { it.unlocked }) "先点一张已解锁的卡" else "点左侧卡片答题解锁"
         when (battle.rule) {
             DefenseRule.BOWLING -> {
-                battle.nuts += RollingNut(row, card.plant == DefensePlant.CHERRY)
+                battle.nuts += RollingNut(row, card.plant.bowlingKind)
                 spendCard(card)
                 return "已发射${battle.rule.label(card.plant)}"
             }

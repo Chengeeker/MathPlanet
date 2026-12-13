@@ -228,6 +228,63 @@ class DefenseSpecialTest {
         assertTrue(chili in battle.cards && chili.unlocked)
     }
 
+    @Test fun normalNutStopsOnContactThenReboundsAndHitsAgain() {
+        val game = game(5)
+        val battle = game.special!!
+        val card = battle.cards.first()
+        assertEquals("普通坚果", battle.rule.label(card.plant))
+        game.unlockAndPick(card)
+        game.specialEnemy(ZombieKind.DRIFTER, 0, 2f)
+        game.tapCell(0, 0)
+        val nut = battle.nuts.single()
+        assertEquals(NutKind.NORMAL, nut.kind)
+        game.runFor(400)
+        assertEquals(1, battle.hits)
+        assertEquals(1L, game.plantHitSoundEvents)
+        assertTrue(game.explosions.any { it.kind == DefenseEffectKind.NUT_IMPACT })
+        assertEquals(1, nut.row)
+        assertEquals(0f, nut.lane, .001f)
+        val contactX = nut.x
+        game.step(50L, DefenseDifficulty.RELAXED)
+        assertEquals(contactX, nut.x, .001f)
+        assertTrue(nut.compression > 0f)
+        game.specialEnemy(ZombieKind.DRIFTER, 1, 3.8f)
+        game.runFor(200)
+        assertTrue(nut.lift > .9f)
+        assertTrue(nut.lane in 0.4f..0.6f)
+        assertTrue(nut.x > contactX)
+        game.runFor(400)
+        assertEquals(2, battle.hits)
+        assertEquals(2L, game.plantHitSoundEvents)
+        assertSame(nut, battle.nuts.single())
+    }
+
+    @Test fun explosiveNutOnlyDetonatesOnContactAndClearsNearbyEnemiesOnce() {
+        val game = game(5)
+        val battle = game.special!!
+        val card = battle.cards.first { it.plant.bowlingKind == NutKind.EXPLOSIVE }
+        assertEquals("爆炸坚果", battle.rule.label(card.plant))
+        game.unlockAndPick(card)
+        game.specialEnemy(ZombieKind.DRIFTER, 1, 1.5f)
+        game.specialEnemy(ZombieKind.DRIFTER, 3, 3.6f)
+        val farRow = game.specialEnemy(ZombieKind.DRIFTER, 0, 2.4f)
+        val farCol = game.specialEnemy(ZombieKind.DRIFTER, 2, 4.3f)
+        game.tapCell(2, 0)
+        game.runFor(300)
+        assertEquals(0, battle.hits)
+        assertEquals(NutKind.EXPLOSIVE, battle.nuts.single().kind)
+        game.specialEnemy(ZombieKind.SHELL, 2, 2.4f)
+        game.runFor(300)
+        assertTrue(battle.nuts.isEmpty())
+        assertEquals(3, battle.hits)
+        assertEquals(1L, game.plantHitSoundEvents)
+        assertEquals(1, game.explosions.count { it.kind == DefenseEffectKind.NUT_BLAST })
+        assertEquals(listOf(farRow, farCol), game.zombies)
+        game.runFor(1000)
+        assertEquals(3, battle.hits)
+        assertTrue(game.explosions.isEmpty())
+    }
+
     @Test fun rollingAndHammerAttacksRequireMathAndHaveRealTargets() {
         val bowling = game(5)
         bowling.specialEnemy(ZombieKind.DRIFTER, 2, 2f)
