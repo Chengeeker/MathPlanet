@@ -197,11 +197,20 @@ class DefenseSpecialTest {
                 if (game.finished) break
                 assertTrue(game.answer(problem.answer.toDouble(), difficulty))
                 if (counter != null) {
-                    assertTrue(game.tapCell(mech.row, 0).startsWith("已化解"))
-                    fired++
+                    if (mech.health == 0) {
+                        // In a running quiz, an airborne melon can finish the boss before the answer.
+                        assertNotEquals(DefenseDifficulty.RELAXED, difficulty)
+                        assertFalse(mech.active)
+                        assertTrue(card in battle.cards && card.ready)
+                    } else {
+                        val result = game.tapCell(mech.row, 0)
+                        assertTrue("$difficulty at ${game.elapsedMs}ms, hp=${mech.health}: $result", result.startsWith("已化解"))
+                        fired++
+                    }
                 } else {
                     checkNotNull(cell)
-                    assertTrue(game.tapCell(cell.row, cell.col).startsWith("已种下"))
+                    val result = game.tapCell(cell.row, cell.col)
+                    assertTrue("$difficulty at ${game.elapsedMs}ms, hp=${mech.health}: $result", result.startsWith("已种下"))
                     count++
                 }
             }

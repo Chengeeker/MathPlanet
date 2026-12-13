@@ -1460,17 +1460,20 @@ internal class DefenseEngine(
         }
         val mech = battle.mech ?: return null
         if (card.plant == DefensePlant.ICE || card.plant == DefensePlant.JALAPENO) {
-            if (!mech.active) return "等机甲低头蓄力再使用"
-            if (mech.kind.counter != card.plant) return "用${mech.kind.counter.title}化解${mech.kind.label}"
-            if (card.plant == DefensePlant.JALAPENO && row != mech.row) return "请点冰球所在的第 ${mech.row + 1} 行"
+            if (mech.health > 0) {
+                if (!mech.active) return "等机甲低头蓄力再使用"
+                if (mech.kind.counter != card.plant) return "用${mech.kind.counter.title}化解${mech.kind.label}"
+                if (card.plant == DefensePlant.JALAPENO && row != mech.row) return "请点冰球所在的第 ${mech.row + 1} 行"
+            }
             if (card.plant == DefensePlant.ICE) {
                 zombies.forEach { it.stunnedMs = 4_000; it.slowedMs = 5_000 }
             } else {
                 zombies.filter { it.row == row }.forEach { damage(it, card.plant.damage) }
                 explosions += DefenseExplosion(row, 0f, 700L, 700L, .55f, DefenseEffectKind.FLAME_ROW, row, 9f)
             }
-            mech.counter(this)
             spendCard(card)
+            if (mech.health == 0) return "已使用${card.plant.title}，清理剩余敌人"
+            mech.counter(this)
             return "已化解${mech.kind.label}，集火时间延长 3 秒"
         }
         if (col >= 7) return "机甲占据右侧两列"
