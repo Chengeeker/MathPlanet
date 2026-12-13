@@ -189,6 +189,7 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
             unit.health += (unit.health * (completed - 9).coerceAtMost(45)) / 6
         }
         arcade?.onArrival(unit)
+        unit.spawnHealth = unit.totalHealth
     }
 
     fun afterCombat(game: DefenseEngine) {

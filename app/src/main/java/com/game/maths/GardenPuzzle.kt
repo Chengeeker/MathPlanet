@@ -14,21 +14,44 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
     val killGoal get() = when (pattern) { 1, 2 -> 4; 3, 4, 5 -> 6; else -> 7 }
     val answerGoal get() = if (pattern < 3) 5 else 8
 
+    private fun patternFor(stage: Int) =
+        if (level.endless) (stage + 3).coerceAtMost(9) else (level.number - 1) % 10 + 1
+
+    // During endless intermissions the board still belongs to the previous stage.
+    // Preview the upcoming set without consuming any of the shuffle's random numbers.
+    fun previewCards(stage: Int): List<SupplyCard> {
+        val next = patternFor(stage)
+        if (reverse) return raidCards(next, 0L)
+        val plants = vaseStarters(next) + (0..4).flatMap { vaseRewards(next, it) }
+        return plants.distinct().map { SupplyCard(it, 0L) }
+    }
+
     fun start(game: DefenseEngine, stage: Int) {
-        pattern = if (level.endless) (stage + 3).coerceAtMost(9) else (level.number - 1) % 10 + 1
+        pattern = patternFor(stage)
         captured.clear()
         if (reverse) prepareRaid(game, stage) else prepareVases(game, stage)
     }
 
+    private fun vaseAid(pattern: Int) = when (pattern) {
+        2 -> SPLITPEA
+        5 -> MAGNET
+        6, 8, 9 -> CHERRY
+        7 -> TALLNUT
+        else -> DOUBLE
+    }
+
+    private fun vaseStarters(pattern: Int) = listOf(PLANTERN, vaseAid(pattern), DOUBLE)
+
+    private fun vaseRewards(pattern: Int, row: Int) = buildList {
+        add(if (pattern == 5) FUME else if (pattern == 2) SPLITPEA else DOUBLE)
+        add(SQUASH)
+        add(vaseAid(pattern))
+        if (pattern >= 3) add(if (pattern == 7) SNOW else WALL)
+        if (pattern >= 6) add(if (row == 2) CHERRY else DOUBLE)
+    }
+
     private fun prepareVases(game: DefenseEngine, stage: Int) {
         val battle = checkNotNull(game.special)
-        val aid = when (pattern) {
-            2 -> SPLITPEA
-            5 -> MAGNET
-            6, 8, 9 -> CHERRY
-            7 -> TALLNUT
-            else -> DOUBLE
-        }
         for (row in 0..4) {
             val enemy = when (pattern) {
                 2 -> if (row % 2 == 0) DRIFTER else NEWSPAPER
@@ -41,10 +64,7 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
                 9 -> listOf(HEAVY, ZombieKind.POGO, GIANT, JACK, SCREEN)[row]
                 else -> DRIFTER
             }
-            val rewards = mutableListOf(if (pattern == 5) FUME else if (pattern == 2) SPLITPEA else DOUBLE,
-                SQUASH, aid)
-            if (pattern >= 3) rewards.add(if (pattern == 7) SNOW else WALL)
-            if (pattern >= 6) rewards.add(if (row == 2) CHERRY else DOUBLE)
+            val rewards = vaseRewards(pattern, row)
             val foes = mutableListOf(enemy)
             if (pattern >= 3) foes.add(if (pattern == 8 && row % 2 == 0) JACK else DRIFTER)
             if (level.endless && stage >= 4) foes.add(if (row == stage % 5) GIANT else SHELL)
@@ -55,7 +75,7 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
                 battle.vases += StarVase(row, slots[index], card, index == 0 || pattern == 1 && index == 1)
             }
         }
-        listOf(PLANTERN, aid, DOUBLE).forEach { battle.cards += SupplyCard(it, game.elapsedMs) }
+        vaseStarters(pattern).forEach { battle.cards += SupplyCard(it, game.elapsedMs) }
     }
 
     fun replenish(game: DefenseEngine) {
@@ -106,6 +126,10 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
                 }
             }
         }
+        game.special!!.cards += raidCards(pattern, game.elapsedMs)
+    }
+
+    private fun raidCards(pattern: Int, time: Long): List<SupplyCard> {
         val allies = when (pattern) {
             1 -> listOf(SHELL, HEAVY)
             2 -> listOf(VAULT, SHELL)
@@ -117,7 +141,7 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
             8 -> listOf(VAULT, HEAVY)
             else -> listOf(VAULT, LADDER, BALLOON, GIANT, HEAVY)
         }
-        for (kind in listOf(DRIFTER) + allies) {
+        return (listOf(DRIFTER) + allies).map { kind ->
             val price = when (kind) {
                 DRIFTER -> 50
                 SHELL -> 75
@@ -126,7 +150,7 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
                 GIANT -> 200
                 else -> 150
             }
-            game.special!!.cards += SupplyCard(PEA, game.elapsedMs, attacker = kind, price = price)
+            SupplyCard(PEA, time, attacker = kind, price = price)
         }
     }
 

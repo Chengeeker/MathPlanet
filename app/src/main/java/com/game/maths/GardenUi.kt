@@ -1,5 +1,6 @@
 package com.game.maths
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
@@ -123,15 +125,70 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
 }
 
 @Composable
-internal fun GardenToolIcon(tool: GardenTool) {
-    Text(when (tool) {
-        GardenTool.SPIN -> "🎰"
-        GardenTool.TRADE -> "⇄"
-        GardenTool.ROTATE -> "↻"
-        GardenTool.FEED -> "🫧"
-        GardenTool.BUY -> "🐟"
-        GardenTool.CUP -> "🏆"
-    }, fontSize = 18.sp, color = ink, fontWeight = FontWeight.Black)
+internal fun GardenToolIcon(tool: GardenTool, iconSize: Dp = 25.dp) {
+    // The same artwork is used on the setup screen and belt, even on older emoji fonts.
+    Canvas(Modifier.size(iconSize)) {
+        val u = size.minDimension
+        fun p(x: Float, y: Float) = Offset(x * u, y * u)
+        fun line(a: Offset, b: Offset, color: Color = ink, width: Float = .08f) =
+            drawLine(color, a, b, width * u, StrokeCap.Round)
+        when (tool) {
+            GardenTool.BUY -> drawGardenFish(center, .86f * u, 1f, aqua, 0f)
+            GardenTool.FEED -> {
+                val jar = Color(0xFF3B88A0)
+                drawRoundRect(jar, p(.18f, .26f), Size(.64f * u, .64f * u),
+                    androidx.compose.ui.geometry.CornerRadius(.14f * u))
+                line(p(.23f, .18f), p(.77f, .18f), ink, .16f)
+                line(p(.23f, .17f), p(.77f, .17f), gold)
+                for (i in 0..2) drawCircle(gold, .08f * u, p(.35f + i * .15f, if (i == 1) .47f else .65f))
+            }
+            GardenTool.CUP -> {
+                for (x in listOf(.26f, .74f)) drawCircle(ink, .15f * u, p(x, .36f), style = Stroke(.07f * u))
+                line(p(.5f, .52f), p(.5f, .82f), Color(0xFFB2652F), .13f)
+                line(p(.28f, .86f), p(.72f, .86f), ink, .13f)
+                drawArc(gold, 0f, 180f, true, p(.19f, -.24f), Size(.62f * u, .9f * u))
+                line(p(.2f, .2f), p(.8f, .2f), Color(0xFFFDF3BA))
+                gardenStar(p(.5f, .39f), .15f * u, ink)
+            }
+            GardenTool.SPIN -> {
+                line(p(.86f, .55f), p(.9f, .24f))
+                drawCircle(Color(0xFFE65C48), .1f * u, p(.9f, .2f))
+                drawRoundRect(ink, p(.02f, .29f), Size(.84f * u, .52f * u),
+                    androidx.compose.ui.geometry.CornerRadius(.09f * u))
+                for (i in 0..2) gardenStar(p(.2f + i * .24f, .55f), .13f * u, gold)
+            }
+            GardenTool.TRADE, GardenTool.ROTATE -> {
+                drawCircle(Color(0xFF36598C), .46f * u, center)
+                if (tool == GardenTool.ROTATE) {
+                    drawArc(aqua, 10f, 305f, false, p(.23f, .23f), Size(.54f * u, .54f * u),
+                        style = Stroke(.08f * u, cap = StrokeCap.Round))
+                    line(p(.71f, .32f), p(.69f, .16f), aqua)
+                    line(p(.71f, .32f), p(.55f, .34f), aqua)
+                } else for (sign in listOf(-1, 1)) {
+                    val y = .5f - sign * .14f
+                    val tip = p(.5f + sign * .26f, y)
+                    line(p(.5f - sign * .26f, y), tip, aqua)
+                    for (dy in listOf(-.1f, .1f)) line(tip, p(.5f + sign * .15f, y + dy), aqua)
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawGardenFish(c: Offset, r: Float, facing: Float, tint: Color, wag: Float) {
+    fun p(x: Float, y: Float) = c + Offset(x * facing * r, y * r)
+    for (sign in -1..1 step 2) {
+        val tip = p(-.47f, sign * .13f + wag * .04f)
+        drawLine(ink, p(-.24f, 0f), tip, r * .19f, StrokeCap.Round)
+        drawLine(tint, p(-.24f, 0f), tip, r * .11f, StrokeCap.Round)
+    }
+    drawOval(ink, c - Offset(.41f * r, .24f * r), Size(.82f * r, .48f * r))
+    drawOval(tint, c - Offset(.37f * r, .2f * r), Size(.74f * r, .4f * r))
+    drawOval(Color(0x89FFFFFF), c - Offset(.28f * r, -.03f * r), Size(.56f * r, .15f * r))
+    drawLine(ink.copy(.6f), p(-.03f, 0f), p(-.17f, .07f + wag * .025f), .07f * r, StrokeCap.Round)
+    drawCircle(Color.White, .111f * r, p(.18f, -.05f))
+    drawCircle(ink, .072f * r, p(.2f, -.05f))
+    drawCircle(Color.White, .022f * r, p(.22f, -.073f))
 }
 
 private fun DrawScope.gardenStar(c: Offset, r: Float, tint: Color) {
@@ -153,15 +210,29 @@ internal fun DrawScope.drawGardenBoard(run: GardenRun, game: DefenseEngine, w: F
     val now = game.elapsedMs
     val arcade = run.arcade
     if (run.reverse) {
-        drawRect(Color(0x6044C5FF), Offset(6 * w, 0f), Size(3 * w, size.height))
-        drawLine(aqua, Offset(6 * w, 0f), Offset(6 * w, size.height), r * .05f)
-        for (row in 0..4) gardenStar(Offset(.4f * w, (row + .5f) * h), r * .31f,
-            if (row in run.puzzle!!.captured) Color(0x88486073) else gold)
+        for (row in 0..4) {
+            val c = Offset(.4f * w, (row + .5f) * h)
+            val start = Offset(6 * w, row * h)
+            if (row in run.puzzle!!.captured) {
+                drawRect(ink.copy(.38f), start, Size(3 * w, h))
+                drawCircle(ink, .28f * r, c)
+                val bend = c + Offset(-.04f * r, .11f * r)
+                drawLine(aqua, c - Offset(.15f * r, 0f), bend, .07f * r, StrokeCap.Round)
+                drawLine(aqua, bend, c + Offset(.15f * r, -.11f * r), .07f * r, StrokeCap.Round)
+            } else {
+                drawRect(Color(0x6044C5FF), start, Size(3 * w, h))
+                drawLine(aqua, start, start + Offset(0f, h), r * .05f)
+                gardenStar(c, r * .31f, gold)
+            }
+        }
     }
     if (arcade == null) return
     when (arcade.task) {
         GardenTask.STARS -> for ((row, col) in arcade.starCells) {
-            gardenStar(Offset((col + .5f) * w, (row + .5f) * h), r * .46f, gold)
+            val c = Offset((col + .5f) * w, (row + .5f) * h)
+            if (game.plants.any { it.row == row && it.col == col && it.type == DefensePlant.STARFRUIT }) {
+                drawCircle(aqua, r * .44f, c, style = Stroke(.05f * r))
+            } else gardenStar(c, r * .46f, gold)
         }
         GardenTask.PORTAL -> arcade.portals(now).forEachIndexed { i, (a, b) ->
             val tint = if (i == 0) aqua else Color(0xFFF7B3FF)
@@ -190,16 +261,27 @@ internal fun DrawScope.drawGardenBoard(run: GardenRun, game: DefenseEngine, w: F
                 drawCircle(Color(0x556DE4FF), r * (.05f + (i % 3) * .03f), Offset(x, y), style = Stroke(.02f * r))
             }
             for (f in arcade.fish) {
-                val c = Offset(f.x(now) * w, (f.row + .5f) * h)
-                val facing = if ((now - f.born + f.phase * 1800L) % 28_000L < 14_000L) -1f else 1f
-                val tint = if (now - f.fed > 24_000) Color(0xFFFF7E77) else aqua
-                for (sign in listOf(-1, 1)) drawLine(tint, c,
-                    c + Offset(-.52f * r * facing, sign * .22f * r), r * .18f, StrokeCap.Round)
-                drawOval(tint, c - Offset(r * .39f, r * .26f), Size(r * .78f, r * .52f))
-                drawCircle(ink, .07f * r, c + Offset(.2f * facing * r, -.05f * r))
-                drawLine(gold, c + Offset(-.32f * r, .36f * r),
-                    c + Offset((.32f - .64f * (now - f.fed) / 36_000f) * r, .36f * r), r * .045f)
-                if (f.bubble) gardenStar(c + Offset(0f, -.23f * r), r * .32f, gold)
+                val c = Offset(f.x(now) * w, (f.row + .56f) * h)
+                val hungry = now - f.fed > GardenFish.HUNGRY_MS
+                val warning = Color(0xFFFF7E77)
+                drawGardenFish(c, r, f.facing(now), if (hungry) warning else aqua, sin(now * .008f + f.phase))
+                val bar = c + Offset(-.32f * r, .33f * r)
+                val fullness = 1f - (now - f.fed) / GardenFish.LEAVE_MS.toFloat()
+                drawLine(ink, bar, bar + Offset(.64f * r, 0f), r * .065f, StrokeCap.Round)
+                drawLine(if (hungry) warning else gold, bar, bar + Offset(.64f * r * fullness, 0f),
+                    r * .045f, StrokeCap.Round)
+                val bubble = Offset(c.x, f.bubbleLane * h)
+                val br = GardenFish.BUBBLE_RADIUS * r
+                if (f.bubble) {
+                    drawCircle(gold, br, bubble)
+                    gardenStar(bubble, .7f * br, Color(0xFFFFF9CA))
+                    drawCircle(Color.White, .15f * br, bubble - Offset(.52f * br, .47f * br))
+                } else if (f.nextBubble != Long.MAX_VALUE) {
+                    val progress = (now - f.fed) / GardenFish.FEED_MS.toFloat()
+                    drawCircle(ink, br, bubble)
+                    drawArc(gold, -90f, 360f * progress, false, bubble - Offset(br, br),
+                        Size(2 * br, 2 * br), style = Stroke(.034f * r, cap = StrokeCap.Round))
+                }
             }
         }
         else -> Unit
@@ -211,13 +293,15 @@ internal fun DrawScope.drawGardenOverlay(run: GardenRun, game: DefenseEngine, w:
     val r = min(w, h)
     for (seed in arcade.seeds) {
         val c = Offset((seed.col + .5f) * w, seed.lane(game.elapsedMs) * h)
-        drawCircle(gold, r * .46f, c)
-        drawCircle(ink, r * .46f, c, style = Stroke(.045f * r))
+        drawCircle(gold, r * SeedDrop.RADIUS, c)
+        drawCircle(ink, r * SeedDrop.RADIUS, c, style = Stroke(.045f * r))
         drawPlantGlyph(seed.type, c, r * .33f)
     }
-    if (arcade.task == GardenTask.REELS) arcade.reels.forEachIndexed { i, type ->
+    if (arcade.task != GardenTask.REELS || game.elapsedMs >= arcade.reelsUntil) return
+    arcade.reels.forEachIndexed { i, type ->
         val c = Offset((i + 3.5f) * w, .32f * h)
         drawCircle(ink, .3f * r, c)
+        if (type == arcade.reelPrize) drawCircle(gold, .29f * r, c, style = Stroke(.04f * r))
         drawPlantGlyph(type, c, r * .23f)
     }
 }

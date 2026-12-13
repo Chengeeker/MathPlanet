@@ -7,17 +7,30 @@ import kotlin.math.abs
 import kotlin.random.Random
 
 internal data class SeedDrop(val row: Int, val col: Int, val type: DefensePlant, val at: Long) {
+    companion object {
+        const val RADIUS = .46f
+    }
     fun lane(now: Long) = (row + .5f - (1f - (now - at) / 2_500f).coerceAtLeast(0f) * (row + .5f))
+    // The input layer passes a cell. While falling a seed may straddle two cells.
+    fun covers(now: Long, tapRow: Int, tapCol: Int) =
+        col == tapCol && abs(lane(now) - tapRow - .5f) <= .5f + RADIUS
 }
 
 internal class GardenFish(val row: Int, val phase: Int, val born: Long) {
+    companion object {
+        const val FEED_MS = 4_000L
+        const val HUNGRY_MS = 24_000L
+        const val LEAVE_MS = 36_000L
+        // Taps are resolved in whole rows. Keep the entire reward inside this fish's row.
+        const val BUBBLE_RADIUS = .16f
+    }
     var fed = born
     var nextBubble = Long.MAX_VALUE
     var bubble = false
-    fun x(now: Long): Float {
-        val t = ((now - born + phase * 1800L) % 28_000L) / 2000f
-        return 1f + abs(7f - t)
-    }
+    val bubbleLane get() = row + .18f
+    private fun cycle(now: Long) = (now - born + phase * 1800L) % 28_000L
+    fun x(now: Long) = 1f + abs(7f - cycle(now) / 2000f)
+    fun facing(now: Long) = if (cycle(now) < 14_000L) -1f else 1f
 }
 
 internal class GardenArcade(private val level: GardenLevel, private val random: Random) {
@@ -32,29 +45,48 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
     var points = if (task == RESERVE) 2400 else 0
     var reels = emptyList<DefensePlant>()
         private set
+    var reelPrize: DefensePlant? = null
+        private set
+    var reelsUntil = 0L
+        private set
     private var nextCardAt = 0L
     private var issued = 0
     private var spawns = 0
     private var spins = 0
-    private var lastShot = 0L
     private val rotation get() = level.deck
+    private val graftCycle = when (task) {
+        GRAFT -> listOf(PEA, PEA, WALL)
+        GRAFT_POOL -> listOf(DOUBLE, WALL, JALAPENO, PEA)
+        else -> emptyList()
+    }
+
+    private fun toolCards(): List<SupplyCard> {
+        fun tool(type: GardenTool, price: Int = 0) = SupplyCard(PEA, 0L, type, price = price)
+        return when (task) {
+            AQUARIUM -> listOf(tool(FEED), tool(FEED), tool(BUY, 75), tool(CUP, 500))
+            SWAP, TWIST -> List(3) { tool(if (task == SWAP) TRADE else ROTATE) }
+            REELS -> List(3) { tool(SPIN) }
+            else -> emptyList()
+        }
+    }
+
+    private fun plantCard(type: DefensePlant, time: Long) =
+        SupplyCard(type, time, price = if (task == RESERVE) type.cost else 0)
+
+    fun previewCards() = toolCards().distinctBy { it.tool } + rotation.distinct().map { plantCard(it, 0L) }
 
     fun start(game: DefenseEngine) {
         val cards = game.special!!.cards
-        fun toolCard(type: GardenTool) = SupplyCard(PEA, 0, type)
+        cards += toolCards()
         when (task) {
             AQUARIUM -> {
                 game.mowerRows.clear()
                 fish += GardenFish(2, 1, 0)
                 fish += GardenFish(4, 3, 0)
-                cards += listOf(toolCard(FEED), toolCard(FEED), toolCard(BUY), toolCard(CUP))
             }
-            SWAP, TWIST -> {
-                match!!.start(game)
-                repeat(3) { cards += toolCard(if (task == SWAP) TRADE else ROTATE) }
-            }
-            REELS -> repeat(3) { cards += toolCard(SPIN) }
-            RESERVE -> rotation.forEach { cards += SupplyCard(it, 0, price = it.cost) }
+            SWAP, TWIST -> match!!.start(game)
+            REELS -> Unit
+            RESERVE -> rotation.forEach { cards += plantCard(it, 0L) }
             RAIN -> repeat(3) { rain(game, it) }
             else -> {
                 if (task == SLED) for (row in listOf(0, 1, 4, 5)) for (col in 5..8)
@@ -72,7 +104,7 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
 
     private fun deal(game: DefenseEngine) {
         val type = rotation[issued++ % rotation.size]
-        game.special!!.cards += SupplyCard(type, game.elapsedMs)
+        game.special!!.cards += plantCard(type, game.elapsedMs)
         nextCardAt = game.elapsedMs + when (task) {
             STARS -> 5_000L
             COLUMN -> 9_000L
@@ -86,7 +118,7 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
         val cards = game.special!!.cards
         when (task) {
             AQUARIUM -> {
-                fish.removeAll { time - it.fed > 36_000 }
+                fish.removeAll { time - it.fed > GardenFish.LEAVE_MS }
                 for (f in fish) if (time >= f.nextBubble) {
                     f.bubble = true
                     f.nextBubble = Long.MAX_VALUE
@@ -109,42 +141,24 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
                     game.plants.none { pot -> pot.type == FLOWERPOT && game.plants.none {
                         it.row == pot.row && it.col == pot.col && it.stackLayer > 0 } })
                     cards.add(0, SupplyCard(FLOWERPOT, time))
-                if (task == GRAFT || task == GRAFT_POOL) graftFire(game)
                 if (task == PORTAL) transport(game)
             }
         }
     }
 
-    fun onArrival(unit: DefenseZombieUnit) {
-        if (task == GRAFT || task == GRAFT_POOL) {
-            unit.bud = if (task == GRAFT) {
-                if (spawns % 3 == 2) WALL else PEA
-            } else listOf(DOUBLE, WALL, JALAPENO, PEA)[spawns % 4]
-            if (unit.bud == WALL) unit.armor += 280
-        }
-        spawns++
+    private fun attachGraft(unit: DefenseZombieUnit, bud: DefensePlant) {
+        // Waves are exactly seven firing periods apart. Stagger the first wind-up only.
+        unit.graft = GraftAttack(bud, (spawns % 4) * 350L)
+        if (bud == WALL) unit.armor += 280
     }
 
-    private fun graftFire(game: DefenseEngine) {
-        if (game.elapsedMs < lastShot + 3_800L) return
-        lastShot = game.elapsedMs
-        for (z in game.zombies) {
-            if (z.totalHealth <= 0 || z.stunnedMs > 0 || z.bud == WALL) continue
-            if (z.bud == JALAPENO) {
-                if (z.x < 5.5f) {
-                    game.plants.removeAll { it.row == z.row && it.stackLayer > 0 }
-                    game.explosions += DefenseExplosion(z.row, 0f, 700L, 700L, .55f, DefenseEffectKind.FLAME_ROW, z.row, 9f)
-                    z.health = 0
-                    z.armor = 0
-                }
-                continue
-            }
-            val target = game.plants.filter { it.row == z.row && it.col < z.x && it.stackLayer > 0 }.maxByOrNull { it.col } ?: continue
-            repeat(if (z.bud == DOUBLE) 2 else 1) { index ->
-                val ms = 700L + index * 280L
-                game.zombieShots += DefenseZombieShot(z.row, z.x.toInt(), z.row, target.col, ms, ms, 32)
-            }
-        }
+    fun previewGrafts() = graftCycle.distinct().map { bud ->
+        DefenseZombieUnit(0L, ZombieKind.DRIFTER, 0, 0f).also { attachGraft(it, bud) }
+    }
+
+    fun onArrival(unit: DefenseZombieUnit) {
+        if (graftCycle.isNotEmpty()) attachGraft(unit, graftCycle[spawns % graftCycle.size])
+        spawns++
     }
 
     fun visible(game: DefenseEngine, unit: DefenseZombieUnit) = task != STEALTH ||
@@ -162,7 +176,7 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
                 unit.x = 3.45f
                 game.explosions += DefenseExplosion(a, 3.5f, kind = DefenseEffectKind.TRANSFORM)
             }
-            for (shot in game.shots) if (shot.row == a && shot.x in 3.5f..3.95f && shot.direction > 0) {
+            for (shot in game.shots) if (shot.delayMs == 0L && shot.row == a && shot.x in 3.5f..3.95f && shot.direction > 0) {
                 shot.row = b
                 shot.lane = b.toFloat()
                 shot.x = 6.55f
@@ -173,7 +187,7 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
     fun tap(game: DefenseEngine, row: Int, col: Int, card: SupplyCard?): String? {
         val time = game.elapsedMs
         if (task == RAIN && card == null) {
-            val seed = seeds.firstOrNull { it.col == col && it.lane(time).toInt() == row }
+            val seed = seeds.firstOrNull { it.covers(time, row, col) }
             if (seed != null) {
                 if (game.special!!.cards.size >= 8) return "传送带已满，请先使用卡片"
                 seeds.remove(seed)
@@ -188,26 +202,27 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
                 points += 50
                 return "已收集 50 光点"
             }
-            when (card?.tool) {
+            if (card == null) return "先解锁饲料喂鱼，点金泡收光点"
+            when (card.tool) {
                 FEED -> {
                     if (f == null) return "点准小鱼，饲料保留"
                     if (f.nextBubble != Long.MAX_VALUE) return "小鱼正在进食"
                     f.fed = time
-                    f.nextBubble = time + 4_000
+                    f.nextBubble = time + GardenFish.FEED_MS
                 }
                 BUY -> {
-                    if (points < 75) return "添鱼还差 ${75 - points} 光点"
+                    if (points < card.price) return "添鱼还差 ${card.price - points} 光点"
                     if (fish.size >= 5) return "鱼缸已满"
-                    points -= 75
+                    points -= card.price
                     fish += GardenFish((1..5).first { lane -> fish.none { it.row == lane } }, fish.size, time)
                 }
                 CUP -> {
-                    if (points < 500) return "奖杯还差 ${500 - points} 光点"
+                    if (points < card.price) return "奖杯还差 ${card.price - points} 光点"
                     trophy = true
                 }
                 else -> return "先解锁饲料喂鱼，点金泡收光点"
             }
-            game.spendCard(checkNotNull(card))
+            game.spendCard(card)
             return "已使用${card.tool?.title}"
         }
         if (card == null) return null
@@ -217,14 +232,21 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
             spins++
             val result = List(3) { rotation.random(random) }.toMutableList()
             if (spins % 3 == 0) result[1] = result[0]
-            reels = result
+            // Preserve the roll's pairs, payout and guaranteed repeater. Swap the two
+            // symbols so the guaranteed card is also the winning symbol on the board.
+            val winner = result.groupBy { it }.maxBy { it.value.size }.key
+            val award = if (spins % 3 == 1) DOUBLE else winner
+            reels = if (award == winner) result else result.map {
+                when (it) { winner -> award; award -> winner; else -> it }
+            }
+            reelPrize = award
+            reelsUntil = time + 2_400L
             val reward = when (reels.distinct().size) { 1 -> 150; 2 -> 75; else -> 25 }
             points += reward
-            val award = result.groupBy { it }.maxBy { it.value.size }.key
             game.spendCard(card)
             val cards = game.special!!.cards
-            cards += SupplyCard(if (spins % 3 == 1) DOUBLE else award, time)
-            return "已获得 $reward 光点，配对可加分"
+            cards += SupplyCard(award, time)
+            return "获得 ${award.title}卡和 $reward 光点"
         }
         if (task == RESERVE) {
             if (!game.garden!!.planning) return "出击后不能种植"
@@ -245,7 +267,7 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
     }
 
     fun status(game: DefenseEngine) = when (task) {
-        REELS -> "光点 $points/500 · " + reels.joinToString(" ") { it.title.take(1) }
+        REELS -> "光点 $points/500" + (reelPrize?.let { " · 抽中${it.title}" } ?: "")
         AQUARIUM -> "光点 $points/500 · ${fish.size} 条鱼 · 喂食后点金泡 · 添鱼 75"
         SWAP, TWIST -> if (match!!.done) "三连完成，守到清场" else
             "消除 ${match.cleared}/${match.target} · " + if (match.twist) "点方块左上角" else "点相邻两株"

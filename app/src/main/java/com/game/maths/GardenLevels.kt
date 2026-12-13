@@ -66,7 +66,7 @@ internal object GardenLevels {
                     cards: List<DefensePlant> = lawn) {
             add(GardenLevel(MINI, size + 1, task, name, field, help, cards))
         }
-        addGame(GRAFT, "植物僵尸", DAY_LAWN, "豌豆僵尸会远射。坚果吸收伤害，射手在后排反击。")
+        addGame(GRAFT, "植物僵尸", DAY_LAWN, "豌豆僵尸每 1.5 秒朝左射一颗豌豆。前排种坚果挡弹，后排种射手反击。")
         addGame(BOWL, DefenseRule.BOWLING.title, DAY_LAWN, "点一行发球。普通球反弹，红球炸开，击倒 12 个。", DefenseRule.BOWLING.rotation)
         addGame(REELS, "老虎机", DAY_LAWN, "解锁摇杆后点棋盘抽取补给。图案配对加分，积满 500 光点并击倒 5 个敌人。", listOf(DOUBLE, WALL, SNOW, CHERRY))
         addGame(RAIN, "雨中种植物", DAY_POOL, "点飘落的种子存入传送带，再答题种下。水路已有荷叶。", pool)
@@ -82,7 +82,7 @@ internal object GardenLevels {
         addGame(RUSH, "僵尸快跑", DAY_POOL, "全场加速，卡片和攻击也变快。先备好水陆两侧的火力。", pool)
         addGame(HAMMER, DefenseRule.TAP.title, NIGHT_LAWN, "一题两锤。点准从墓碑旁冒出的僵尸，敲中 18 个过关。", listOf(GRAVE))
         addGame(RESERVE, "坚不可摧", DAY_POOL, "先用 2400 点预算答题布阵，点出击后不能种植。每旗后补 300 点，守过五旗。", listOf(DOUBLE, THREEPEATER, WALL, SNOW, MELON, LILYPAD, TALLNUT, CACTUS))
-        addGame(GRAFT_POOL, "植物僵尸2", DAY_POOL, "植物僵尸有连射、坚甲和整行爆炸三种能力。用坚果掩护，先解决红芽。", pool + TALLNUT)
+        addGame(GRAFT_POOL, "植物僵尸2", DAY_POOL, "双发僵尸每轮连射两颗。用坚果挡弹，趁辣椒僵尸到中场前先击倒它。", pool + TALLNUT)
         addGame(GIANT_BOWL, "坚果保龄球2", DAY_LAWN, "铁桶要撞三次。用蓝色巨球一路贯穿，累计击倒 18 个。", listOf(WALL, CHERRY, WALL, TALLNUT, WALL))
         addGame(POGO, "跳跳舞会", ROOFTOP, "跳跳僵尸能连续跳过植物。用高坚果截停，再用投手越坡攻击。", listOf(TALLNUT, CABBAGE, MELON, TALLNUT, KERNEL, SQUASH, FLOWERPOT))
         addGame(MECH, "僵王博士的复仇", NIGHT_ROOF, "加强机甲会呼叫护卫。火球用任意行寒冰菇，冰球用同行辣椒，趁低头集火并清场。", DefenseRule.FINALE.rotation + listOf(ICE, JALAPENO))

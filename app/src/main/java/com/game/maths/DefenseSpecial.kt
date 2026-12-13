@@ -184,6 +184,12 @@ internal class RoofMech(val maxHealth: Int = 6_400) {
     var stompMs = 0L
         private set
     private var nextCast = 12_000L
+    val castStartedAtMs get() = nextCast - 25_000L
+    val remainingFraction get() = health.toFloat() / maxHealth
+    val remainingPercent get() = (health * 100 + maxHealth - 1) / maxHealth
+    var damageTrail = 1f
+        private set
+    private var trailDelay = 0L
     private var nextSummon = 7_000L
     private var marked = false
     private var summons = 0
@@ -194,6 +200,7 @@ internal class RoofMech(val maxHealth: Int = 6_400) {
         if (!vulnerable) return false
         health = (health - amount).coerceAtLeast(0)
         hitMs = 160
+        if (trailDelay == 0L) trailDelay = 380L
         if (health == 0) {
             rollRemainingMs = 0
             warningMs = 0
@@ -216,6 +223,8 @@ internal class RoofMech(val maxHealth: Int = 6_400) {
         if (health == 0) return
         val time = game.elapsedMs
         hitMs = (hitMs - dt).coerceAtLeast(0)
+        trailDelay = (trailDelay - dt).coerceAtLeast(0)
+        if (trailDelay == 0L) damageTrail = maxOf(remainingFraction, damageTrail - dt * .00024f)
         staggerMs = (staggerMs - dt).coerceAtLeast(0)
         exposedMs = (exposedMs - dt).coerceAtLeast(0)
         if (time >= nextSummon) {

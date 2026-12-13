@@ -179,6 +179,8 @@ internal fun DefenseScreen(
         if (!started || paused || guideOpen || resting) return@LaunchedEffect
         var lastFrame = 0L
         var lastHudFrame = 0L
+        var lastBossHealth = -1
+        var lastExposed = false
         var lastPlantHitSoundEvent = engine.plantHitSoundEvents
         var lastZombieBiteSoundEvent = engine.zombieBiteSoundEvents
         while (!engine.finished && engine.garden?.resting != true) {
@@ -195,9 +197,13 @@ internal fun DefenseScreen(
                 }
             }
             boardFrame.intValue++
-            if (lastHudFrame == 0L || frameTime - lastHudFrame >= 250_000_000L) {
+            val boss = engine.special?.mech
+            val bossChanged = boss != null && (boss.health != lastBossHealth || boss.vulnerable != lastExposed)
+            if (bossChanged || lastHudFrame == 0L || frameTime - lastHudFrame >= 250_000_000L) {
                 hudRevision++
                 lastHudFrame = frameTime
+                lastBossHealth = boss?.health ?: -1
+                lastExposed = boss?.vulnerable == true
             }
             lastFrame = frameTime
         }
@@ -313,18 +319,15 @@ internal fun DefenseScreen(
                 if (special != null) {
                     if (run?.reverse != true && run?.task != GardenTask.AQUARIUM) HudPill("♥ ${engine.lives}", DangerCoral)
                     if (mech != null) {
-                        Column(Modifier.width(106.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("机甲 ${mech.phase} · ${mech.health}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(SpaceInk)) {
-                                Box(Modifier.fillMaxWidth(mech.health.toFloat() / mech.maxHealth).fillMaxHeight().background(DangerCoral))
-                            }
-                        }
+                        MechStatus(mech.phase, mech.remainingPercent, mech.remainingFraction, mech.damageTrail,
+                            ((mech.exposedMs + 999) / 1000).toInt())
                     }
                     Text(if (run != null && special.customSupply) run.hint(engine) else special.hint(engine, statusMessage),
                         color = StarGold, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 } else if (run != null) {
                     HudPill("♥ ${engine.lives}", DangerCoral)
+                    if (engine.autoPickupCharges > 0) HudPill("自动收集 ×${engine.autoPickupCharges}", OrbitMint)
                     Text(run.hint(engine), color = StarGold, fontWeight = FontWeight.Bold, fontSize = 12.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 } else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -632,6 +635,48 @@ internal fun DefenseScreen(
 }
 
 @Composable
+private fun DefenseSupplyPreview(rule: DefenseRule, deck: List<DefensePlant>, run: GardenRun?) {
+    val cards = remember(run, run?.completed, deck) {
+        when {
+            run?.puzzle != null -> run.puzzle.previewCards(run.completed)
+            run?.arcade != null -> run.arcade.previewCards()
+            else -> deck.map { SupplyCard(it, 0L) }
+        }
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        cards.forEach { card ->
+            Column(Modifier.widthIn(min = 84.dp).clip(RoundedCornerShape(14.dp)).background(SpaceInk).padding(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                when {
+                    card.attacker != null -> ZombiePortrait(card.attacker, Modifier.size(46.dp))
+                    card.tool != null -> GardenToolIcon(card.tool, 46.dp)
+                    else -> SupplyIcon(card.plant, rule, Modifier.size(46.dp))
+                }
+                Text(card.label(rule), color = Color.White, fontSize = 12.sp, maxLines = 1)
+            }
+        }
+    }
+    val grafts = remember(run) { run?.arcade?.previewGrafts().orEmpty() }
+    if (grafts.isNotEmpty()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("本关敌人", color = StarGold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            for (unit in grafts) {
+                Canvas(Modifier.size(38.dp)) {
+                    drawGraftZombie(unit, center, size.minDimension * .31f, frame = 0)
+                }
+                Text(when (unit.bud) {
+                    DefensePlant.WALL -> "坚果护甲"
+                    DefensePlant.DOUBLE -> "双发连射"
+                    DefensePlant.JALAPENO -> "辣椒炸整行"
+                    else -> "豌豆远射"
+                }, color = Color.White, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
 private fun DefenseSetup(
     difficulty: DefenseDifficulty, deck: List<DefensePlant>, battlefield: DefenseBattlefield,
     audio: AudioDirector, campaignLevel: DefenseCampaignLevel?, run: GardenRun?, onDeckChange: (List<DefensePlant>) -> Unit,
@@ -659,16 +704,13 @@ private fun DefenseSetup(
         if (rule != null) {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("点卡答题解锁 · 再点选卡 · 点棋盘使用", color = OrbitMint, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    deck.forEach { plant ->
-                        Column(Modifier.width(84.dp).clip(RoundedCornerShape(14.dp)).background(SpaceInk).padding(5.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            SupplyIcon(plant, rule, Modifier.size(46.dp))
-                            Text(rule.label(plant), color = Color.White, fontSize = 12.sp)
-                        }
-                    }
-                }
+                Text(when (run?.task) {
+                    GardenTask.VASES -> "开局和罐中的植物 · 点卡答题解锁，再选卡种植"
+                    GardenTask.BREACH -> "答题解锁僵尸 · 再点选兵 · 点右侧蓝区出发"
+                    GardenTask.REELS -> "解锁摇杆后点棋盘 · 抽到的植物卡也要答题"
+                    else -> "点卡答题解锁 · 再点选卡 · 点棋盘使用"
+                }, color = OrbitMint, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                DefenseSupplyPreview(rule, deck, run)
                 Text(when {
                     run?.task == GardenTask.VASES -> "绿色罐子里有植物。灯笼草能照亮附近的罐子，植物击倒才计分。"
                     run?.reverse == true -> "每次出发都要答题。夺星后不要再向该行投放，预算用尽且无人可派就会结束。"
@@ -748,6 +790,38 @@ private fun DefenseSetup(
                     run != null -> "开始挑战"
                     else -> "开始守护"
                 }, color = SpaceInk, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MechStatus(phase: Int, percent: Int, health: Float, trail: Float, seconds: Int) {
+    val color = when (phase) {
+        1 -> OrbitMint
+        2 -> StarGold
+        3 -> Color(0xFFFF913D)
+        else -> DangerCoral
+    }
+    val state = when {
+        percent == 0 -> "已击破"
+        seconds > 0 -> "低头可打 ${seconds}秒"
+        else -> "抬头防护"
+    }
+    Column(Modifier.width(146.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("机甲 $percent%", color = color, fontSize = 12.sp, fontWeight = FontWeight.Black)
+            Text(state, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Canvas(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))) {
+            drawRect(Color(0xFF46516D))
+            if (health > 0f) {
+                drawRect(Color.White, size = Size(size.width * trail, size.height))
+                drawRect(color, size = Size(size.width * health, size.height))
+            }
+            for (i in 1..3) {
+                val x = size.width * i / 4f
+                drawLine(SpaceNight, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx())
             }
         }
     }
@@ -1008,6 +1082,7 @@ private fun DefenseBoard(
                 showHealth = !covered)
         }
         engine.shots.forEach { shot ->
+            if (shot.delayMs > 0) return@forEach
             val shotColor = when {
                 shot.butter -> Color(0xFFFFE7A1)
                 shot.burning -> Color(0xFFFF4D2E)
@@ -1032,10 +1107,20 @@ private fun DefenseBoard(
                 if (scoopWeight > 0f) {
                     val sourceCell = 1L shl (shot.row * 9 + shot.sourceCol)
                     val plantRadius = cellSize * BATTLE_PLANT_RADIUS
-                    val scoopX = (shot.sourceCol + .5f) * cellW + PULT_AMMO_X * plantRadius
+                    val scoopX = (shot.sourceCol + .5f) * cellW + PULT_AMMO_X * plantRadius * shot.direction
                     pointX += (scoopX - shot.launchX * cellW) * scoopWeight
                     launchY = (.03f * cellH + PULT_AMMO_Y * plantRadius +
                         plantStackOffset(1, baseAt(sourceCell)) * cellSize) * scoopWeight
+                }
+            } else if (abs(shot.x - shot.launchX) < .8f) {
+                val lip = shot.peaMuzzle()
+                if (lip != Offset.Unspecified) {
+                    val weight = 1f - abs(shot.x - shot.launchX) / .8f
+                    val source = 1L shl (shot.sourceRow * 9 + shot.sourceCol)
+                    val r = cellSize * BATTLE_PLANT_RADIUS
+                    pointX += ((shot.sourceCol + .5f - shot.launchX) * cellW + lip.x * r * shot.direction) * weight
+                    launchY = ((shot.sourceRow - shot.row + .03f) * cellH +
+                        lip.y * r + plantStackOffset(1, baseAt(source)) * cellSize) * weight
                 }
             }
             val point = Offset(pointX, (shot.lane + .5f - shot.arcOffsetCells) * cellH + launchY +
@@ -1092,12 +1177,22 @@ private fun DefenseBoard(
                 drawOval(Color(0xAAF5FFFF), c - Offset(.25f * cellW, .04f * cellH),
                     Size(.5f * cellW, .08f * cellH), style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
             } else {
-                drawZombie(unit, cellW, cellH, frame, field, engine.special?.rule == DefenseRule.MINI)
-                unit.bud?.let { drawPlantGlyph(it, Offset(unit.x * cellW, (unit.row + .25f) * cellH), min(cellW, cellH) * .23f) }
+                drawZombie(unit, cellW, cellH, if (unit.graft == null) frame else (engine.elapsedMs / 16).toInt(),
+                    field, engine.special?.rule == DefenseRule.MINI)
             }
         }
         engine.garden?.let { drawGardenOverlay(it, engine, cellW, cellH) }
         engine.special?.let { drawSpecialEffects(it, field, cellW, cellH) }
+        engine.graftPeas.forEach { pea ->
+            val mouth = graftMuzzle(Offset(pea.origin * cellW, (pea.row + .53f) * cellH), cellSize * .28f)
+            val weight = (1f - (pea.launchX - pea.x) / .75f).coerceIn(0f, 1f)
+            val point = Offset(pea.x * cellW + (mouth.x - pea.launchX * cellW) * weight, mouth.y)
+            val r = cellSize * .092f
+            drawLine(Color(0x9BFF8429), point, point + Offset(2.4f * r * (1f - weight), 0f), r * 1.18f)
+            drawCircle(Color(0xFF772D23), r * 1.18f, point)
+            drawCircle(Color(0xFFD0E748), r * .93f, point)
+            drawCircle(Color(0xFFFFFFBD), r * .3f, point - Offset(.3f * r, .31f * r))
+        }
         engine.zombieShots.forEach { shot ->
             val progress = 1f - shot.remainingMs / shot.durationMs.toFloat()
             val x = shot.col + .5f + (shot.targetCol - shot.col) * progress
@@ -1290,6 +1385,17 @@ private fun DrawScope.drawLawnMower(
     drawCircle(Color(0xFFFFEBA5), height * .045f, Offset(center.x + width * .23f, center.y - height * .05f))
 }
 
+// Aperture in plant-radius units, before mirroring and the pot/pad offset.
+private fun DefenseShot.peaMuzzle(): Offset = when (sourceType) {
+    DefensePlant.PEA -> Offset(.46f, -.22f)
+    DefensePlant.SNOW -> Offset(.90f, -.18f)
+    DefensePlant.DOUBLE -> if (burstIndex == 0) Offset(.26f, -.57f) else Offset(.72f, -.02f)
+    DefensePlant.SPLITPEA -> Offset(.93f, -.30f)
+    DefensePlant.GATLING -> Offset(.68f + (burstIndex % 2) * .24f, -.40f + (burstIndex / 2) * .31f)
+    DefensePlant.THREEPEATER -> Offset(.33f + (row - sourceRow) * .42f, if (row == sourceRow) -.42f else -.10f)
+    else -> Offset.Unspecified
+}
+
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlant(
     plant: DefensePlantUnit, cellW: Float, cellH: Float, frame: Int, surfaceYOffset: Float,
     showHealth: Boolean
@@ -1326,7 +1432,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlant(
             DefensePlant.COB -> plant.elapsedMs >= plant.type.intervalMs
             else -> true
         }
-        drawPlantGlyph(plant.type, center, radius, biteProgress, actionProgress, frame, ready = ready)
+        if (plant.facingLeft) scale(-1f, 1f, pivot = center) {
+            drawPlantGlyph(plant.type, center, radius, biteProgress, actionProgress, frame, ready = ready)
+        } else drawPlantGlyph(plant.type, center, radius, biteProgress, actionProgress, frame, ready = ready)
     }
     if (plant.transformingMs > 0L) {
         val progress = (1f - plant.transformingMs / 800f).coerceIn(0f, 1f)
@@ -1341,13 +1449,20 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlant(
         drawCircle(Color(0xAA78859A), radius * .32f, Offset(center.x + radius * .62f, center.y - radius * .72f))
         drawCircle(Color(0xFFDDE8F3), radius * .13f, Offset(center.x + radius * .62f, center.y - radius * .72f))
     }
+    if (plant.hurtMs > 0L) {
+        val t = plant.hurtMs / 175f
+        drawCircle(Color(0xFFFFE891).copy(alpha = t), radius * (.58f - t * .36f),
+            center + Offset(.65f * radius, -.28f * radius),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(radius * .13f))
+    }
     if (showHealth) {
         val hp = (plant.health.toFloat() / plant.type.health).coerceIn(0f, 1f)
         val hpY = center.y + radius * if (plant.stackLayer == 1) 1.2f else 1f
+        val barHeight = maxOf(2f, radius * .085f)
         drawLine(Color(0xFF34415B), Offset(center.x - radius, hpY),
-            Offset(center.x + radius, hpY), strokeWidth = 3f)
-        drawLine(OrbitMint, Offset(center.x - radius, hpY),
-            Offset(center.x - radius + radius * 2 * hp, hpY), strokeWidth = 3f)
+            Offset(center.x + radius, hpY), strokeWidth = barHeight)
+        drawLine(if (plant.hurtMs > 0) Color.White else OrbitMint, Offset(center.x - radius, hpY),
+            Offset(center.x - radius + radius * 2 * hp, hpY), strokeWidth = barHeight)
     }
     if (plant.type.kind == PlantKind.MINE && !plant.armed) {
         drawCircle(Color.White, radius * .18f, center)
@@ -1430,17 +1545,25 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
     val target = Offset((zombie.swallowedByCol + .5f) * cellW,
         (zombie.row + .48f) * cellH + field.roofSurfaceOffset(zombie.swallowedByCol + .5f, cellH))
     val center = Offset(start.x + (target.x - start.x) * swallowed, start.y + (target.y - start.y) * swallowed)
-    drawZombieGlyph(zombie.type, center, radius,
-        poleConsumed = zombie.type.behavior == ZombieBehavior.VAULT && zombie.jumped,
-        armorRemaining = zombie.armor,
-        gearRemoved = zombie.equipmentRemoved,
-        angry = zombie.angry,
-        jumped = zombie.jumped, actionMs = zombie.actionMs, jumpingMs = zombie.jumpingMs,
-        retreating = zombie.retreating, friendly = zombie.friendly, submerged = zombie.diveUnderwater,
-        gearLostMs = zombie.gearLostMs,
-        targetX = if (zombie.targetCol >= 0) zombie.targetCol + .5f - zombie.x else -1f,
-        targetRow = if (zombie.targetRow in 0 until field.rowCount) zombie.targetRow - zombie.row else -1, phase = frame)
-    if (zombie.row in field.waterRows && zombie.type in FLOAT_VARIANT_ZOMBIES) {
+    val graft = zombie.graft
+    if (graft != null) {
+        drawGraftZombie(zombie, center, radius, frame, graft.charge, graft.recoil, zombie.row in field.waterRows)
+    } else {
+        val right = zombie.returning || zombie.friendly || zombie.retreating
+        scale(if (right) -1f else 1f, 1f, pivot = center) {
+            drawZombieGlyph(zombie.type, center, radius,
+                poleConsumed = zombie.type.behavior == ZombieBehavior.VAULT && zombie.jumped,
+                armorRemaining = zombie.armor,
+                gearRemoved = zombie.equipmentRemoved,
+                angry = zombie.angry,
+                jumped = zombie.jumped, actionMs = zombie.actionMs, jumpingMs = zombie.jumpingMs,
+                retreating = zombie.retreating, friendly = zombie.friendly, submerged = zombie.diveUnderwater,
+                gearLostMs = zombie.gearLostMs,
+                targetX = if (zombie.targetCol >= 0) zombie.targetCol + .5f - zombie.x else -1f,
+                targetRow = if (zombie.targetRow in 0 until field.rowCount) zombie.targetRow - zombie.row else -1, phase = frame)
+        }
+    }
+    if (graft == null && zombie.row in field.waterRows && zombie.type in FLOAT_VARIANT_ZOMBIES) {
         val ring = Offset(center.x - radius * .78f, center.y + radius * .37f)
         val ringSize = androidx.compose.ui.geometry.Size(radius * 1.56f, radius * .62f)
         drawArc(Color(0xFFE8A34D), 0f, 180f, false, ring, ringSize,
@@ -1466,9 +1589,15 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius * .05f))
     }
     if (zombie.swallowedMs <= 0) {
-        val hp = (zombie.totalHealth.toFloat() / (zombie.type.health + zombie.type.armor)).coerceIn(0f, 1f)
-        drawLine(DangerCoral, Offset(center.x - radius, center.y + radius * 1.25f),
-            Offset(center.x - radius + radius * 2 * hp, center.y + radius * 1.25f), strokeWidth = 3f)
+        val startBar = Offset(center.x - radius, center.y + radius * 1.25f)
+        val endBar = startBar + Offset(radius * 2 * zombie.healthFraction, 0f)
+        val barHeight = maxOf(2f, radius * .095f)
+        drawLine(Color(0xFF34415B), startBar, startBar + Offset(2 * radius, 0f), barHeight)
+        drawLine(if (zombie.friendly) OrbitMint else DangerCoral, startBar, endBar, barHeight)
+        if (zombie.armor > 0) {
+            val width = 2 * radius * zombie.armor / zombie.spawnHealth.coerceAtLeast(1)
+            drawLine(StarGold, endBar - Offset(width, 0f), endBar, barHeight)
+        }
     }
 }
 

@@ -181,7 +181,7 @@ internal data class DefensePlantUnit(
     var ageMs: Long = 0L,
     var laddered: Boolean = false, var activated: Boolean = false,
     var targetZombieId: Long = -1L, var disguiseType: DefensePlant? = null,
-    var transformingMs: Long = 0L
+    var transformingMs: Long = 0L, var hurtMs: Long = 0L, var facingLeft: Boolean = false
 )
 
 internal val DefensePlant.stackLayer: Int
@@ -229,9 +229,12 @@ internal data class DefenseZombieUnit(
     var diveUnderwater: Boolean = true, var targetRow: Int = -1, var targetCol: Int = -1,
     var attackTriggered: Boolean = false, var gearLostMs: Long = 0L,
     var capturedPlantType: DefensePlant? = null, var mowerCrushedMs: Long = 0L,
-    var bud: DefensePlant? = null
+    var graft: GraftAttack? = null
 ) {
+    val bud get() = graft?.type
     val totalHealth get() = health + armor
+    var spawnHealth = totalHealth
+    val healthFraction get() = (totalHealth.toFloat() / spawnHealth.coerceAtLeast(1)).coerceIn(0f, 1f)
 }
 
 internal data class DefenseShot(
@@ -250,7 +253,8 @@ internal data class DefenseShot(
     val roofBlockAtX: Float? = null,
     val impactAtEnd: Boolean = false, val impactRow: Int = row, val impactX: Float = landingX,
     var burning: Boolean = false, var spent: Boolean = false,
-    val hitIds: MutableSet<Long> = mutableSetOf(), val aimsAtMech: Boolean = false
+    val hitIds: MutableSet<Long> = mutableSetOf(), val aimsAtMech: Boolean = false,
+    val sourceRow: Int = row, val burstIndex: Int = 0, var delayMs: Long = 0
 )
 internal data class FallingStar(
     val id: Long, val row: Int, val col: Int, var progress: Float = 0f, var ageMs: Long = 0L,
@@ -316,6 +320,7 @@ internal class DefenseEngine(
     val starFlights = mutableListOf<StarFlight>()
     val explosions = mutableListOf<DefenseExplosion>()
     val zombieShots = mutableListOf<DefenseZombieShot>()
+    val graftPeas = mutableListOf<GraftPea>()
     val craters = mutableSetOf<Pair<Int, Int>>()
     val gravestones = mutableSetOf<Pair<Int, Int>>()
     val iceTrails = mutableMapOf<Pair<Int, Int>, Long>()
@@ -404,7 +409,7 @@ internal class DefenseEngine(
     private fun createShot(
         plant: DefensePlantUnit, target: DefenseZombieUnit?, row: Int = target?.row ?: plant.row,
         damage: Int = plant.type.damage, direction: Float = 1f,
-        vectorShot: Boolean = false, laneDirection: Float = 0f, offsetCells: Float = 0f
+        vectorShot: Boolean = false, laneDirection: Float = 0f, offsetCells: Float = 0f, burstIndex: Int = 0
     ): DefenseShot {
         val kind = plant.type.kind
         val landingX = target?.x ?: 7.9f
@@ -415,7 +420,7 @@ internal class DefenseEngine(
         val launchX = plant.col + when {
             homing -> .5f + offsetCells
             vectorShot -> .5f
-            else -> .55f * direction + offsetCells * direction
+            else -> .5f + .05f * direction
         }
         val splash = when (plant.type) {
             DefensePlant.MELON, DefensePlant.WINTERMELON -> .5f
@@ -432,7 +437,8 @@ internal class DefenseEngine(
                 plant.type == DefensePlant.COB) 1 else 0,
             launchX = launchX, landingX = landingX,
             flightDurationMs = if (lobbed) (kotlin.math.abs(landingX - launchX) / .0025f).toLong().coerceAtLeast(350L) else 0L,
-            sourceType = plant.type, sourceCol = plant.col,
+            sourceType = plant.type, sourceCol = plant.col, sourceRow = plant.row,
+            burstIndex = burstIndex, delayMs = burstIndex * 130L,
             homing = homing, targetId = if (homing) checkNotNull(target).id else -1L,
             lane = if (homing || vectorShot) plant.row.toFloat() else row.toFloat(),
             targetX = landingX, targetLane = (target?.row ?: 2).toFloat(),
@@ -517,7 +523,7 @@ internal class DefenseEngine(
     }
 
     fun reset() {
-        plants.clear(); zombies.clear(); shots.clear(); zombieShots.clear(); stars.clear(); starFlights.clear(); explosions.clear(); craters.clear(); gravestones.clear(); iceTrails.clear(); readyAt.clear()
+        plants.clear(); zombies.clear(); shots.clear(); zombieShots.clear(); graftPeas.clear(); stars.clear(); starFlights.clear(); explosions.clear(); craters.clear(); gravestones.clear(); iceTrails.clear(); readyAt.clear()
         mowerRows.clear(); mowerRows.addAll(initialMowerRows()); mowerSpawnBlockedUntilMs.clear()
         selected = null; cobTargeting = null; shovelMode = false
         selected = null; shovelMode = false; question = null; sun = campaignLevel?.startingSun ?: 200; lives = 5
@@ -554,6 +560,7 @@ internal class DefenseEngine(
         shots.clear()
         explosions.clear()
         zombieShots.clear()
+        graftPeas.clear()
         craters.clear()
         special = makeSupply()
     }
@@ -574,6 +581,7 @@ internal class DefenseEngine(
         explosions.removeAll { it.remainingMs <= 0 && it.kind != DefenseEffectKind.MOWER }
         starFlights.forEach { it.elapsedMs += dt }
         starFlights.removeAll { it.elapsedMs >= it.delayMs + STAR_FLIGHT_MS }
+        if (graftPeas.isNotEmpty()) graftPeas.removeAll { it.step(this, dt) }
         zombieShots.forEach { it.remainingMs -= dt }
         zombieShots.filter { it.remainingMs <= 0 }.toList().forEach(::resolveZombieShot)
         zombieShots.removeAll { it.remainingMs <= 0 }
@@ -732,6 +740,7 @@ internal class DefenseEngine(
         plants.toList().forEach { plant ->
             plant.elapsedMs += dt
             plant.attackMs = (plant.attackMs - dt).coerceAtLeast(0L)
+            plant.hurtMs = (plant.hurtMs - dt).coerceAtLeast(0L)
             if (plant.transformingMs > 0) {
                 plant.transformingMs = (plant.transformingMs - dt).coerceAtLeast(0L)
                 if (plant.transformingMs == 0L) {
@@ -804,11 +813,14 @@ internal class DefenseEngine(
                         plant.elapsedMs >= interval) {
                         plant.elapsedMs %= interval
                         plant.attackMs = 260L
+                        plant.facingLeft = false
                         shots += createShot(plant, null)
                     } else if (targetZombie != null && interval > 0 && plant.elapsedMs >= interval) {
                         plant.elapsedMs %= interval
                         plant.attackMs = 260L
-                        if (plant.type.kind !in setOf(PlantKind.GLOOM, PlantKind.CATTAIL, PlantKind.STAR_SHOT, PlantKind.SPLIT_SHOT) && targetZombie.x < plant.col) {
+                        plant.facingLeft = plant.type.kind !in setOf(PlantKind.GLOOM, PlantKind.CATTAIL,
+                            PlantKind.STAR_SHOT, PlantKind.SPLIT_SHOT) && targetZombie.x < plant.col
+                        if (plant.facingLeft) {
                             shots += createShot(plant, targetZombie, direction = -1f)
                         } else when (plant.type.kind) {
                             PlantKind.TRIPLE_SHOT -> (plant.row - 1..plant.row + 1).filter { it in 0 until battlefield.rowCount }
@@ -824,7 +836,7 @@ internal class DefenseEngine(
                                     .minByOrNull { it.x }?.let { shots += createShot(plant, it) }
                                 zombies.filter { it.row == plant.row && it.x < plant.col && it.totalHealth > 0 }
                                     .maxByOrNull { it.x }?.let { back -> repeat(2) {
-                                        shots += createShot(plant, back, direction = -1f)
+                                        shots += createShot(plant, back, direction = -1f, burstIndex = it)
                                     } }
                             }
                             PlantKind.GLOOM -> zombies.filter { it.row in plant.row - 1..plant.row + 1 &&
@@ -839,7 +851,7 @@ internal class DefenseEngine(
                                 repeat(shotCount) { shotIndex ->
                                     shots += createShot(plant, targetZombie,
                                         damage = plant.type.damage / shotCount,
-                                        offsetCells = shotIndex * .1f)
+                                        burstIndex = shotIndex)
                                 }
                             }
                         }
@@ -1010,6 +1022,10 @@ internal class DefenseEngine(
             }
         }
         shots.forEach { shot ->
+            if (shot.delayMs > 0) {
+                shot.delayMs = (shot.delayMs - dt).coerceAtLeast(0)
+                return@forEach
+            }
             val previousX = shot.x
             val previousLane = shot.lane
             var roofImpact = false
@@ -1147,9 +1163,10 @@ internal class DefenseEngine(
         zombie.actionMs = (zombie.actionMs - dt).coerceAtLeast(0L)
         zombie.jumpingMs = (zombie.jumpingMs - dt).coerceAtLeast(0L)
         zombie.gearLostMs = (zombie.gearLostMs - dt).coerceAtLeast(0L)
+        val frozen = zombie.stunnedMs > 0
         zombie.stunnedMs = (zombie.stunnedMs - dt).coerceAtLeast(0L)
         zombie.slowedMs = (zombie.slowedMs - dt).coerceAtLeast(0L)
-        if (zombie.stunnedMs > 0) return
+        if (frozen) return
         zombie.specialMs += dt
         if (zombie.friendly) {
             val target = zombies.firstOrNull { !it.friendly && it.row == zombie.row && it.x < zombie.x }
@@ -1301,6 +1318,8 @@ internal class DefenseEngine(
                 zombie.x in (it.col - .2f)..(it.col + if (it.type == DefensePlant.COB) 2.05f else 1.05f) }
             .maxWithOrNull(FRONT_PLANT_ORDER)
 
+        zombie.graft?.advance(zombie, this, dt, biting = frontPlant != null)
+        if (zombie.totalHealth <= 0) return
         if (zombie.type.behavior == ZombieBehavior.DIVE && frontPlant != null) zombie.diveUnderwater = false
         if (zombie.type.behavior == ZombieBehavior.LADDER && frontPlant != null &&
             (frontPlant.type.kind == PlantKind.WALL || frontPlant.type == DefensePlant.PUMPKIN) &&
