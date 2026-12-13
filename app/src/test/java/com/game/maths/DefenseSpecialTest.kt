@@ -12,9 +12,20 @@ class DefenseSpecialTest {
     private fun DefenseEngine.runFor(ms: Int, difficulty: DefenseDifficulty = DefenseDifficulty.RELAXED) =
         repeat(ms / 100) { step(100L, difficulty) }
 
-    private fun DefenseEngine.solve(card: SupplyCard) {
+    private fun DefenseEngine.unlock(card: SupplyCard) {
+        assertFalse(card.unlocked)
         tapSupply(card, GameSettings())
         assertTrue(answer(question!!.problem.answer.toDouble(), DefenseDifficulty.RELAXED))
+        assertTrue(card.unlocked)
+        assertNull(selected)
+        assertNull(special!!.picked)
+    }
+
+    private fun DefenseEngine.unlockAndPick(card: SupplyCard) {
+        unlock(card)
+        tapSupply(card, GameSettings())
+        assertSame(card, special!!.picked)
+        assertNull(question)
     }
 
     @Test fun onlyTheTenChallengeStagesReplaceTheSunEconomy() {
@@ -24,12 +35,57 @@ class DefenseSpecialTest {
             assertEquals(id % 5 == 0, rule != null)
             if (rule == null) continue
             assertTrue(rule.cards.isNotEmpty())
+            assertTrue(rule.cards.none { it.unlocked })
             engine.runFor(10_000)
             assertTrue(engine.stars.isEmpty())
             assertEquals(0, engine.sun)
             assertFalse(engine.select(DefensePlant.CHOMPER).startsWith("已选"))
             assertNull(engine.selected)
         }
+    }
+
+    @Test fun bankCardsIndividuallyAndPickOneLaterWithoutAnotherQuestion() {
+        val game = game(10)
+        val battle = game.special!!
+        val pea = battle.cards[0]
+        val double = battle.cards[1]
+        game.unlock(pea)
+        game.unlock(double)
+        game.tapCell(0, 0)
+        assertTrue(game.plants.isEmpty())
+        game.runFor(36_000)
+        assertEquals(8, battle.cards.size)
+        assertTrue(pea.unlocked && double.unlocked)
+        assertTrue(battle.cards.any { it.plant == pea.plant && !it.unlocked })
+        game.tapSupply(pea, GameSettings())
+        game.tapSupply(pea, GameSettings())
+        assertNull(battle.picked)
+        game.tapSupply(double, GameSettings())
+        assertNull(game.question)
+        assertTrue(game.tapCell(0, 0).startsWith("已种下"))
+        assertTrue(pea in battle.cards && pea.unlocked)
+        assertFalse(double in battle.cards)
+        assertEquals(2, game.answeredCorrectly)
+        game.runFor(3000)
+        assertEquals(8, battle.cards.size)
+        assertFalse(battle.cards.last().unlocked)
+    }
+
+    @Test fun nightmareMistakeDoesNotSpendAnUnlockedCopyOfTheSamePlant() {
+        val game = game(5)
+        val battle = game.special!!
+        val (first, second) = battle.cards
+        assertEquals(first.plant, second.plant)
+        game.unlock(first)
+        game.tapSupply(second, GameSettings())
+        assertFalse(game.answer(game.question!!.problem.answer + 1.0, DefenseDifficulty.NIGHTMARE))
+        assertTrue(first in battle.cards && first.unlocked)
+        assertFalse(second in battle.cards)
+        game.tapCell(2, 0)
+        assertTrue(battle.nuts.isEmpty())
+        game.tapSupply(first, GameSettings())
+        game.tapCell(2, 0)
+        assertEquals(1, battle.nuts.size)
     }
 
     @Test fun wrongAnswersAndDeferralAreBoundToOneCardEvenIfOtherCardsArrive() {
@@ -55,6 +111,10 @@ class DefenseSpecialTest {
             } else {
                 assertSame(problem, engine.question!!.problem)
                 assertTrue(engine.answer(problem.answer.toDouble(), difficulty))
+                assertTrue(card.unlocked)
+                assertNull(battle.picked)
+                assertNull(engine.selected)
+                engine.tapSupply(card, GameSettings())
                 assertSame(card, battle.picked)
                 assertFalse(engine.tapCell(2, 8).startsWith("已种下"))
                 assertSame(card, battle.picked)
@@ -74,7 +134,7 @@ class DefenseSpecialTest {
         assertTrue(mech.active)
         assertEquals(OrbKind.FIRE, mech.kind)
         assertTrue(engine.zombies.isNotEmpty())
-        engine.solve(battle.cards.first { it.plant == DefensePlant.ICE })
+        engine.unlockAndPick(battle.cards.first { it.plant == DefensePlant.ICE })
         engine.runFor(5600)
         assertNotNull(mech.ballX)
         engine.tapCell((mech.row + 1) % 5, 0)
@@ -84,7 +144,7 @@ class DefenseSpecialTest {
         assertEquals(OrbKind.ICE, mech.kind)
         assertTrue(mech.active)
         val chili = battle.cards.first { it.plant == DefensePlant.JALAPENO }
-        engine.solve(chili)
+        engine.unlockAndPick(chili)
         engine.tapCell((mech.row + 1) % 5, 0)
         assertTrue(mech.active)
         assertSame(chili, battle.picked)
@@ -104,19 +164,68 @@ class DefenseSpecialTest {
         engine.runFor(2100, DefenseDifficulty.NIGHTMARE)
         val again = battle.cards.first { it.plant == DefensePlant.ICE }
         assertNotSame(ice, again)
-        assertFalse(again.ready)
+        assertFalse(again.unlocked)
         assertNull(again.problem)
     }
 
-    @Test fun anUnopposedOrbClearsOnlyOneLaneAndItsCleaner() {
+    @Test fun bothOrbsTakeTenSecondsAndClearOnlyTheTargetLane() {
         val engine = game(50)
-        engine.runFor(12_000)
-        val row = engine.special!!.mech!!.row
-        engine.runFor(12_000)
-        assertTrue(engine.plants.none { it.row == row })
-        assertEquals(12, engine.plants.size)
-        assertFalse(row in engine.mowerRows)
-        assertEquals(4, engine.mowerRows.size)
+        val mech = engine.special!!.mech!!
+        // Isolate rolling damage from walkers that would eat pots between the two attacks.
+        fun advance(ms: Int) = repeat(ms / 100) {
+            engine.step(100L, DefenseDifficulty.HARD)
+            engine.zombies.clear()
+        }
+        advance(17_000)
+        for (kind in listOf(OrbKind.FIRE, OrbKind.ICE)) {
+            assertEquals(kind, mech.kind)
+            val row = mech.row
+            val otherCleaners = engine.mowerRows - row
+            val otherPots = engine.plants.filter { it.row != row }
+            assertEquals(7.4f, mech.ballX!!, .001f)
+            advance(5000)
+            assertEquals(3.8f, mech.ballX!!, .001f)
+            advance(1800)
+            if (kind == OrbKind.FIRE) assertEquals(3, engine.plants.count { it.row == row })
+            advance(100)
+            if (kind == OrbKind.FIRE) assertEquals(2, engine.plants.count { it.row == row })
+            advance(3000)
+            assertTrue(mech.active)
+            if (kind == OrbKind.FIRE) assertTrue(row in engine.mowerRows)
+            advance(100)
+            assertFalse(mech.active)
+            assertEquals(otherPots, engine.plants)
+            assertEquals(otherCleaners, engine.mowerRows.toSet())
+            if (kind == OrbKind.FIRE) advance(15_000)
+        }
+    }
+
+    @Test fun unusedCounterSurvivesFullRailAndCanStopALateOrbWithoutAQuiz() {
+        val engine = game(50)
+        val battle = engine.special!!
+        val mech = battle.mech!!
+        engine.runFor(4000)
+        val ice = battle.cards.first()
+        assertEquals(DefensePlant.ICE, ice.plant)
+        engine.unlock(ice)
+        engine.runFor(24_000)
+        assertEquals(8, battle.cards.size)
+        engine.runFor(1000)
+        assertEquals(9, battle.cards.size)
+        val chili = battle.cards.first()
+        assertEquals(DefensePlant.JALAPENO, chili.plant)
+        engine.unlock(chili)
+        engine.runFor(25_000)
+        assertSame(ice, battle.cards.first())
+        engine.runFor(21_000)
+        assertTrue(mech.active)
+        assertTrue(mech.ballX!! < 2f)
+        engine.tapSupply(ice, GameSettings())
+        assertNull(engine.question)
+        assertTrue(engine.tapCell(mech.row, 0).startsWith("已化解"))
+        assertFalse(mech.active)
+        assertEquals(3000L, mech.exposedMs)
+        assertTrue(chili in battle.cards && chili.unlocked)
     }
 
     @Test fun rollingAndHammerAttacksRequireMathAndHaveRealTargets() {
@@ -124,14 +233,14 @@ class DefenseSpecialTest {
         bowling.specialEnemy(ZombieKind.DRIFTER, 2, 2f)
         bowling.tapCell(2, 0)
         assertTrue(bowling.special!!.nuts.isEmpty())
-        bowling.solve(bowling.special!!.cards.first())
+        bowling.unlockAndPick(bowling.special!!.cards.first())
         bowling.tapCell(2, 0)
         bowling.runFor(600)
         assertEquals(1, bowling.special!!.hits)
         assertNotEquals(2, bowling.special!!.nuts.single().row)
         val tap = game(15)
         val hammer = tap.special!!.cards.first()
-        tap.solve(hammer)
+        tap.unlockAndPick(hammer)
         tap.tapCell(0, 0)
         assertEquals(3, hammer.uses)
         tap.runFor(2100)
@@ -147,7 +256,7 @@ class DefenseSpecialTest {
         val marked = battle.vases.first { it.marked }
         game.tapCell(marked.row, marked.col)
         assertEquals(2, battle.cards.size)
-        assertFalse(battle.cards.first().ready)
+        assertFalse(battle.cards.first().unlocked)
         val hostile = battle.vases.first { it.card == null }
         game.tapCell(hostile.row, hostile.col)
         assertEquals(1, game.zombies.size)
@@ -196,12 +305,16 @@ class DefenseSpecialTest {
                 game.runFor(1800, difficulty)
                 if (game.finished) break
                 assertTrue(game.answer(problem.answer.toDouble(), difficulty))
+                assertNull(battle.picked)
+                assertNull(game.selected)
+                game.tapSupply(card, GameSettings())
+                assertNull(game.question)
                 if (counter != null) {
                     if (mech.health == 0) {
                         // In a running quiz, an airborne melon can finish the boss before the answer.
                         assertNotEquals(DefenseDifficulty.RELAXED, difficulty)
                         assertFalse(mech.active)
-                        assertTrue(card in battle.cards && card.ready)
+                        assertTrue(card in battle.cards && card.unlocked)
                     } else {
                         val result = game.tapCell(mech.row, 0)
                         assertTrue("$difficulty at ${game.elapsedMs}ms, hp=${mech.health}: $result", result.startsWith("已化解"))

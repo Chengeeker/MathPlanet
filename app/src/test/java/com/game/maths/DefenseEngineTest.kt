@@ -558,6 +558,7 @@ class DefenseEngineTest {
         assertEquals(DefensePlant.PLANTERN, lamp.plant)
         game.tapSupply(lamp, GameSettings())
         assertTrue(game.answer(game.question!!.problem.answer.toDouble(), DefenseDifficulty.RELAXED))
+        game.tapSupply(lamp, GameSettings())
         assertTrue(game.tapCell(0, 0).startsWith("已种下"))
         assertFalse(game.isFogged(0, 8))
     }

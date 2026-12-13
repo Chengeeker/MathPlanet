@@ -27,10 +27,13 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -51,7 +54,8 @@ internal fun SpecialBattle.hint(game: DefenseEngine): String {
             it.stompRow != null -> "第 ${(it.stompRow ?: 0) + 1} 行右侧即将踩踏"
             it.active -> "第 ${it.row + 1} 行${it.kind.label}！$counter"
             it.vulnerable -> "已化解 · 集火剩余 ${(it.exposedMs + 999) / 1000} 秒"
-            cards.any { card -> card.plant == it.kind.counter } -> "准备${it.kind.counter.title} · 等机甲蓄力"
+            cards.any { card -> card.plant == it.kind.counter && !card.unlocked } -> "可提前解锁${it.kind.counter.title}"
+            cards.any { card -> card.plant == it.kind.counter } -> "${it.kind.counter.title}已就绪 · 等机甲蓄力"
             else -> "$prefix 题 · 部署投手，低头时集火"
         }
     }
@@ -82,45 +86,51 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
                         enabled: Boolean, onTap: (SupplyCard) -> Unit) {
     val scroll = rememberScrollState()
     LaunchedEffect(cards.firstOrNull()) { scroll.scrollTo(0) }
-    Column(Modifier.width(142.dp).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(ink).padding(5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("答题传送带", color = gold, fontWeight = FontWeight.Black, fontSize = 13.sp)
-        Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-            val span = size.width / 12
-            repeat(12) {
-                drawCircle(mint, size.height * .36f, Offset((it + time % 1000 / 1000f) * span, size.height / 2))
-            }
-        }
-        if (cards.isEmpty()) Text("正在送卡…", fontSize = 13.sp, color = Color.White)
-        Column(Modifier.weight(1f).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            cards.chunked(2).forEach { pair ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    pair.forEach { card -> key(card) {
-                        val arrived = remember { Animatable(if (time - card.arrivedAt < 500) 0f else 1f) }
-                        LaunchedEffect(card) { arrived.animateTo(1f, tween(240)) }
-                        val selected = card === picked
-                        val name = rule.label(card.plant)
-                        val state = when {
-                            !card.ready -> "答题"
-                            card.plant == DefensePlant.GRAVE -> "余 ${card.uses} 次"
-                            selected -> "已选"
-                            else -> "可用"
+    val railWidth = 88.dp + 50.dp * (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
+    Column(Modifier.width(railWidth).fillMaxHeight().clip(RoundedCornerShape(12.dp))
+        .background(Color(0xFF27385C)).padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        val arrow = when { scroll.canScrollForward -> " ↓"; scroll.canScrollBackward -> " ↑"; else -> "" }
+        Text("传送带 · ${cards.size} 张$arrow", color = gold, fontWeight = FontWeight.Black,
+            fontSize = 10.sp, lineHeight = 13.sp)
+        if (cards.isEmpty()) Text("正在送卡…", fontSize = 11.sp, color = Color.White)
+        Column(Modifier.weight(1f).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (card in cards) key(card) {
+                val arrived = remember { Animatable(if (time - card.arrivedAt < 500) 0f else 1f) }
+                LaunchedEffect(card) { arrived.animateTo(1f, tween(240)) }
+                val isPicked = card === picked
+                val name = rule.label(card.plant)
+                val state = when {
+                    !card.unlocked -> "未解锁"
+                    isPicked -> "已选中"
+                    else -> "已解锁"
+                }
+                val label = if (card.plant == DefensePlant.GRAVE) "星锤 ×${card.uses}" else name
+                val tint = when { isPicked -> gold; card.unlocked -> mint; else -> Color(0xFFD1D9E5) }
+                val shape = RoundedCornerShape(9.dp)
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).graphicsLayer {
+                    translationY = (arrived.value - 1f) * size.height * .6f
+                }.clip(shape).background(tint)
+                    .border(2.dp, if (isPicked) Color.White else tint, shape)
+                    .clickable(enabled = enabled, role = Role.Button,
+                        onClickLabel = if (!card.unlocked) "答题解锁" else if (isPicked) "取消选择" else "选卡"
+                    ) { onTap(card) }
+                    .clearAndSetSemantics { contentDescription = "$label，$state"; selected = isPicked }
+                    .padding(horizontal = 2.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    SupplyIcon(card.plant, rule, Modifier.size(27.dp))
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(label, fontSize = if (label.length > 4) 9.sp else 10.sp, lineHeight = 13.sp,
+                            color = ink, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (!card.unlocked) Canvas(Modifier.size(9.dp)) {
+                                val u = size.minDimension / 10
+                                drawArc(ink, 180f, 180f, false, Offset(2.5f * u, u), Size(5 * u, 6 * u), style = Stroke(1.4f * u))
+                                drawRoundRect(ink, Offset(u, 4 * u), Size(8 * u, 6 * u), CornerRadius(u))
+                            }
+                            Text(state, fontSize = 10.sp, lineHeight = 14.sp, color = ink, fontWeight = FontWeight.Black)
                         }
-                        val tint = when { selected -> gold; card.ready -> mint; else -> Color(0xFFF8F2E2) }
-                        Column(Modifier.weight(1f).graphicsLayer {
-                            translationY = (arrived.value - 1f) * size.height * .6f
-                        }.clip(RoundedCornerShape(10.dp)).background(tint)
-                            .border(2.dp, if (selected) Color.White else tint, RoundedCornerShape(10.dp))
-                            .clickable(enabled = enabled, role = Role.Button) { onTap(card) }
-                            .clearAndSetSemantics { contentDescription = "$name，$state" }
-                            .heightIn(min = 62.dp).padding(vertical = 3.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            SupplyIcon(card.plant, rule, Modifier.size(32.dp))
-                            Text(name, fontSize = 10.sp, color = ink, fontWeight = FontWeight.Bold)
-                            Text(state, fontSize = 11.sp, color = ink, fontWeight = FontWeight.Black)
-                        }
-                    } }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -193,9 +203,9 @@ internal fun DrawScope.drawSpecialEffects(battle: SpecialBattle, field: DefenseB
     }
     val boss = battle.mech ?: return
     if (!boss.active) return
-    val x = boss.ballX ?: 7.35f
+    val x = boss.ballX ?: RoofMech.ORB_START_X
     val c = Offset(x * w, (boss.row + .5f) * h + field.roofSurfaceOffset(x, h))
-    val radius = r * (if (boss.ballX != null) .49f else .2f + .29f * (1f - boss.warningMs / 5000f))
+    val radius = r * (if (boss.ballX != null) .49f else .2f + .29f * (1f - boss.warningMs.toFloat() / RoofMech.CHARGE_MS))
     val fire = boss.kind == OrbKind.FIRE
     val glow = if (fire) ember else frost
     drawCircle(glow.copy(alpha = .32f), radius * 1.26f, c)

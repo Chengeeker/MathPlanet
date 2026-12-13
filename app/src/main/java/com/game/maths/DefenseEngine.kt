@@ -1359,7 +1359,7 @@ internal class DefenseEngine(
 
     fun select(type: DefensePlant): String {
         if (finished) return "本局已结束"
-        if (special != null) return "请从传送带答题取卡"
+        if (special != null) return "请从传送带选择已解锁的卡"
         if (type == DefensePlant.LILYPAD && !battlefield.hasPool) return "当前战场没有水域"
         if (selected == type) {
             selected = null
@@ -1414,10 +1414,14 @@ internal class DefenseEngine(
         }
         selected = null
         battle.picked = null
-        if (card.ready) {
+        if (card.unlocked) {
             battle.picked = card
             selected = card.plant
-            return "已选${battle.rule.label(card.plant)}"
+            return when (battle.rule) {
+                DefenseRule.TAP -> "已选星锤，点敌人敲击"
+                DefenseRule.BOWLING -> "已选${battle.rule.label(card.plant)}，点一行发射"
+                else -> "已选${battle.rule.label(card.plant)}"
+            }
         }
         val problem = card.problem ?: MathEngine.generate(settings, random)
             ?: return "当前范围无法出题，请调整练习设置"
@@ -1440,8 +1444,8 @@ internal class DefenseEngine(
                 return battle.reveal(this, it)
             }
         }
-        if (card == null || !card.ready || card !in battle.cards || card.plant != selected)
-            return "先点左侧卡片答题"
+        if (card == null || !card.unlocked || card !in battle.cards || card.plant != selected)
+            return if (battle.cards.any { it.unlocked }) "先点一张已解锁的卡" else "点左侧卡片答题解锁"
         when (battle.rule) {
             DefenseRule.BOWLING -> {
                 battle.nuts += RollingNut(row, card.plant == DefensePlant.CHERRY)
@@ -1697,9 +1701,7 @@ internal class DefenseEngine(
             }
             question = null
             answeredCorrectly++
-            card.ready = true
-            battle.picked = card
-            selected = card.plant
+            card.unlocked = true
             return true
         }
         val star = stars.firstOrNull { it.id == pending.starId }

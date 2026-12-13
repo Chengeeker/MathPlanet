@@ -5,7 +5,7 @@ import kotlin.random.Random
 
 /** Special campaign rules. Free battles and the other forty levels keep their regular economy. */
 internal enum class DefenseRule(val title: String, val help: String, val rotation: List<DefensePlant>) {
-    BOWLING("坚果保龄球", "答题拿球，点一行发射。坚果击中后反弹换行，爆破球清除附近敌人。击倒 10 个过关。",
+    BOWLING("坚果保龄球", "选中已解锁的球，点一行发射。坚果击中后反弹换行，爆破球清除附近敌人。击倒 10 个过关。",
         listOf(DefensePlant.WALL, DefensePlant.WALL, DefensePlant.CHERRY)),
     TAP("遗迹敲击", "答题给星锤充能，每张能敲 3 次。点从墓碑出现的敌人，敲中 15 个过关。",
         listOf(DefensePlant.GRAVE)),
@@ -51,7 +51,7 @@ internal enum class DefenseRule(val title: String, val help: String, val rotatio
 
 internal class SupplyCard(val plant: DefensePlant, val arrivedAt: Long) {
     var problem: MathProblem? = null
-    var ready = false
+    var unlocked = false
     var mistakes = 0
     var uses = if (plant == DefensePlant.GRAVE) 3 else 1
 }
@@ -72,6 +72,12 @@ internal enum class OrbKind(val label: String, val counter: DefensePlant) {
 
 /** A fixed multi-lane target. It never enters the walkers list or the bite, swallow and mower code. */
 internal class RoofMech {
+    companion object {
+        const val ORB_START_X = 7.4f
+        const val CHARGE_MS = 5_000L
+        private const val ROLL_MS = 10_000L
+    }
+
     val maxHealth = 6_400
     var health = maxHealth
         private set
@@ -84,8 +90,9 @@ internal class RoofMech {
         private set
     var warningMs = 0L
         private set
-    var ballX: Float? = null
-        private set
+    private var rollRemainingMs = 0L
+    val ballX: Float? get() = if (rollRemainingMs == 0L) null else orbPosition()
+    private fun orbPosition() = MOWER_START_X + (ORB_START_X - MOWER_START_X) * rollRemainingMs / ROLL_MS
     var exposedMs = 0L
         private set
     var hitMs = 0L
@@ -100,7 +107,7 @@ internal class RoofMech {
     private var nextSummon = 7_000L
     private var marked = false
     private var summons = 0
-    val active get() = warningMs > 0 || ballX != null
+    val active get() = warningMs > 0 || rollRemainingMs > 0
     val vulnerable get() = health > 0 && exposedMs > 0
 
     fun hit(amount: Int): Boolean {
@@ -108,7 +115,7 @@ internal class RoofMech {
         health = (health - amount).coerceAtLeast(0)
         hitMs = 160
         if (health == 0) {
-            ballX = null
+            rollRemainingMs = 0
             warningMs = 0
             exposedMs = 0
             stompRow = null
@@ -117,9 +124,9 @@ internal class RoofMech {
     }
 
     fun counter(game: DefenseEngine) {
-        game.explosions += DefenseExplosion(row, ballX ?: 7.3f, radiusCells = 1.1f,
+        game.explosions += DefenseExplosion(row, ballX ?: ORB_START_X, radiusCells = 1.1f,
             kind = if (kind == OrbKind.FIRE) DefenseEffectKind.FREEZE else DefenseEffectKind.BLAST)
-        ballX = null
+        rollRemainingMs = 0
         warningMs = 0
         staggerMs = 3_000
         exposedMs += staggerMs
@@ -164,21 +171,19 @@ internal class RoofMech {
         if (time >= nextCast) {
             marked = false
             cycle++
-            warningMs = 5_000
+            warningMs = CHARGE_MS
             exposedMs = 12_000
             nextCast = time + 25_000L
         } else if (warningMs > 0) {
-            warningMs = (warningMs - dt).coerceAtLeast(0)
-            if (warningMs == 0L) ballX = 7.4f
-        } else {
-            ballX?.let { x ->
-                val next = x - dt * .0012f
-                game.plants.removeAll { it.row == row && it.col + .5f in next..x }
-                if (next <= MOWER_START_X) {
-                    game.mowerRows.remove(row)
-                    ballX = null
-                } else ballX = next
-            }
+            val remaining = warningMs - dt
+            warningMs = remaining.coerceAtLeast(0)
+            if (remaining <= 0) rollRemainingMs = ROLL_MS + remaining
+        } else if (rollRemainingMs > 0) {
+            val x = orbPosition()
+            rollRemainingMs = (rollRemainingMs - dt).coerceAtLeast(0)
+            val next = orbPosition()
+            game.plants.removeAll { it.row == row && it.col + .5f in next..x }
+            if (rollRemainingMs == 0L) game.mowerRows.remove(row)
         }
         if (marked || active) supply.ensureCounter(kind.counter, time)
     }
@@ -232,7 +237,11 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
     }
 
     fun ensureCounter(type: DefensePlant, time: Long) {
-        if (time >= replaceCounterAt && cards.none { it.plant == type }) cards.add(0, SupplyCard(type, time))
+        if (time < replaceCounterAt || cards.firstOrNull()?.plant == type) return
+        // Keep an unused counter's question and unlock, even when the next attack brings it back up.
+        val index = cards.indexOfFirst { it.plant == type }
+        val counter = if (index >= 0) cards.removeAt(index) else SupplyCard(type, time)
+        cards.add(0, counter)
     }
 
     fun discard(card: SupplyCard, time: Long) {
@@ -272,7 +281,7 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
             cards.add(0, SupplyCard(DefensePlant.FLOWERPOT, time))
             nextCardAt = time + 6_000L
         }
-        if (time >= nextCardAt && cards.size < 6 &&
+        if (time >= nextCardAt && cards.size < 8 &&
             (rule != DefenseRule.VASE || cards.isEmpty())) deliver(time)
         mech?.step(game, dt, random, this)
         if (rule == DefenseRule.RAID && time >= nextDropAt && time < 145_000L && drop == null) {

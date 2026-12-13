@@ -245,7 +245,7 @@ internal fun DefenseScreen(
             onBack = { flowPage = if (campaignLevel != null) "CAMPAIGN" else "MODES" },
             onGuide = { guideOpen = true }, onStart = {
                 engine.start(); started = true
-                statusMessage = if (engine.special != null) "点左侧卡片答题，答对即可使用" else "战斗开始：先布置产能，再部署火力"
+                statusMessage = if (engine.special != null) "点卡答题解锁，再点选卡" else "战斗开始：先布置产能，再部署火力"
                 audio.tap()
             })
         return
@@ -453,11 +453,8 @@ internal fun DefenseScreen(
                                 if (correct) audio.success() else audio.retry()
                                 val autoPickupEarned = correct && engine.lastAutoPickupAward > 0
                                 statusMessage = when {
-                                    question.card != null && correct -> when (special?.rule) {
-                                        DefenseRule.TAP -> "星锤已就绪，直接点敌人"
-                                        DefenseRule.BOWLING -> "选一行，发射坚果球"
-                                        else -> "答对了，已选中${question.card.plant.title}"
-                                    }
+                                    question.card != null && correct ->
+                                        "${special?.rule?.label(question.card.plant)}已解锁，需要时再点这张卡"
                                     question.card != null && difficulty == DefenseDifficulty.NIGHTMARE -> "答错了，这张卡已销毁"
                                     question.card != null -> "再算一次，卡片还在"
                                     correct && question.largeSun && autoPickupEarned -> "大阳光答对！+${question.value} 阳光；另获 2 次自动收集"
@@ -581,7 +578,7 @@ private fun DefenseSetup(
         if (rule != null) {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("传送带送卡 · 点卡答题 · 答对后点棋盘使用", color = OrbitMint, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("点卡答题解锁 · 再点选卡 · 点棋盘使用", color = OrbitMint, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     deck.forEach { plant ->
                         Column(Modifier.width(84.dp).clip(RoundedCornerShape(14.dp)).background(SpaceInk).padding(5.dp),
@@ -591,8 +588,8 @@ private fun DefenseSetup(
                         }
                     }
                 }
-                Text(if (rule == DefenseRule.FINALE) "反制卡提前送达。机甲蓄力或球滚动时点对应行，不占花盆。"
-                    else "不用阳光，卡片可留着稍后使用。", color = StarGold, fontSize = 13.sp)
+                Text(if (rule == DefenseRule.FINALE) "可以提前解锁反制卡。机甲蓄力或球滚动时选卡反制，不占花盆。"
+                    else "不消耗阳光，可以趁空闲先解锁多张卡，留到出怪时使用。", color = StarGold, fontSize = 13.sp)
             }
         } else LazyVerticalGrid(columns = GridCells.Fixed(7), modifier = Modifier.weight(1f).fillMaxWidth()
             .padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
