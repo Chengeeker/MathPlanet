@@ -213,6 +213,7 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
         if (card == null) return null
         if (match != null) return match.play(game, card, row, col)
         if (card.tool == SPIN) {
+            if (game.special!!.cards.size >= 8) return "先种下一株植物，留出补给位置"
             spins++
             val result = List(3) { rotation.random(random) }.toMutableList()
             if (spins % 3 == 0) result[1] = result[0]
@@ -222,14 +223,14 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
             val award = result.groupBy { it }.maxBy { it.value.size }.key
             game.spendCard(card)
             val cards = game.special!!.cards
-            if (cards.size < 8) cards += SupplyCard(if (spins % 3 == 1) DOUBLE else award, time)
+            cards += SupplyCard(if (spins % 3 == 1) DOUBLE else award, time)
             return "已获得 $reward 光点，配对可加分"
         }
         if (task == RESERVE) {
             if (!game.garden!!.planning) return "出击后不能种植"
             if (points < card.price) return "预算不足，还差 ${card.price - points} 点"
         }
-        if (task == STARS && card.plant == STARFRUIT && row to col !in starCells) return "请把杨桃种到星位上"
+        if (task == STARS && card.plant == STARFRUIT && (row to col) !in starCells) return "请把杨桃种到星位上"
         return null
     }
 

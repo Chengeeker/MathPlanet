@@ -481,7 +481,8 @@ internal fun DefenseScreen(
                         })
                     if (paused && question == null && !engine.finished) {
                         Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(23.dp))
-                            .background(Color(0xFFF7F0D9)).border(3.dp, StarGold, RoundedCornerShape(23.dp)).padding(22.dp),
+                            .background(Color(0xFFF7F0D9)).border(3.dp, StarGold, RoundedCornerShape(23.dp))
+                            .verticalScroll(rememberScrollState()).padding(18.dp),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Ⅱ 战局已暂停", color = SpaceInk, fontSize = 24.sp, fontWeight = FontWeight.Black)
                             Text("轨道、敌人和冷却均已停止", color = SpaceInk, fontSize = 13.sp)
@@ -724,8 +725,8 @@ private fun DefenseSetup(
             DefenseDifficulty.entries.forEach { option ->
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                     .background(if (option == difficulty) StarGold else Color(0xFF29395C))
-                    .clickable {
-                        if (run?.resting != true && option != difficulty) { onDifficulty(option); audio.tap() }
+                    .clickable(enabled = run?.resting != true) {
+                        if (option != difficulty) { onDifficulty(option); audio.tap() }
                     }.padding(horizontal = 8.dp, vertical = 5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(option.title, color = if (option == difficulty) SpaceInk else Color.White,

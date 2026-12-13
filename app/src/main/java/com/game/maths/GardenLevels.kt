@@ -114,13 +114,14 @@ internal object GardenLevels {
         val field = if (n == 11) DAY_POOL else DefenseCampaign.themes[(n - 1) % 5].battlefield
         val goal = when { n == 11 -> "挑战连续守旗纪录"; n > 5 -> "每两旗整备，守过十旗"; else -> "每旗整备，守过五旗" }
         val deck = when (field) {
-            ROOFTOP -> listOf(SUN, CABBAGE, KERNEL, MELON, TALLNUT, CHERRY, SQUASH, FLOWERPOT)
+            ROOFTOP -> listOf(SUN, CABBAGE, KERNEL, MELON, TALLNUT, CHERRY, UMBRELLA, FLOWERPOT)
             NIGHT_LAWN -> listOf(SUNSHROOM, PUFF, FUME, DOUBLE, WALL, MINE, CHERRY, GRAVE)
             FOG_POOL -> listOf(SUNSHROOM, FUME, SEASHROOM, CACTUS, PLANTERN, JALAPENO, PUFF, LILYPAD)
             DAY_POOL -> listOf(SUN, PEA, DOUBLE, THREEPEATER, CACTUS, WALL, JALAPENO, LILYPAD)
             else -> listOf(SUN, PEA, DOUBLE, SNOW, WALL, MINE, CHERRY, SQUASH)
         }
-        GardenLevel(SURVIVAL, n, HOLD, field.title, field, "$goal。答题收阳光，保留阵地、生命和冷却，可在整备时换卡。", deck)
+        GardenLevel(SURVIVAL, n, HOLD, field.title, field, "$goal。每旗至少答对 3 题、植物击倒 2 个，整备可换卡，保留阵地和阳光。" +
+            if (field.roof) "后期用保护伞拦截投篮。" else "", deck)
     }
     fun get(key: String) = all.firstOrNull { it.key == key }
     fun unlocked(level: GardenLevel, cleared: Set<String>, developer: Boolean): Boolean {

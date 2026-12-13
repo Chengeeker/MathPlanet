@@ -212,7 +212,7 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
         if (game.special?.vases?.isNotEmpty() == true || game.zombies.isNotEmpty() || arrivals.isNotEmpty()) return
         if (killsLeft() > 0 && followUp == null) {
             // Cleaners and escapes don't pay for the objective. Give a visible, recoverable target.
-            val row = game.plants.firstOrNull { it.type.damage > 0 }?.row ?: random.nextInt(level.field.rowCount)
+            val row = game.plants.firstOrNull { it.type.damage > 0 && it.awake && it.col < 7 }?.row ?: random.nextInt(level.field.rowCount)
             followUp = GardenArrival(game.elapsedMs + 8_000L, row,
                 if (row in level.field.waterRows) DUCK else DRIFTER)
         }
@@ -261,6 +261,8 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
         if (arcade == null) return game.special!!.hint(game, "")
         val status = arcade.status(game)
         if (sideBoard) return status
+        if (game.special!!.cards.let { it.size >= 8 && it.all { c -> c.unlocked } } && answersLeft(game) > 0)
+            return "$need · 先用一张卡，腾出位置接新卡"
         return listOfNotNull(status.takeIf { it.isNotEmpty() }, need, extra).joinToString(" · ")
     }
 }
