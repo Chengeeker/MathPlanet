@@ -62,7 +62,7 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
         if (survival) {
             game.grantSun(150)
         } else {
-            game.gravestones.clear()
+            if (task != HAMMER) game.gravestones.clear()
             if (level.field.hasPool && task != AQUARIUM) {
                 for (row in level.field.waterRows) for (col in 0..1)
                     game.plants += DefensePlantUnit(LILYPAD, row, col)
@@ -235,6 +235,7 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
         game.cobTargeting = null
         game.shovelMode = false
         if (reserve) {
+            game.special?.picked = null
             arcade!!.points += 300
             planning = true
         } else if (survival && level.number > 5 && completed % 2 != 0) schedule(game)
@@ -249,10 +250,10 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
 
     fun hint(game: DefenseEngine): String {
         val flag = if (level.endless) "第 $nextFlag 旗" else "第 $nextFlag/${level.flags} 旗"
-        val need = "还需击倒 ${killsLeft()} · 答对 ${answersLeft()}"
+        val need = "还需击倒 ${killsLeft()} · 答对 ${answersLeft(game)}"
         val extra = warning(game)
         if (survival) return "$flag · $need" + (extra?.let { " · $it" } ?: "")
-        if (planning) return "$flag · 预算 ${arcade!!.points} · 还需答对 ${answersLeft()} 题，布置火力后出击"
+        if (planning) return "$flag · 预算 ${arcade!!.points} · 还需答对 ${answersLeft(game)} 题，布置火力后出击"
         if (reserve) return "$flag · 守住阵地 · " + (extra ?: need)
         if (reverse) return "第 $nextFlag 盘 · 预算 ${puzzle!!.budget} · 夺星 ${puzzle.captured.size}/5 · 点右侧蓝区"
         if (task == VASES) return "第 $nextFlag 盘 · 剩 ${game.special!!.vases.size} 瓶 · $need" +

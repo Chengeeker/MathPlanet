@@ -25,6 +25,89 @@ class GardenRunTest {
         assertSame(card, special!!.picked)
     }
 
+    @Test fun eachSurvivalFieldKeepsItsBoardBeyondTheAdventureClock() {
+        for (i in 1..11) {
+            val g = game("SURVIVAL_$i")
+            val run = g.garden!!
+            val rests = mutableListOf<Int>()
+            // A fixed high-power fixture isolates the schedule from individual deck strategies.
+            for (row in 0 until g.battlefield.rowCount) {
+                for (col in 0..2) g.plants += DefensePlantUnit(DefensePlant.WINTERMELON, row, col)
+                g.plants += DefensePlantUnit(DefensePlant.CACTUS, row, 3)
+            }
+            val anchor = g.plants.first { it.type == DefensePlant.WINTERMELON }
+            val flags = when { i <= 5 -> 5; i == 11 -> 12; else -> 10 }
+            var ticks = 0
+            while (run.completed < flags && !g.finished && ticks++ < 18000) {
+                if (run.resting) {
+                    val before = g.elapsedMs
+                    rests += run.completed
+                    g.waitMs(1_000)
+                    assertEquals(before, g.elapsedMs)
+                    run.resume(g)
+                    assertTrue(anchor in g.plants)
+                }
+                g.stars.firstOrNull()?.let {
+                    val q = g.tapStar(it.id, GameSettings())
+                    if (q != null) g.answer(q.answer.toDouble(), DefenseDifficulty.RELAXED)
+                }
+                g.step(100L, DefenseDifficulty.RELAXED)
+            }
+            assertEquals("field $i", flags, run.completed)
+            assertTrue(g.elapsedMs > 150_000)
+            assertEquals((1 until flags).filter { i <= 5 || it % 2 == 0 }, rests)
+            assertEquals(i != 11, g.won)
+            assertTrue(g.answeredCorrectly >= flags * 3)
+        }
+    }
+
+    @Test fun portalsCarryBothDirectionsAndGiantBallPiercesHeavyEquipment() {
+        val g = game("MINI_11")
+        val unit = g.specialEnemy(ZombieKind.DRIFTER, 3, 6.49f)
+        val shot = DefenseShot(0, 3.55f, 20, false)
+        g.shots += shot
+        g.waitMs(100)
+        assertEquals(0, unit.row)
+        assertTrue(unit.x < 3.5f)
+        assertEquals(3, shot.row)
+        assertTrue(shot.x > 6.5f)
+        val bowl = game("MINI_18")
+        bowl.waitMs(4500)
+        bowl.pick(bowl.special!!.cards.first { it.plant == DefensePlant.TALLNUT })
+        bowl.specialEnemy(ZombieKind.HEAVY, 0, 2f)
+        bowl.specialEnemy(ZombieKind.SHELL, 0, 4f)
+        bowl.tapCell(0, 1)
+        bowl.waitMs(1300)
+        assertTrue(bowl.special!!.hits >= 2)
+    }
+
+    @Test fun mapGoalsAreIndependentOfTheOtherFortyNineCampaignStages() {
+        val g = game("MINI_15")
+        assertEquals(5, g.gravestones.size)
+        g.waitMs(2100)
+        val hammer = g.special!!.cards.first()
+        g.pick(hammer)
+        g.tapCell(4, 0)
+        assertEquals(2, hammer.uses)
+        val z = g.zombies.single()
+        g.tapCell(z.row, z.x.toInt())
+        assertEquals(1, hammer.uses)
+        val star = game("MINI_7")
+        val fruit = star.special!!.cards.first()
+        star.pick(fruit)
+        star.tapCell(0, 0)
+        assertSame(fruit, star.special!!.picked)
+        star.tapCell(0, 3)
+        assertEquals(1, star.garden!!.arcade!!.lit(star))
+        val graft = game("MINI_1")
+        graft.waitMs(16_000)
+        assertEquals(DefensePlant.PEA, graft.zombies.single().bud)
+        val sled = game("MINI_13")
+        assertEquals(16, sled.iceTrails.size)
+        sled.waitMs(16_000)
+        assertEquals(ZombieKind.ZAMBONI, sled.zombies.single().type)
+    }
+
     @Test fun catalogAndProgressDoNotUseAdventureIds() {
         val all = GardenLevels.all
         assertEquals(51, all.map { it.key }.distinct().size)
