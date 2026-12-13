@@ -13,6 +13,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -87,14 +89,25 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
     val scroll = rememberScrollState()
     LaunchedEffect(cards.firstOrNull()) { scroll.scrollTo(0) }
     val railWidth = 88.dp + 50.dp * (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
+    // Ignore rounding at fractional screen densities when all cards are already visible.
+    val gap = 2.dp
+    val gapPx = with(LocalDensity.current) { gap.roundToPx() }
+    val arrow by remember(scroll, gapPx) {
+        derivedStateOf {
+            when {
+                scroll.maxValue - scroll.value > gapPx -> " ↓"
+                scroll.value > gapPx -> " ↑"
+                else -> ""
+            }
+        }
+    }
     Column(Modifier.width(railWidth).fillMaxHeight().clip(RoundedCornerShape(12.dp))
         .background(Color(0xFF27385C)).padding(horizontal = 4.dp, vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        val arrow = when { scroll.canScrollForward -> " ↓"; scroll.canScrollBackward -> " ↑"; else -> "" }
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
         Text("传送带 · ${cards.size} 张$arrow", color = gold, fontWeight = FontWeight.Black,
-            fontSize = 10.sp, lineHeight = 13.sp)
+            fontSize = 10.sp, lineHeight = 12.sp)
         if (cards.isEmpty()) Text("正在送卡…", fontSize = 11.sp, color = Color.White)
-        Column(Modifier.weight(1f).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(gap)) {
             for (card in cards) key(card) {
                 val arrived = remember { Animatable(if (time - card.arrivedAt < 500) 0f else 1f) }
                 LaunchedEffect(card) { arrived.animateTo(1f, tween(240)) }
