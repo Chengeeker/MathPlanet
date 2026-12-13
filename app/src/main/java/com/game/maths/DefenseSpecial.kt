@@ -378,7 +378,8 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random) 
         if (rule == DefenseRule.RAID && time >= nextDropAt && time < 145_000L && drop == null) {
             val target = game.plants.firstOrNull { it.stackLayer > 0 }
             drop = AirDrop(target?.row ?: random.nextInt(5), target?.col ?: 2, time + 5_000, drops++ % 2 == 0)
-            nextDropAt = time + 24_000L
+            // The 119-second flag wave needs its own response window.
+            nextDropAt = time + 27_000L
         }
         drop?.let { event ->
             if (time >= event.due) {

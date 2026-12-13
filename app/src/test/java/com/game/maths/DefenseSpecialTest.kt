@@ -497,47 +497,74 @@ class DefenseSpecialTest {
         assertTrue(engine.won)
     }
 
+    // Use only visible cards and legal placements. No injected damage or removed threats.
+    private fun playTimedLevel(id: Int, difficulty: DefenseDifficulty, seed: Int, withMistakes: Boolean): DefenseEngine {
+        val level = DefenseCampaign.level(id)!!
+        val engine = DefenseEngine(Random(seed), level.battlefield, level).apply { start() }
+        val battle = engine.special!!
+        var nextAnswer = 0L
+        var attempts = 0
+        while (!engine.finished && engine.elapsedMs < 240_000) {
+            engine.step(100, difficulty)
+            if (engine.finished || engine.elapsedMs < nextAnswer || engine.elapsedMs >= 150_000) continue
+            val card = battle.cards.firstOrNull { !it.unlocked } ?: continue
+            nextAnswer = engine.elapsedMs + 9_000
+            engine.tapSupply(card, GameSettings())
+            val value = checkNotNull(engine.question).problem.answer
+            engine.runFor(4000, difficulty)
+            if (engine.finished) break
+            if (++attempts % 5 == 0 && withMistakes) {
+                assertFalse(engine.answer(value.toDouble() + 1, difficulty))
+                if (difficulty == DefenseDifficulty.NIGHTMARE) continue
+                engine.runFor(4000, difficulty)
+                if (engine.finished) break
+            }
+            assertTrue(engine.answer(value.toDouble(), difficulty))
+            engine.tapSupply(card, GameSettings())
+            val front = engine.zombies.filter { it.totalHealth > 0 }.minByOrNull { it.x }
+            val rows = level.activeRows.sortedBy { row ->
+                engine.plants.count { it.row == row && it.stackLayer > 0 && it.type.damage > 0 } * 2 -
+                    if (row == front?.row) 1 else 0
+            }
+            val col = when (card.plant) {
+                DefensePlant.WALL, DefensePlant.MINE, DefensePlant.PUFF -> 4
+                DefensePlant.CHERRY, DefensePlant.SQUASH -> front?.x?.toInt() ?: 3
+                else -> 0
+            }
+            val order = if (col != 0 || card.plant == DefensePlant.JALAPENO)
+                rows.sortedBy { it != front?.row } else rows
+            place@ for (row in order) for (column in (0..8).sortedBy { kotlin.math.abs(it - col) }) {
+                if (engine.tapCell(row, column).startsWith("已种下")) break@place
+            }
+        }
+        return engine
+    }
+
     @Test fun timedConveyorsSupportAnAnswerEveryNineBattleSeconds() {
-        // Use only visible cards and legal placements. No injected damage or removed threats.
         for (id in listOf(10, 20, 25, 30, 40, 45)) {
-            val level = DefenseCampaign.level(id)!!
             for (difficulty in DefenseDifficulty.entries) {
-                val engine = game(id)
-                val battle = engine.special!!
-                var nextAnswer = 0L
-                while (!engine.finished && engine.elapsedMs < 240_000) {
-                    engine.step(100, difficulty)
-                    if (engine.finished || engine.elapsedMs < nextAnswer || engine.elapsedMs >= 150_000) continue
-                    val card = battle.cards.firstOrNull { !it.unlocked } ?: continue
-                    nextAnswer = engine.elapsedMs + 9_000
-                    engine.tapSupply(card, GameSettings())
-                    val value = checkNotNull(engine.question).problem.answer
-                    engine.runFor(4000, difficulty)
-                    if (engine.finished) break
-                    assertTrue(engine.answer(value.toDouble(), difficulty))
-                    engine.tapSupply(card, GameSettings())
-                    val front = engine.zombies.filter { it.totalHealth > 0 }.minByOrNull { it.x }
-                    val rows = level.activeRows.sortedBy { row ->
-                        engine.plants.count { it.row == row && it.stackLayer > 0 && it.type.damage > 0 } * 2 -
-                            if (row == front?.row) 1 else 0
-                    }
-                    val col = when (card.plant) {
-                        DefensePlant.WALL, DefensePlant.MINE, DefensePlant.PUFF -> 4
-                        DefensePlant.CHERRY, DefensePlant.SQUASH -> front?.x?.toInt() ?: 3
-                        else -> 0
-                    }
-                    val order = if (col != 0 || card.plant == DefensePlant.JALAPENO)
-                        rows.sortedBy { it != front?.row } else rows
-                    place@ for (row in order) for (column in (0..8).sortedBy { kotlin.math.abs(it - col) }) {
-                        if (engine.tapCell(row, column).startsWith("已种下")) break@place
-                    }
-                }
-                val result = "${level.label} $difficulty answers=${engine.answeredCorrectly} " +
+                val engine = playTimedLevel(id, difficulty, id, false)
+                val result = "level=$id $difficulty answers=${engine.answeredCorrectly} " +
                     "time=${engine.elapsedMs} lives=${engine.lives} win=${engine.won}"
                 println(result)
                 assertTrue(result, engine.answeredCorrectly in 10..17)
                 assertTrue(result, engine.finished)
                 if (difficulty == DefenseDifficulty.RELAXED) assertTrue(result, engine.won)
+            }
+        }
+    }
+
+    @Test fun replayVariedSpawnsAndWrongAnswersWithoutStalling() {
+        for (id in listOf(10, 20, 25, 30, 40, 45)) {
+            for (difficulty in DefenseDifficulty.entries) for (mistakes in listOf(false, true)) {
+                val runs = (1..12).map { seed -> playTimedLevel(id, difficulty, seed, mistakes) }
+                val wins = runs.count { it.won }
+                val message = "level=$id $difficulty mistakes=$mistakes wins=$wins/12 " +
+                    "lives=${runs.sumOf { it.lives }} answers=${runs.sumOf { it.answeredCorrectly }}"
+                println(message)
+                assertTrue(message, runs.all { it.finished })
+                assertTrue(message, runs.all { !it.won || (it.answeredCorrectly >= 10 && it.elapsedMs >= 150_000) })
+                assertTrue(message, wins > 0)
             }
         }
     }

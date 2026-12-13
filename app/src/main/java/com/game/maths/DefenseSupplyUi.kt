@@ -63,18 +63,20 @@ internal fun SpecialBattle.hint(game: DefenseEngine, status: String): String {
         }
     }
     drop?.let { return "第 ${it.row + 1} 行 · ${if (it.thief) "蹦极来袭" else "即将空降"}" }
+    val progress = if (game.answeredCorrectly >= goal) "$prefix 题 ✓" else "$prefix / $goal"
     return when {
         actionOnly -> "${rule.title}  $hits / $goal · " +
             status.ifEmpty { if (rule == DefenseRule.TAP) "点敌人敲击" else "点一行发球" }
         rule == DefenseRule.VASE -> {
             val task = practiceRow?.let { "准备守第 ${it + 1} 行" } ?: "星瓶 ${vases.size}"
-            "$task · 植物击倒 $hits/$VASE_DEFEATS · $prefix/$goal"
+            val defeats = if (hits >= VASE_DEFEATS) "$hits ✓" else "$hits/$VASE_DEFEATS"
+            "$task · 植物击倒 $defeats · $progress"
         }
         game.answeredCorrectly < goal && cards.size >= 8 && cards.all { it.unlocked } ->
             "$prefix / $goal · 先用一张卡，腾出位置接新卡"
         game.elapsedMs >= 150_000 && game.answeredCorrectly < goal ->
             "$prefix / $goal · 还需答对 ${goal - game.answeredCorrectly} 题"
-        else -> "$prefix / $goal · " + (game.flagWarning() ?: "守护 ${game.elapsedMs / 1000} 秒")
+        else -> "$progress · " + (game.flagWarning() ?: "守护 ${game.elapsedMs / 1000} 秒")
     }
 }
 

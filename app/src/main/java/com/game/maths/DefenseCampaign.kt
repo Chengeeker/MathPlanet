@@ -220,6 +220,7 @@ internal object DefenseCampaign {
             id <= 4 -> 2
             id <= 10 -> 3
             id <= 20 -> 4
+            id == 25 -> 4 // Micro enemies arrive in pairs, including every flag escort.
             id in 41..43 -> 3
             id in 44..50 -> 4
             else -> 5
