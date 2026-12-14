@@ -187,8 +187,7 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
         val next = nextEnemy ?: return
         if (now < next.at) return
         if (followUp == null) arrivals.removeFirst() else followUp = null
-        val type = if (next.enemy == BOBSLED && game.iceTrails.keys.none { it.first == next.row }) DRIFTER else next.enemy
-        val unit = game.specialEnemy(type, next.row, 8.85f)
+        val unit = game.specialEnemy(next.arrivingType(game), next.row, 8.85f)
         if (task == TINY) {
             unit.health = (unit.health + 3) / 4
             unit.armor /= 4
@@ -261,24 +260,29 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
     fun promptRow(game: DefenseEngine): Int? =
         if (task == STEALTH || game.question != null || game.finished) null else followUp?.row
 
+    private fun GardenArrival.arrivingType(game: DefenseEngine) =
+        if (enemy == BOBSLED && game.iceTrails.keys.none { it.first == row }) DRIFTER else enemy
+
     fun warning(game: DefenseEngine): String? {
         val next = nextEnemy ?: return null
         if (next.at - game.elapsedMs > 8_000L) return null
         val seconds = secondsUntil(next.at, game.elapsedMs)
         if (task == STEALTH) return "${seconds}秒后来敌"
-        val name = arcade?.nextGraft?.graftName() ?: next.enemy.title
-        return "第${next.row + 1}行 · $name ${seconds}秒"
+        val name = arcade?.nextGraft?.graftName() ?: next.arrivingType(game).title
+        return "第${next.row + 1}行${seconds}秒后·$name"
     }
 
     private fun raidHint(game: DefenseEngine): String {
         val raid = puzzle!!
         val battle = game.special!!
         val selected = battle.picked
+        val stranded = raid.stranded(game)
         val step = when {
             raid.captured.size == 5 -> "五行已夺星！"
-            raid.stranded(game) && game.zombies.isEmpty() ->
+            battle.cards.isEmpty() -> "没有可派的队员"
+            stranded && game.zombies.isEmpty() ->
                 "剩${raid.budget}阳光，最便宜的队员要${battle.cards.minOf { it.price }}"
-            raid.stranded(game) -> if (game.plants.any { it.type == SUN })
+            stranded -> if (game.plants.any { it.type == SUN })
                 "等队员吃向日葵" else "还有队员在路上"
             selected != null -> game.sunShortage(selected) ?: "点蓝区，派出后还剩${raid.budget - selected.price}"
             battle.cards.any { it.unlocked && it.price <= raid.budget } -> "再点已解锁的卡选队员"
@@ -291,31 +295,34 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
         val missed = killsLeft()
         val answers = answersLeft(game)
         val battle = game.special
-        val progress = when {
-            reserve -> "守住阵地"
-            task == RAIN && answers > 0 -> arcade!!.status(game)
-            task == STARS -> arcade!!.status(game)
-            task == REELS && arcade!!.points < GardenArcade.POINT_GOAL -> arcade.status(game)
-            answers > 0 && battle != null && battle.cards.size >= 8 && battle.cards.all { it.unlocked } ->
-                "先用一张卡腾位置"
-            else -> "答对${answerGoal - answers}/$answerGoal · 植物击倒${killGoal - missed}/$killGoal"
-        }
         followUp?.let {
             val row = if (task == STEALTH) "" else "第${it.row + 1}行"
             return "差${missed}次植物击倒 · $row${secondsUntil(it.at, game.elapsedMs)}秒后来敌"
         }
-        nextEnemy?.let {
-            val next = warning(game) ?: "下一波${secondsUntil(it.at, game.elapsedMs)}秒后到"
-            return "$next · $progress"
+        val needStars = task == STARS && arcade!!.lit(game) < arcade.starCells.size
+        val needPoints = task == REELS && arcade!!.points < GardenArcade.POINT_GOAL
+        val next = nextEnemy
+        if (next != null || game.zombies.isNotEmpty()) {
+            val danger = if (next == null) "还剩 ${game.zombies.size} 个敌人"
+                else warning(game) ?: "下一波${secondsUntil(next.at, game.elapsedMs)}秒后到"
+            val progress = when {
+                reserve -> "守住阵地"
+                needStars || needPoints || task == RAIN && answers > 0 -> arcade!!.status(game)
+                answers > 0 && battle != null && battle.cards.size >= 8 && battle.cards.all { it.unlocked } ->
+                    "先用一张卡腾位置"
+                answers == 0 && missed == 0 -> return danger
+                answers == 0 -> "植物击倒${killGoal - missed}/$killGoal"
+                missed == 0 -> "答对${answerGoal - answers}/$answerGoal"
+                else -> "答${answerGoal - answers}/$answerGoal 击倒${killGoal - missed}/$killGoal"
+            }
+            return "$danger · $progress"
         }
-        if (game.zombies.isNotEmpty()) return "还剩 ${game.zombies.size} 个敌人 · $progress"
         if (missed > 0) return "还差 ${missed} 次植物击倒"
-        if (survival && answers > 0) return if (game.stars.isEmpty()) "等待阳光，还差 ${answers} 题"
+        if (survival && answers > 0) return if (game.stars.none { !it.coin }) "等待阳光，还差 $answers 题"
             else "点阳光，再答对 ${answers} 题"
-        if (task == STARS && arcade!!.lit(game) < arcade.starCells.size ||
-            task == REELS && arcade!!.points < GardenArcade.POINT_GOAL) return progress
+        if (needStars || needPoints) return arcade!!.status(game)
         if (answers > 0 && battle != null) {
-            if (task == RAIN && battle.cards.none { !it.unlocked }) return "还差${answers}题 · $progress"
+            if (task == RAIN && battle.cards.none { !it.unlocked }) return "还差${answers}题 · ${arcade!!.status(game)}"
             return battle.answerHint(answers)
         }
         return "已清场！"

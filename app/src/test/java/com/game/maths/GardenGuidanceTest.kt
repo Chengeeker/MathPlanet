@@ -46,20 +46,21 @@ class GardenGuidanceTest {
     @Test fun endlessVasesResumeUnfinishedCardsAndResetAcrossEightBoards() {
         val g = game("PUZZLE_10")
         val run = g.garden!!
+        val puzzle = run.puzzle!!
         val lives = g.lives
         val cleaners = g.mowerRows.toSet()
         repeat(8) { index ->
             val battle = g.special!!
             assertFalse(battle.vasesOpened)
             g.expect("无尽·第${index + 1}盘")
-            assertEquals(run.puzzle!!.vaseCount(index), battle.vases.size)
+            assertEquals(puzzle.vaseCount(index), battle.vases.size)
             assertEquals(8, run.answerGoal)
             assertEquals(if (index < 3) 6 else 7, run.killGoal)
             val last = battle.vases.first { it.card != null }
             for (vase in battle.vases.toList()) if (vase !== last) g.tapCell(vase.row, vase.col)
             g.expect("剩 1 个罐子")
             g.expect("点金框")
-            if (index == 1) run.puzzle.chain(g, last.row, last.col) else g.tapCell(last.row, last.col)
+            if (index == 1) puzzle.chain(g, last.row, last.col) else g.tapCell(last.row, last.col)
             assertTrue(battle.vasesOpened)
             g.expect("罐子全开")
             g.expect("还剩 ${g.zombies.size} 个敌人")
@@ -270,6 +271,30 @@ class GardenGuidanceTest {
         assertNull(battle.promptCard(g))
         assertFalse(g.message().contains("种"))
         assertFalse(g.message().contains("铲"))
+    }
+
+    @Test fun raidDifferentiatesSelectionInTransitAndNoAffordableUnit() {
+        game("PUZZLE_20").expect("无尽·第1盘")
+        val g = game("PUZZLE_11")
+        val battle = g.special!!
+        repeat(1500) { g.tick() }
+        assertNull(battle.promptCard(g))
+        repeat(4) { count ->
+            val card = battle.cards.first { it.attacker == ZombieKind.SHELL }
+            assertTrue(card.label(battle.rule).contains("☀ 75"))
+            g.unlock(card)
+            g.expect("再点")
+            g.selectCard(card)
+            g.expect("派出后还剩${225 - 75 * count}")
+            g.tapCell(count, 8)
+        }
+        g.expect("等队员吃向日葵")
+        g.plants.removeAll { it.type == DefensePlant.SUN }
+        g.expect("还有队员在路上")
+        g.zombies.clear()
+        g.tick()
+        g.expect("最便宜的队员要50")
+        assertTrue(g.finished && !g.won)
     }
 
     @Test fun timedCampaignUsesTheRealDeadlineAndSeparatesEmptyFromFullBelts() {

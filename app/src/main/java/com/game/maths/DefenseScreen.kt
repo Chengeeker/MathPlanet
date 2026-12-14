@@ -1297,7 +1297,7 @@ private fun DefenseBoard(
                 star.coin -> .13f
                 else -> .14f
             }
-            if (highlightSun && !star.coin) {
+            if (highlightSun && !star.coin && !star.largeSun) {
                 drawCircle(SpaceNight, radius * 2f, Offset(x, y), style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx()))
                 drawCircle(StarGold, radius * 2f, Offset(x, y), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
             }

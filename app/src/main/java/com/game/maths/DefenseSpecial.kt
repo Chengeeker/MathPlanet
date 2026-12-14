@@ -510,7 +510,7 @@ internal fun SpecialBattle.promptCard(game: DefenseEngine): SupplyCard? {
                     vasesOpened && kills <= 0 && game.zombies.isEmpty())) cards.lockedCard() else null
         }
         run?.arcade != null -> run.arcade.promptCard(game)
-        usesWaves && secondsLeft(game) == 0L && game.zombies.isEmpty() &&
+        run == null && usesWaves && secondsLeft(game) == 0L && game.zombies.isEmpty() &&
             game.answeredCorrectly < goal -> cards.lockedCard()
         else -> null
     }

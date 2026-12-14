@@ -323,7 +323,9 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
                         else -> "点水面兑换奖杯"
                     }
                     fish.any { it.bubble } -> "点金泡收光点"
+                    fish.all { it.nextBubble != Long.MAX_VALUE } -> "小鱼在进食，等金泡出现"
                     picked?.tool == FEED -> "点小鱼喂食"
+                    cards.any { it.tool == FEED && it.unlocked } -> "选饲料，点小鱼喂食"
                     else -> "解锁饲料，喂鱼收金泡"
                 }
             }

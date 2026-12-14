@@ -568,11 +568,20 @@ internal class DefenseEngine(
     }
 
     internal fun ensureManualSun() {
-        if (question != null || stars.any { !it.coin } || garden?.awaitingSunAnswer(this) != true) return
+        if (question != null || garden?.awaitingSunAnswer(this) != true || stars.any { it.availableForAnswer() }) return
         // The last available pickup may have been consumed just before the last enemy left.
         // This regular sun still needs a correct answer. It never consumes an auto pickup.
-        stars += FallingStar(nextId++, random.nextInt(battlefield.rowCount), random.nextInt(9))
+        // A large sun may not support a harder question at the maximum practice range.
+        // Leave a regular one visible, away from fog and other pickups.
+        val row = random.nextInt(battlefield.rowCount)
+        val columns = fogStartColumn?.coerceIn(1, 9) ?: 9
+        val first = random.nextInt(columns)
+        val col = (0 until columns).map { (first + it) % columns }
+            .firstOrNull { c -> stars.none { it.row == row && it.col == c } } ?: first
+        stars += FallingStar(nextId++, row, col)
     }
+
+    private fun FallingStar.availableForAnswer() = !coin && !largeSun && !isFogged(row, col)
 
     internal fun sunShortage(card: SupplyCard): String? {
         val available = gardenBalance ?: return null
@@ -1914,7 +1923,8 @@ internal class DefenseEngine(
             starFlights += StarFlight(produced.row, produced.col, produced.progress)
             return
         }
-        val reserveForAnswer = !produced.coin && garden?.awaitingSunAnswer(this) == true && stars.none { !it.coin }
+        val reserveForAnswer = garden?.awaitingSunAnswer(this) == true && produced.availableForAnswer() &&
+            stars.none { it.availableForAnswer() }
         if (autoPickupCharges > 0 && !produced.largeSun && !reserveForAnswer) {
             autoPickupCharges--
             sun += produced.value
@@ -1925,7 +1935,7 @@ internal class DefenseEngine(
 
     private fun collectAutoPickups() {
         var delayMs = 0L
-        val manual = if (garden?.awaitingSunAnswer(this) == true) stars.firstOrNull { !it.coin } else null
+        val manual = if (garden?.awaitingSunAnswer(this) == true) stars.firstOrNull { it.availableForAnswer() } else null
         while (autoPickupCharges > 0) {
             val index = stars.indexOfFirst { !it.largeSun && it !== manual }
             if (index < 0) break
