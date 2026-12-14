@@ -112,6 +112,8 @@ class GardenEndlessRoundsTest {
         // The adjacent cell behind each remaining vase is now clear or can be shoveled.
         // Counter a giant twice, before it reaches the back of the lane.
         for (vase in belt.vases.sortedBy { it.col }) {
+            // The previous box may have opened one or more neighboring vases.
+            if (vase !in belt.vases) continue
             val col = vase.col - 1
             if (plants.any { it.row == vase.row && it.col == col }) {
                 toggleShovel()

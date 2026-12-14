@@ -69,14 +69,18 @@ private fun ZombieArt.heldGear(kind: ZombieKind) {
             for (i in 0..3) line(navy, -.5f + i*.023f, .19f+i*.13f, -.17f + i*.023f, .10f+i*.13f, .04f)
         }
         JACK -> {
-            val top = -.27f + .07f * sin(phase * 2f)
+            val top = if (boxOpen) -.57f + .09f * sin(phase * 4f) else -.27f + .07f * sin(phase * 2f)
+            if (boxOpen) {
+                dot(Color(0x66FF673F), -.74f, top, .41f)
+                for (i in -1..1) line(gold, -.74f + i*.21f, top-.27f, -.74f + i*.34f, top-.47f, .064f)
+            }
             line(ink, -.73f, .19f, -.86f, -.03f, .07f)
             line(ink, -.86f, -.03f, -.74f, top, .07f)
             dot(gold, -.74f, top, .21f, .055f)
             dot(ink, -.82f, top - .036f, .031f)
             dot(ink, -.66f, top - .036f, .031f)
             arc(ink, -.74f, top + .01f, .086f, .072f, 12f, 156f, .036f)
-            box(coral, -.89f, .18f, .76f, .62f, .085f, .085f)
+            box(if (boxOpen && sin(phase * 4f) > 0f) gold else coral, -.89f, .18f, .76f, .62f, .085f, .085f)
             box(gold, -.94f, .10f, .85f, .18f, .04f, .048f)
             poly(cream, -.51f, .30f, -.33f, .52f, -.51f, .71f, -.69f, .52f)
             dot(ink, -.51f, .51f, .064f)

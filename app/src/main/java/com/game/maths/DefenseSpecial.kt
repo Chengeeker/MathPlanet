@@ -394,7 +394,8 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random, 
             cards.add(0, SupplyCard(vase.card, game.elapsedMs))
             return "找到${vase.card.title}，点卡答题"
         }
-        game.specialEnemy(vase.enemy, vase.row, vase.col + .5f)
+        val enemy = game.specialEnemy(vase.enemy, vase.row, vase.col + .5f)
+        if (enemy.type == ZombieKind.JACK) enemy.boxOpensMs = 0L
         return "罐子里有僵尸，守住第 ${vase.row + 1} 行"
     }
 

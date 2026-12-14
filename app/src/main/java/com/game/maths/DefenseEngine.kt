@@ -247,7 +247,8 @@ internal data class DefenseZombieUnit(
     var emergingMs: Long = 0L, var turnAfterDig: Boolean = false,
     var diggerPauseMs: Long = 0L, var fallingMs: Long = 0L, var throwMs: Long = 0L,
     val dancerId: Long = -1L, val danceSlot: Int = -1,
-    var ballsLeft: Int = if (type == ZombieKind.CATAPULT) CATAPULT_AMMO else 0
+    var ballsLeft: Int = if (type == ZombieKind.CATAPULT) CATAPULT_AMMO else 0,
+    var boxOpensMs: Long = -1L, var boxFuseMs: Long = 0L
 ) {
     val airborne get() = type == ZombieKind.BALLOON && armor > 0
     val bud get() = graft?.type
@@ -1366,21 +1367,7 @@ internal class DefenseEngine(
 
         if (zombie.type == ZombieKind.DANCER && zombie.specialMs % 8_000L >= 7_000L)
             zombie.actionMs = maxOf(zombie.actionMs, 180L)
-        if (zombie.type.behavior == ZombieBehavior.EXPLODE && !zombie.equipmentRemoved) {
-            val blastTarget = plants.asSequence().filter { it.row == zombie.row &&
-                it.type != DefensePlant.FLOWERPOT && zombie.x in (it.col - .2f)..(it.col + 1.05f) }
-                .maxByOrNull { it.col }
-            if (blastTarget != null) {
-                plants.filter { it.row in blastTarget.row - 1..blastTarget.row + 1 &&
-                    kotlin.math.abs(it.col - blastTarget.col) <= 1 && it.type != DefensePlant.FLOWERPOT }
-                    .toList().forEach { it.health = 0; plants.remove(it) }
-                explosions += DefenseExplosion(blastTarget.row, blastTarget.col + .5f,
-                    500L, 500L, 1.5f)
-                garden?.puzzle?.chain(this, blastTarget.row, blastTarget.col)
-                zombie.health = 0
-                return
-            }
-        }
+        if (zombie.type == ZombieKind.JACK && !zombie.equipmentRemoved && openBox(zombie, dt)) return
         if (zombie.type.behavior == ZombieBehavior.RAGE && zombie.armor <= 0) zombie.angry = true
 
         if (zombie.type.behavior == ZombieBehavior.BUNGEE) {
@@ -1574,6 +1561,30 @@ internal class DefenseEngine(
     }
 
     // Check the front runner, so a plant immediately beyond the ice cannot hold the sled on it.
+    // The timer belongs to the carrier. A stolen box cannot finish its countdown.
+    private fun openBox(carrier: DefenseZombieUnit, dt: Long): Boolean {
+        if (carrier.boxOpensMs < 0L) {
+            carrier.boxOpensMs = if (random.nextInt(100) < 5) random.nextLong(4_400L, 7_541L)
+                else random.nextLong(13_220L, 22_681L)
+        }
+        if (carrier.specialMs < carrier.boxOpensMs) return false
+        if (carrier.boxFuseMs == 0L) carrier.boxFuseMs = BOX_FUSE_MS
+        carrier.boxFuseMs = (carrier.boxFuseMs - dt).coerceAtLeast(0L)
+        if (carrier.boxFuseMs > 0L) return true
+        val col = carrier.x.toInt().coerceIn(0, 8)
+        val row = carrier.row
+        plants.removeAll { plant ->
+            val hit = plant.row in row - 1..row + 1 && plant.type != DefensePlant.FLOWERPOT &&
+                (col - 1..col + 1).any { plant.occupiesColumn(it) }
+            if (hit) plant.health = 0
+            hit
+        }
+        explosions += DefenseExplosion(row, col + .5f, 500L, 500L, 1.5f)
+        garden?.puzzle?.chain(this, row, col)
+        carrier.health = 0
+        return true
+    }
+
     private fun onIce(sled: DefenseZombieUnit) =
         (sled.row to (sled.x - .2f).toInt().coerceIn(0, 8)) in iceTrails
 

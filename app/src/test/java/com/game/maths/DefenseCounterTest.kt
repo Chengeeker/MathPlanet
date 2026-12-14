@@ -181,6 +181,46 @@ class DefenseCounterTest {
         assertEquals(DRIFTER.health - PEA.damage, enemy.health)
     }
 
+    @Test fun boxTimerStartsAwayFromPlantsAndTheMagnetCanStopAnOpenBox() {
+        val g = game()
+        val jack = g.specialEnemy(JACK, 2, 7f).apply { boxOpensMs = 500L }
+        g.ticks(4)
+        assertEquals(0L, jack.boxFuseMs)
+        val x = jack.x
+        g.ticks(2)
+        assertTrue(jack.boxFuseMs > 0L)
+        assertEquals(x, jack.x, .001f)
+        g.plants += DefensePlantUnit(MAGNET, 1, 5, awake = true)
+        g.ticks(18)
+        assertTrue(jack.equipmentRemoved && jack in g.zombies)
+        assertTrue(jack.x < x)
+        assertTrue(g.plants.isNotEmpty())
+    }
+
+    @Test fun exposedBoxesChainAcrossEmptyTilesAndOpenEachNeighborOnlyOnce() {
+        val level = checkNotNull(GardenLevels.get("PUZZLE_4"))
+        val g = DefenseEngine(Random(9), level.field, gardenLevel = level).apply { start() }
+        val belt = g.special!!
+        belt.vases.clear()
+        val start = StarVase(2, 5, null, false, JACK)
+        belt.vases += start
+        belt.vases += StarVase(1, 6, null, false, JACK)
+        belt.vases += StarVase(0, 7, PEA, false)
+        val outside = StarVase(4, 5, PEA, false)
+        belt.vases += outside
+        val before = belt.cards.count { it.plant == PEA }
+        g.tapCell(start.row, start.col)
+        g.ticks(10)
+        assertEquals(3, belt.vases.size)
+        g.ticks()
+        assertEquals(2, belt.vases.size)
+        assertEquals(1, g.zombies.single().row)
+        g.ticks(11)
+        assertTrue(g.zombies.isEmpty())
+        assertSame(outside, belt.vases.single())
+        assertEquals(before + 1, belt.cards.count { it.plant == PEA })
+    }
+
     @Test fun allyWalksRightAndOnlyFightsAtContact() {
         val g = game()
         val ally = g.specialEnemy(DRIFTER, 2, 4f).apply { friendly = true }

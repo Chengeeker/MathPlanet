@@ -31,6 +31,7 @@ internal class ZombieArt(
     val summoned = unit?.summoned == true
     val throwMs = unit?.throwMs ?: 0L
     val hasBasketball = unit == null || unit.ballsLeft > 0
+    val boxOpen = unit != null && !unit.equipmentRemoved && unit.boxFuseMs > 0L
     val throwIntervalMs = unit?.nextThrowMs ?: CATAPULT_INTERVAL_MS
     val friendly = unit?.friendly == true
     val biting = unit?.biting == true

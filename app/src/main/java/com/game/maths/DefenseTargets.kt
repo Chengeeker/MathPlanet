@@ -8,6 +8,7 @@ internal const val IMP_FLIGHT_MS = 900L
 internal const val BALLOON_FALL_MS = 450L
 internal const val CACTUS_STRETCH_MS = 320L
 internal const val MAGNET_RECHARGE_MS = 15_000L
+internal const val BOX_FUSE_MS = 1_100L
 internal const val CATAPULT_AMMO = 20
 internal const val CATAPULT_FIRST_MS = 5_500L
 internal const val CATAPULT_INTERVAL_MS = 2_300L
