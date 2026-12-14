@@ -191,7 +191,7 @@ private fun ZombieArt.throwingArm() {
     arc(steel, x, y - .08f, .30f, .29f, 9f, 162f, .052f)
 }
 
-private val crewColors = listOf(coral, gold, Color(0xFF3FC6B7), Color(0xFFA58AF6))
+private val crewColors = listOf(coral, Color(0xFFFFC754), Color(0xFF3FC6B7), Color(0xFFA58AF6))
 
 private fun ZombieArt.sled() {
     val glide = sin(phase)
