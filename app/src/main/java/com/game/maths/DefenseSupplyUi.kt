@@ -56,7 +56,7 @@ internal fun SpecialBattle.hint(game: DefenseEngine, status: String): String {
             it.health <= 0 -> "机甲已击败，清理剩余敌人"
             it.stompRow != null -> "第 ${(it.stompRow ?: 0) + 1} 行右侧即将踩踏"
             it.active -> "第 ${it.row + 1} 行${it.kind.label}！$counter"
-            it.vulnerable -> "已化解 · 集火剩余 ${(it.exposedMs + 999) / 1000} 秒"
+            it.vulnerable -> "冰火球已化解 · 空闲投手正在集火"
             cards.any { card -> card.plant == it.kind.counter && !card.unlocked } -> "可提前解锁${it.kind.counter.title}"
             cards.any { card -> card.plant == it.kind.counter } -> "${it.kind.counter.title}已就绪 · 等机甲蓄力"
             else -> "$prefix 题 · 部署投手，低头时集火"
@@ -68,7 +68,7 @@ internal fun SpecialBattle.hint(game: DefenseEngine, status: String): String {
         actionOnly -> "${rule.title}  $hits / $goal · " +
             status.ifEmpty { if (rule == DefenseRule.TAP) "点敌人敲击" else "点一行发球" }
         rule == DefenseRule.VASE -> {
-            val task = practiceRow?.let { "准备守第 ${it + 1} 行" } ?: "星瓶 ${vases.size}"
+            val task = practiceRow?.let { "准备守第 ${it + 1} 行" } ?: "剩 ${vases.size} 个罐子"
             val defeats = if (hits >= VASE_DEFEATS) "$hits ✓" else "$hits/$VASE_DEFEATS"
             "$task · 植物击倒 $defeats · $progress"
         }
@@ -166,13 +166,12 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
                     slot.animateTo(index.toFloat(), tween(if (entering) 460 else 320))
                 }
                 val isPicked = card === picked
-                val name = rule.label(card.plant)
                 val state = when {
                     !card.unlocked -> "未解锁"
                     isPicked -> "已选中"
                     else -> "已解锁"
                 }
-                val label = if (card.plant == DefensePlant.GRAVE) "星锤 ×${card.uses}" else name
+                val label = card.label(rule)
                 val tint = when { isPicked -> gold; card.unlocked -> mint; else -> Color(0xFFD1D9E5) }
                 val shape = RoundedCornerShape(9.dp)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).graphicsLayer {
@@ -185,7 +184,11 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
                     .clearAndSetSemantics { contentDescription = "$label，$state"; selected = isPicked }
                     .padding(horizontal = 2.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    SupplyIcon(card.plant, rule, Modifier.size(27.dp))
+                    when {
+                        card.attacker != null -> ZombiePortrait(card.attacker, Modifier.size(27.dp))
+                        card.tool != null -> GardenToolIcon(card.tool)
+                        else -> SupplyIcon(card.plant, rule, Modifier.size(27.dp))
+                    }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(label, fontSize = if (label.length > 4) 9.sp else 10.sp, lineHeight = 13.sp,
                             color = ink, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
@@ -215,7 +218,7 @@ internal fun DrawScope.drawSpecialBoard(battle: SpecialBattle, game: DefenseEngi
         drawLine(ink, c - Offset(.21f * r, .34f * r), c + Offset(.21f * r, -.34f * r), .05f * r, StrokeCap.Round)
         if (game.plants.any { it.type == DefensePlant.PLANTERN && abs(it.row - vase.row) <= 2 && abs(it.col - vase.col) <= 2 }) {
             if (vase.card != null) drawPlantGlyph(vase.card, c, r * .21f)
-            else drawZombieGlyph(if (vase.row == 2) ZombieKind.YETI else ZombieKind.DRIFTER, c, r * .19f)
+            else drawZombieGlyph(vase.enemy, c, r * .19f)
         } else {
             drawCircle(ink, .13f * r, c, style = Stroke(.05f * r))
             drawCircle(Color.White, .05f * r, c)
@@ -225,32 +228,29 @@ internal fun DrawScope.drawSpecialBoard(battle: SpecialBattle, game: DefenseEngi
     if (boss.health == 0) return
     val color = if (boss.kind == OrbKind.FIRE) ember else frost
     if (boss.active) {
+        val end = boss.ballX ?: RoofMech.ORB_START_X
         for (i in 0..6) {
-            val y = (boss.row + (5 - i).coerceAtLeast(0) * .048f) * h
-            drawRect(color.copy(alpha = .34f), Offset(i * w, y), Size(w, h))
+            if (i >= end) break
+            val y = boss.row * h + game.battlefield.roofSurfaceOffset(i + .5f, h)
+            val width = min(1f, end - i) * w
+            drawRect(color.copy(alpha = .29f), Offset(i * w, y), Size(width, h))
+            drawRect(color, Offset(i * w, y), Size(width, r * .034f))
+            drawRect(color, Offset(i * w, y + h - r * .034f), Size(width, r * .034f))
+            if (i + .6f > end) break
             val c = Offset((i + .5f) * w, y + h * .5f)
-            for (sign in listOf(-1f, 1f)) drawLine(Color.White, c + Offset(.1f * r, sign * .16f * r),
+            for (sign in -1..1 step 2) drawLine(Color.White, c + Offset(.1f * r, sign * .16f * r),
                 c - Offset(.1f * r, 0f), r * .055f, StrokeCap.Round)
         }
     }
-    boss.stompRow?.let { drawRect(ember.copy(alpha = .56f), Offset(4 * w, it * h), Size(3 * w, h)) }
-    val armor = if (boss.hitMs > 0) Color.White else if (boss.staggerMs > 0) frost else Color(0xFF657E99)
-    drawRoundRect(ink.copy(alpha = .82f), Offset(w * 7, .12f * h), Size(w * 2, h * 4.8f), CornerRadius(r * .35f))
-    val lower = if (!boss.vulnerable) 0f else min(1f, min((12_000 - boss.exposedMs + boss.staggerMs).coerceAtLeast(0L) / 550f, boss.exposedMs / 550f))
-    val head = Offset(w * (8.11f - .25f * lower), (1.48f + 1.02f * lower) * h)
-    for (side in listOf(-1, 1)) {
-        val knee = Offset((8 + .59f * side) * w, h * 3.5f)
-        val foot = Offset((8 + .5f * side) * w, h * 4.46f)
-        drawLine(armor, head, knee, r * .38f, StrokeCap.Round)
-        drawLine(armor, knee, foot, r * .48f, StrokeCap.Round)
-        drawCircle(ink, r * .23f, knee)
-        drawCircle(gold, r * .13f, knee)
-        drawRoundRect(armor, foot - Offset(.36f * w, .21f * h), Size(.72f * w, .42f * h), CornerRadius(r * .12f))
+    boss.stompRow?.let { row ->
+        for (col in 4..6) {
+            val start = Offset(col * w, row * h + game.battlefield.roofSurfaceOffset(col + .5f, h))
+            drawRect(ember.copy(alpha = .56f), start, Size(w, h))
+            val inset = .04f * r
+            drawRect(gold, start + Offset(inset, inset), Size(w - 2 * inset, h - 2 * inset), style = Stroke(inset))
+        }
     }
-    val radius = min(w * .8f, h * 1.38f)
-    drawCircle(if (boss.vulnerable) gold else armor, radius * .98f, head, style = Stroke(r * .09f))
-    drawRoofMech(head, radius, boss.warningMs)
-    if (boss.hitMs > 0) drawCircle(Color.White.copy(alpha = .5f), radius * .8f, head)
+    drawFinaleMech(boss, game.elapsedMs, w, h)
 }
 
 internal fun DrawScope.drawSpecialEffects(battle: SpecialBattle, field: DefenseBattlefield, w: Float, h: Float) {
@@ -266,19 +266,5 @@ internal fun DrawScope.drawSpecialEffects(battle: SpecialBattle, field: DefenseB
     if (!boss.active) return
     val x = boss.ballX ?: RoofMech.ORB_START_X
     val c = Offset(x * w, (boss.row + .5f) * h + field.roofSurfaceOffset(x, h))
-    val radius = r * (if (boss.ballX != null) .49f else .2f + .29f * (1f - boss.warningMs.toFloat() / RoofMech.CHARGE_MS))
-    val fire = boss.kind == OrbKind.FIRE
-    val glow = if (fire) ember else frost
-    drawCircle(glow.copy(alpha = .32f), radius * 1.26f, c)
-    drawCircle(glow, radius, c)
-    drawCircle(if (fire) Color(0xFFFFDD70) else Color(0xFF417FCD), radius * .78f, c)
-    if (fire) {
-        drawCircle(Color.White, radius * .44f, c)
-        drawArc(Color.White, 190f, 85f, false, c - Offset(radius * .63f, radius * .63f),
-            Size(radius * 1.26f, radius * 1.26f), style = Stroke(radius * .11f))
-    } else repeat(3) { i ->
-        rotate(60f * i, c) {
-            drawLine(Color.White, c - Offset(radius * .64f, 0f), c + Offset(radius * .64f, 0f), radius * .13f, StrokeCap.Round)
-        }
-    }
+    drawMechOrb(boss, c, r)
 }

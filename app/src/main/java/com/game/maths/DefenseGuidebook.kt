@@ -1,5 +1,6 @@
 package com.game.maths
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,11 +40,14 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun DefenseGuidebook(
     onBack: () -> Unit, battlefield: DefenseBattlefield = DefenseBattlefield.LAWN_POOL,
-    initialZombie: ZombieKind? = null, initialPlant: DefensePlant? = null
+    initialZombie: ZombieKind? = null, initialPlant: DefensePlant? = null,
+    inspected: DefenseZombieUnit? = null
 ) {
     var tab by remember { mutableIntStateOf(if (initialZombie != null) 1 else 0) }
     var plant by remember { mutableStateOf(initialPlant ?: DefensePlant.PEA) }
     var zombie by remember { mutableStateOf(initialZombie ?: ZombieKind.DRIFTER) }
+    val active = inspected?.takeIf { it.type == zombie }
+    val graft = active?.bud
     Column(Modifier.fillMaxSize().background(Color(0xFF17223F)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -69,7 +73,7 @@ internal fun DefenseGuidebook(
                 if (tab == 0) items(DefensePlant.entries) { entry ->
                     GuideListPlant(entry, plant == entry) { plant = entry }
                 } else if (tab == 1) items(ZombieKind.entries) { entry ->
-                    GuideListZombie(entry, zombie == entry) { zombie = entry }
+                    GuideListZombie(entry, zombie == entry, inspected?.takeIf { it.type == entry }) { zombie = entry }
                 }
             }
             Column(Modifier.weight(.57f).fillMaxHeight().clip(RoundedCornerShape(15.dp))
@@ -92,16 +96,27 @@ internal fun DefenseGuidebook(
                     GuideSection("克制与限制", plant.counterText())
                 } else if (tab == 1) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                        ZombiePortrait(zombie, Modifier.size(72.dp))
+                        GuideEnemy(zombie, active, Modifier.size(72.dp))
                         Column {
-                            Text(zombie.title, color = Color(0xFF253453), fontSize = 23.sp, fontWeight = FontWeight.Black)
-                            Text(zombie.roleLabel(), color = Color(0xFF4D6681), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(graft?.graftName() ?: zombie.title, color = Color(0xFF253453), fontSize = 23.sp, fontWeight = FontWeight.Black)
+                            Text(if (graft != null) "植物僵尸 · ${zombie.title}" else zombie.roleLabel(), color = Color(0xFF4D6681), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text("生命 ${zombie.health}  ·  护甲 ${zombie.armor}  ·  速度 ${zombie.speed} 格/秒  ·  啃食间隔 ${zombie.biteMs / 1_000f}s",
+                    Text("${if (active == null) "生命" else "当前生命"} ${active?.health ?: zombie.health}  ·  护甲 ${active?.armor ?: zombie.armor}  ·  速度 ${zombie.speed} 格/秒  ·  啃食间隔 ${zombie.biteMs / 1_000f}s",
                         color = Color(0xFF253453), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    GuideSection("它会做什么", zombie.guideText())
-                    GuideSection("如何应对", zombie.counterText())
+                    GuideSection("它会做什么", when (graft) {
+                        DefensePlant.PEA -> "每 1.5 秒向左直射一颗豌豆，每颗造成 20 点伤害。"
+                        DefensePlant.DOUBLE -> "每 1.5 秒连射两颗豌豆，两发相隔 0.18 秒，每颗造成 20 点伤害。"
+                        DefensePlant.WALL -> "坚果壳额外提供 280 点护甲。外壳受损时会裂开，它只会近身啃咬。"
+                        DefensePlant.JALAPENO -> "进入中场后头部发亮，蓄力 1.1 秒后烧掉这一行的植物，保留荷叶。"
+                        else -> zombie.guideText()
+                    })
+                    GuideSection("如何应对", when (graft) {
+                        DefensePlant.PEA, DefensePlant.DOUBLE -> "在前排种坚果挡弹。它开始啃咬后就会停火，后排射手可以继续攻击。"
+                        DefensePlant.JALAPENO -> "优先集火或用窝瓜提前拦截。寒冰射手能延缓它的蓄力。"
+                        DefensePlant.WALL -> "用双发射手持续破甲，或用窝瓜近身拦截。"
+                        else -> zombie.counterText()
+                    })
                 } else {
                     Text("这关的轨道", color = Color(0xFF253453), fontSize = 21.sp, fontWeight = FontWeight.Black)
                     GuideSection("当前战场：${battlefield.title}", battlefield.detail)
@@ -118,8 +133,9 @@ internal fun DefenseGuidebook(
                     GuideSection("阳光收集", "普通阳光答对 +$STAR_REWARD；阳光菇前 120 秒每份 +${STAR_REWARD / 2}。每份普通阳光有 20% 概率变成大阳光，连续 4 份普通后第 5 份保底出现；大阳光答对 +75，必须手动答题，自动收集不会领取。大阳光题只提高一项：扩大数字范围或多算一步，并随当前题目设置变化。答错或放弃只失去当前这份阳光。")
                     GuideSection("种植顺序", "左侧选植物，再点击空格种下。选择铲除后点击已有植物可移除。选中植物或僵尸可直接打开对应图鉴。")
                     GuideSection("主线特别挑战", "每章第 5 和第 10 关用传送带。新卡逐张答题解锁，可以提前解锁多张。需要时再点已解锁的卡，选中后点棋盘使用。简单答题暂停，困难继续战斗，噩梦继续战斗且答错销毁当前卡。稍后再答会保留原题。")
-                    GuideSection("星锤与星瓶", "2-5 每张星锤能敲 $HAMMER_USES 次，点空不扣次数。4-5 要用植物击倒至少 $VASE_DEFEATS 个敌人。清扫器和雪人撤退不计入，开完瓶子后击倒数不足会提示下一只敌人出现的行。")
-                    GuideSection("星轨机甲", "5-10 用投手守住各行，机甲低头时空闲投手会集火。蓄力和滚动期间，寒冰菇在任意行挡火球，火爆辣椒在冰球所在行使用。两张卡都不需要花盆，反制成功多争取 3 秒。")
+                    GuideSection("锤僵尸与砸罐子", "2-5 每张星锤能敲 $HAMMER_USES 次，点空不扣次数。4-5 要用植物击倒至少 $VASE_DEFEATS 个敌人。清扫器和雪人撤退不计入，砸完罐子后击倒数不足会提示下一只敌人出现的行。")
+                    GuideSection("植物僵尸", "豌豆朝左直飞，每 1.5 秒一轮，双发分两次射出。坚果可以挡弹，贴近植物后射手会停火啃咬。辣椒僵尸在中场发亮后烧掉一行，尽早击倒它。")
+                    GuideSection(DefenseRule.FINALE.title, "冒险 5-10 和迷你第 20 关的机甲抬头时免伤，低头露出核心时空闲投手会集火。每损失四分之一生命，机甲的外观都会变化。蓄力和滚动期间，寒冰菇在任意行挡火球，火爆辣椒在冰球所在行使用。两张卡都不需要花盆，反制成功多争取 3 秒。")
                     GuideSection("常规关难度与暂停", "简单：32 秒首敌、基础间隔 30 秒；困难：26 秒、25 秒；噩梦：20 秒、21 秒。波次会逐步加快。简单答题暂停，困难/噩梦答题不停战；噩梦答错扣 25 阳光。")
                     GuideSection("经典单位交互", "磁力菇可吸走金属护具与工具；叶子保护伞覆盖周围 3×3 格，能挡蹦极抓取和篮球。屋顶战场会出现投篮、蹦极与僵王博士；夜间墓园会出现夜间专属单位。")
                 }
@@ -155,16 +171,23 @@ private fun GuideListPlant(entry: DefensePlant, selected: Boolean, onClick: () -
 }
 
 @Composable
-private fun GuideListZombie(entry: ZombieKind, selected: Boolean, onClick: () -> Unit) {
+private fun GuideEnemy(type: ZombieKind, unit: DefenseZombieUnit?, modifier: Modifier) {
+    if (unit?.graft != null) Canvas(modifier) {
+        drawGraftZombie(unit, center, size.minDimension * .33f, frame = 0, swimming = type == ZombieKind.DUCK)
+    } else ZombiePortrait(type, modifier)
+}
+
+@Composable
+private fun GuideListZombie(entry: ZombieKind, selected: Boolean, unit: DefenseZombieUnit?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(10.dp))
         .background(if (selected) Color(0xFFFFC65A) else Color(0xFF34486B))
         .clickable(onClick = onClick).padding(horizontal = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        ZombiePortrait(entry, Modifier.size(36.dp))
+        GuideEnemy(entry, unit, Modifier.size(36.dp))
         Column(Modifier.weight(1f)) {
-            Text(entry.title, color = if (selected) Color(0xFF253453) else Color.White,
+            Text(unit?.bud?.graftName() ?: entry.title, color = if (selected) Color(0xFF253453) else Color.White,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("生命 ${entry.health} · 护甲 ${entry.armor}",
+            Text("生命 ${unit?.health ?: entry.health} · 护甲 ${unit?.armor ?: entry.armor}",
                 color = if (selected) Color(0xFF253453) else Color(0xFFD2DFEF), fontSize = 9.sp)
         }
     }
@@ -314,7 +337,7 @@ private fun ZombieKind.guideText() = when (this) {
     ZombieKind.CATAPULT -> "投篮僵尸周期性向前方植物投篮球；叶子保护伞覆盖的植物不会受伤。"
     ZombieKind.GIANT -> "巨人僵尸生命值很高，会挥棒一击摧毁挡路植物；生命降至一半时把小鬼僵尸投进战场。"
     ZombieKind.IMP -> "小鬼僵尸体型小、生命较低但移动很快，常由巨人僵尸召唤。"
-    ZombieKind.BOSS -> "自由白天屋顶的移动首领会投射篮球，半血投出两只小鬼。冒险 5-10 的星轨机甲固定在右侧，低头时可集火。"
+    ZombieKind.BOSS -> "自由白天屋顶的移动首领会投射篮球，半血投出两只小鬼。冒险 5-10 和迷你第 20 关的机甲固定在右侧。低头时可集火，观察顶部血条和倒计时。"
 }
 
 private fun ZombieKind.counterText() = when (behavior) {
