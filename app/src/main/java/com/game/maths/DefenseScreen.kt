@@ -1442,7 +1442,10 @@ private fun DefenseBoard(
             changePaint.alpha = (opacity * 255).toInt()
             drawContext.canvas.nativeCanvas.drawText(label, x, y + font * .36f, changePaint)
         }
-        if (engine.garden?.sideBoard == true) return@Canvas
+        // The direction hint spans the first cell and part of the second.
+        if (engine.garden?.sideBoard == true ||
+            engine.plants.any { it.row == 0 && it.col < 2 } ||
+            engine.zombies.any { it.row == 0 && it.x < 2f }) return@Canvas
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.rgb(37, 52, 83)
             textAlign = Paint.Align.CENTER
