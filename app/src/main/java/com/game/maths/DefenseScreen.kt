@@ -1437,11 +1437,14 @@ private fun DefenseBoard(
             val age = ((engine.sunEffectMs - change.at).toFloat() / SUN_CHANGE_MS).coerceIn(0f, 1f)
             val opacity = min(1f, (1f - age) * 4)
             val label = "☀ " + change.signedAmount()
-            val font = min(cellW, cellH) * .29f
+            val reverse = engine.garden?.reverse == true
+            val deployment = reverse && change.amount < 0
+            val font = min(cellW, cellH) * if (deployment) .248f else .29f
             changePaint.textSize = font
             val half = changePaint.measureText(label) * .5f + font * .4f
-            val x = ((change.col + .5f) * cellW).coerceIn(half, size.width - half)
-            val y = ((change.row + .2f - age * .42f) * cellH).coerceAtLeast(font * .85f)
+            val x = (change.labelColumn(reverse) * cellW).coerceIn(half, size.width - half)
+            val offset = if (deployment) .78f - age * .18f else .2f - age * .42f
+            val y = ((change.row + offset) * cellH).coerceAtLeast(font * .85f)
             drawRoundRect(SpaceNight.copy(alpha = opacity * .94f), Offset(x - half, y - font * .77f),
                 Size(half * 2, font * 1.54f), androidx.compose.ui.geometry.CornerRadius(font * .45f))
             changePaint.color = if (change.amount > 0) android.graphics.Color.rgb(255, 204, 88) else android.graphics.Color.WHITE

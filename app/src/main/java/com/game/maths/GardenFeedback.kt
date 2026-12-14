@@ -6,6 +6,13 @@ internal data class BoardFeedback(val message: String, val cue: BoardCue)
 
 internal fun SunChange.signedAmount() = if (amount > 0) "+$amount" else "−${-amount}"
 
+// Keep the cost on the deployment strip, away from the arriving unit and high spikes.
+internal fun SunChange.labelColumn(reverse: Boolean) = when {
+    !reverse || amount >= 0 || col !in 6..8 -> col + .5f
+    col == 8 -> 6.7f
+    else -> 8.4f
+}
+
 internal fun DefenseEngine.playCell(row: Int, col: Int): BoardFeedback {
     val battle = special
     val vaseCount = battle?.vases?.size

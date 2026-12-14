@@ -10,6 +10,17 @@ import org.junit.Test
 class GardenSunTest {
     private val settings = GameSettings()
 
+    @Test fun deploymentCostLeavesTheNewUnitVisibleAndIncomeStaysOnItsSunflower() {
+        for (col in 6..8) {
+            val change = SunChange(0, col, -100, "", 0L, 325)
+            val x = change.labelColumn(reverse = true)
+            assertTrue(x in 6.5f..8.5f)
+            assertTrue(kotlin.math.abs(x - (col + .5f)) > .85f)
+            assertEquals(col + .5f, change.labelColumn(reverse = false), .001f)
+            assertEquals(4.5f, change.copy(amount = 125, col = 4).labelColumn(reverse = true), .001f)
+        }
+    }
+
     private fun game(key: String): DefenseEngine {
         val level = checkNotNull(GardenLevels.get(key))
         return DefenseEngine(Random(91), level.field, gardenLevel = level).apply { start() }
