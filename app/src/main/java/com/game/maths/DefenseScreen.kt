@@ -966,11 +966,10 @@ private fun DefenseBoard(
                         kotlin.math.abs(point.y - ((it.row + .15f + it.progress.coerceIn(0f, 1f) * .35f) * cellH +
                             engine.battlefield.roofSurfaceOffset(it.col + .5f, cellH))) < cellH * .43f
                 } else null
-                val zombie = if (enabled && star == null && engine.selected == null && !engine.shovelMode) engine.zombies.firstOrNull {
-                    kotlin.math.abs(point.x - it.x * cellW) < cellW * .3f &&
-                        kotlin.math.abs(point.y - ((it.row + .53f) * cellH +
-                            engine.battlefield.roofSurfaceOffset(it.x, cellH))) < cellH * .36f &&
-                        !engine.isFogged(it.row, it.x.toInt().coerceIn(0, 8))
+                val zombie = if (enabled && star == null && engine.selected == null && !engine.shovelMode) engine.zombies.lastOrNull {
+                    !it.underground && it.mowerCrushedMs == 0L && it.swallowedMs == 0L &&
+                        !engine.isFogged(it.row, it.x.toInt().coerceIn(0, 8)) &&
+                        it.pose(cellW, cellH, engine.battlefield, engine.special?.rule == DefenseRule.MINI).contains(point, it)
                 } else null
                 val plant = if (enabled && star == null && zombie == null && engine.selected == null && !engine.shovelMode) {
                     val field = engine.battlefield
@@ -1277,7 +1276,7 @@ private fun DefenseBoard(
                 drawOval(Color(0xAAF5FFFF), c - Offset(.25f * cellW, .04f * cellH),
                     Size(.5f * cellW, .08f * cellH), style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
             } else {
-                drawZombie(unit, cellW, cellH, if (unit.graft == null) frame else (engine.elapsedMs / 16).toInt(),
+                drawZombie(unit, cellW, cellH, engine.elapsedMs,
                     field, engine.special?.rule == DefenseRule.MINI)
             }
         }
@@ -1294,15 +1293,16 @@ private fun DefenseBoard(
             drawCircle(Color(0xFFFFFFBD), r * .3f, point - Offset(.3f * r, .31f * r))
         }
         engine.zombieShots.forEach { shot ->
-            val progress = 1f - shot.remainingMs / shot.durationMs.toFloat()
-            val x = shot.col + .5f + (shot.targetCol - shot.col) * progress
-            val row = shot.row + (shot.targetRow - shot.row) * progress
-            val y = (row + .45f - .7f * 4f * progress * (1f - progress)) * cellH +
-                field.roofSurfaceOffset(x, cellH)
-            drawCircle(Color(0xFF3D3440), min(cellW, cellH) * .15f, Offset(x * cellW, y))
-            drawCircle(Color(0xFFCF7440), min(cellW, cellH) * .12f, Offset(x * cellW, y))
-            drawLine(Color.White.copy(alpha = .8f), Offset(x * cellW - cellW * .04f, y),
-                Offset(x * cellW + cellW * .04f, y), strokeWidth = 1.5f)
+            val ball = shot.ballPosition(cellW, cellH, field, engine.special?.rule == DefenseRule.MINI)
+            val r = cellSize * .117f
+            val seam = Color(0xFF623929)
+            drawCircle(seam, r, ball)
+            drawCircle(Color(0xFFFF984C), r * .86f, ball)
+            rotate(shot.remainingMs * -.50f, ball) {
+                drawLine(seam, ball - Offset(r, 0f), ball + Offset(r, 0f), .12f * r)
+                drawOval(seam, ball - Offset(r*.42f, r*.92f), Size(r*.84f, r*1.84f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(r*.105f))
+            }
         }
         val highlightSun = engine.garden?.awaitingSunAnswer(engine) == true && engine.question == null
         engine.stars.forEach { star ->
@@ -1638,7 +1638,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLadder(center: 
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
-    zombie: DefenseZombieUnit, cellW: Float, cellH: Float, frame: Int, field: DefenseBattlefield, mini: Boolean
+    zombie: DefenseZombieUnit, cellW: Float, cellH: Float, time: Long, field: DefenseBattlefield, mini: Boolean
 ) {
     val surfaceYOffset = field.roofSurfaceOffset(zombie.x, cellH)
     if (zombie.mowerCrushedMs > 0) {
@@ -1661,51 +1661,34 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
             Offset(zombie.x * cellW, (zombie.row + .75f) * cellH + surfaceYOffset))
         return
     }
-    val jump = if (zombie.jumpingMs > 0) sin((1f - zombie.jumpingMs / 800f).coerceIn(0f, 1f) * Math.PI).toFloat() else 0f
-    val bob = if (zombie.type.behavior == ZombieBehavior.AIRBORNE || zombie.type.behavior == ZombieBehavior.BUNGEE)
-        sin(frame * .15f) * .12f else 0f
-    val sizeScale = when (zombie.type) {
-        ZombieKind.GIANT, ZombieKind.BOSS -> .35f
-        ZombieKind.IMP -> .2f
-        else -> .28f
-    }
-    val radius = min(cellW, cellH) * sizeScale * (1f - swallowed * .82f) * if (mini) .6f else 1f
-    val spriteY = (zombie.row + .53f - jump * .45f - bob) * cellH + surfaceYOffset
-    val start = Offset(zombie.x * cellW,
-        if (zombie.type == ZombieKind.BALLOON) spriteY.coerceAtLeast(radius * 1.82f) else spriteY)
+    val pose = zombie.pose(cellW, cellH, field, mini)
+    val radius = pose.radius * (1f - swallowed * .82f)
     val target = Offset((zombie.swallowedByCol + .5f) * cellW,
         (zombie.row + .48f) * cellH + field.roofSurfaceOffset(zombie.swallowedByCol + .5f, cellH))
-    val center = Offset(start.x + (target.x - start.x) * swallowed, start.y + (target.y - start.y) * swallowed)
+    val center = pose.center + (target - pose.center) * swallowed
     val graft = zombie.graft
+    val swimming = zombie.row in field.waterRows
+    val shape = zombie.type.shape
     if (graft != null) {
-        drawGraftZombie(zombie, center, radius, frame, graft.charge, graft.recoil, zombie.row in field.waterRows)
+        drawGraftZombie(zombie, center, radius, (time / 16).toInt(), graft.charge, graft.recoil, swimming)
     } else {
-        val right = zombie.returning || zombie.friendly || zombie.retreating
-        scale(if (right) -1f else 1f, 1f, pivot = center) {
-            drawZombieGlyph(zombie.type, center, radius,
-                poleConsumed = zombie.type.behavior == ZombieBehavior.VAULT && zombie.jumped,
-                armorRemaining = zombie.armor,
-                gearRemoved = zombie.equipmentRemoved,
-                angry = zombie.angry,
-                jumped = zombie.jumped, actionMs = zombie.actionMs, jumpingMs = zombie.jumpingMs,
-                retreating = zombie.retreating, friendly = zombie.friendly, submerged = zombie.diveUnderwater,
-                gearLostMs = zombie.gearLostMs,
-                targetX = if (zombie.targetCol >= 0) zombie.targetCol + .5f - zombie.x else -1f,
-                targetRow = if (zombie.targetRow in 0 until field.rowCount) zombie.targetRow - zombie.row else -1, phase = frame)
+        if (!swimming && zombie.swallowedMs == 0L) {
+            val half = radius * shape.touchWidth * (.74f - .28f * pose.lift)
+            drawOval(Color(0x46203144), Offset(center.x - half, pose.ground - .115f * radius),
+                Size(2f * half, .2f * radius))
         }
-    }
-    if (graft == null && zombie.row in field.waterRows && zombie.type in FLOAT_VARIANT_ZOMBIES) {
-        val ring = Offset(center.x - radius * .78f, center.y + radius * .37f)
-        val ringSize = androidx.compose.ui.geometry.Size(radius * 1.56f, radius * .62f)
-        drawArc(Color(0xFFE8A34D), 0f, 180f, false, ring, ringSize,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(radius * .2f))
-        drawArc(Color(0xFFFFD775), 10f, 160f, false, ring, ringSize,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(radius * .1f))
+        if (zombie.type == ZombieKind.BUNGEE) {
+            val x = center.x + (if (zombie.retreating || zombie.friendly) -.43f else .43f) * radius
+            val end = Offset(x, center.y - 1.30f * radius)
+            drawLine(Color(0xFF253453), Offset(x, 0f), end, .12f * radius)
+            drawLine(StarGold, Offset(x, 0f), end, .051f * radius)
+        }
+        drawZombieArt(zombie.type, center, radius, zombie, time, pose.lift,
+            swimming = swimming && zombie.type in FLOAT_VARIANT_ZOMBIES)
     }
     zombie.capturedPlantType?.let { carried ->
-        val carryBob = sin(frame * .24f) * radius * .08f
-        drawPlantGlyph(carried, Offset(center.x + radius * .15f, center.y + radius * 1.08f + carryBob),
-            radius * .42f, phase = frame)
+        drawPlantGlyph(carried, Offset(center.x - radius * (if (zombie.retreating) -.32f else .32f),
+            center.y + radius * (1.01f + .055f * sin(time * .009f))), radius * .42f, phase = (time / 16).toInt())
     }
     if (zombie.slowedMs > 0 && zombie.swallowedMs <= 0) {
         drawCircle(Color(0x554FC8EE), radius * 1.42f, center)
@@ -1720,13 +1703,15 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius * .05f))
     }
     if (zombie.swallowedMs <= 0) {
-        val startBar = Offset(center.x - radius, center.y + radius * 1.25f)
-        val endBar = startBar + Offset(radius * 2 * zombie.healthFraction, 0f)
+        val halfWidth = if (graft != null) radius else radius * shape.touchWidth.coerceIn(.87f, 1.47f)
+        val startBar = Offset(center.x - halfWidth,
+            if (graft == null) pose.ground + cellH * .052f else center.y + radius * 1.25f)
+        val endBar = startBar + Offset(halfWidth * 2 * zombie.healthFraction, 0f)
         val barHeight = maxOf(2f, radius * .095f)
-        drawLine(Color(0xFF34415B), startBar, startBar + Offset(2 * radius, 0f), barHeight)
+        drawLine(Color(0xFF34415B), startBar, startBar + Offset(2 * halfWidth, 0f), barHeight)
         drawLine(if (zombie.friendly) OrbitMint else DangerCoral, startBar, endBar, barHeight)
         if (zombie.armor > 0) {
-            val width = 2 * radius * zombie.armor / zombie.spawnHealth.coerceAtLeast(1)
+            val width = 2 * halfWidth * zombie.armor / zombie.spawnHealth.coerceAtLeast(1)
             drawLine(StarGold, endBar - Offset(width, 0f), endBar, barHeight)
         }
     }

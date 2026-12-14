@@ -23,12 +23,19 @@ private val amber = Color(0xFFFFBC50)
 private val hot = Color(0xFFFF653E)
 private val cyan = Color(0xFF63EBFF)
 
+internal fun mechShell(stage: Int) = when (stage) {
+    1 -> enamel
+    2 -> Color(0xFF7493AD)
+    3 -> Color(0xFF907C79)
+    else -> Color(0xFFAD5944)
+}
+
 private fun smoothTravel(ms: Long): Float {
     val t = (ms / 540f).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
 }
 
-/** Stationary roof finale only. Keep the free-play walker on its own small sprite. */
+/** The roof rig crouches over a fixed impact point. The free-play rig has its own gait. */
 internal fun DrawScope.drawFinaleMech(boss: RoofMech, now: Long, w: Float, h: Float) {
     // The counter extends exposedMs, but must never restart the descent animation.
     val bow = if (boss.vulnerable)
@@ -39,12 +46,7 @@ internal fun DrawScope.drawFinaleMech(boss: RoofMech, now: Long, w: Float, h: Fl
     val idle = .025f * pulse * (1f - bow)
     val unit = min(.94f * w, 1.08f * h)
     val phase = boss.phase
-    val shell = when (phase) {
-        1 -> enamel
-        2 -> Color(0xFF7493AD)
-        3 -> Color(0xFF907C79)
-        else -> Color(0xFFAD5944)
-    }
+    val shell = mechShell(phase)
     val hip = Offset((8f + .12f * bow) * w, (2.38f + idle + 1.04f * bow) * h)
     // Every lobbed shot aimed at the mech lands at (7.9, 2.5).
     val head = Offset((8.03f - .13f * bow) * w + .065f * recoil * unit,
@@ -55,11 +57,21 @@ internal fun DrawScope.drawFinaleMech(boss: RoofMech, now: Long, w: Float, h: Fl
         val knee = Offset((8f + side * (.49f + .18f * bow)) * w, (3.38f + .6f * bow) * h)
         val pivot = hip + Offset(side * .24f * unit, 0f)
         piston(pivot, knee, unit)
+        val thigh = pivot + (knee - pivot) * .66f
+        drawLine(joint, pivot, thigh, .44f * unit, StrokeCap.Round)
+        drawLine(gunmetal, pivot, thigh, .35f * unit, StrokeCap.Round)
+        drawLine(shell, pivot, thigh, .24f * unit, StrokeCap.Round)
         piston(knee, foot, unit)
         if (side < 0 || phase < 3) {
             drawLine(shell, knee, foot, unit * .36f, StrokeCap.Round)
             drawLine(rim, knee - Offset(.12f * unit, 0f), foot - Offset(.12f * unit, 0f),
                 unit * .04f, StrokeCap.Round)
+        } else {
+            // A torn insulated cable remains after the right greave is knocked off.
+            val cable = knee + (foot - knee) * .56f + Offset(.16f * unit, 0f)
+            drawLine(joint, knee, cable, .11f * unit, StrokeCap.Round)
+            drawLine(hot, knee, cable, .046f * unit, StrokeCap.Round)
+            drawCircle(amber, .038f * unit, cable)
         }
         drawCircle(joint, .25f * unit, knee)
         drawCircle(gunmetal, .20f * unit, knee)
@@ -73,8 +85,12 @@ internal fun DrawScope.drawFinaleMech(boss: RoofMech, now: Long, w: Float, h: Fl
         }
     }
     // The waist sinks as the knees spread. The cylinder shortens behind the opened jaw.
-    drawLine(joint, hip, head, .94f * unit, StrokeCap.Round)
-    drawLine(gunmetal, hip, head, .78f * unit, StrokeCap.Round)
+    drawLine(joint, hip, head, 1.12f * unit, StrokeCap.Round)
+    drawLine(gunmetal, hip, head, .98f * unit, StrokeCap.Round)
+    drawRoundRect(joint, hip - Offset(.61f, .50f) * unit, Size(1.22f * unit, .72f * unit),
+        CornerRadius(.23f * unit))
+    drawRoundRect(shell, hip - Offset(.55f, .44f) * unit, Size(1.10f * unit, .60f * unit),
+        CornerRadius(.18f * unit))
     for (i in 0..2) {
         val c = hip + Offset(0f, .04f - i * .19f) * unit
         drawLine(joint, c - Offset(.30f * unit, 0f), c + Offset(.30f * unit, 0f), unit * .115f, StrokeCap.Round)
@@ -87,14 +103,21 @@ internal fun DrawScope.drawFinaleMech(boss: RoofMech, now: Long, w: Float, h: Fl
         val claw = Offset((8f + side * .69f) * w, (2.73f - 1.21f * bow + idle) * h)
         piston(hip, elbow, unit * .83f)
         piston(elbow, claw, unit * .83f)
-        drawCircle(joint, .22f * unit, elbow)
-        drawCircle(shell, .17f * unit, elbow)
-        drawCircle(amber, .08f * unit, elbow)
+        val gauntlet = claw + (elbow - claw) * .45f
+        drawLine(joint, gauntlet, claw, .42f * unit, StrokeCap.Round)
+        drawLine(shell, gauntlet, claw, .32f * unit, StrokeCap.Round)
+        drawCircle(joint, .27f * unit, elbow)
+        drawCircle(shell, .21f * unit, elbow)
+        drawCircle(gunmetal, .14f * unit, elbow)
+        drawCircle(if (phase == 4) hot else amber, .086f * unit, elbow)
         val reach = .23f * unit * (1f - 2f * bow)
         for (finger in -1..1 step 2) {
             val tip = claw + Offset(finger * unit * .13f, reach)
-            drawLine(joint, claw, tip, .17f * unit, StrokeCap.Round)
-            drawLine(amber, claw, tip, .09f * unit, StrokeCap.Round)
+            val hook = tip + Offset(-finger * .07f * unit, reach * .37f)
+            drawLine(joint, claw, tip, .20f * unit, StrokeCap.Round)
+            drawLine(joint, tip, hook, .15f * unit, StrokeCap.Round)
+            drawLine(amber, claw, tip, .105f * unit, StrokeCap.Round)
+            drawLine(amber, tip, hook, .065f * unit, StrokeCap.Round)
         }
         drawCircle(joint, .16f * unit, claw)
         drawCircle(shell, .1f * unit, claw)
@@ -104,7 +127,7 @@ internal fun DrawScope.drawFinaleMech(boss: RoofMech, now: Long, w: Float, h: Fl
         rotate(-13f * bow + 4f * recoil, Offset.Zero)
         scale(unit, unit, Offset.Zero)
     }) {
-        drawCockpit(boss, shell, bow, pulse, flash)
+        drawMechCabin(phase, pulse, bow, flash, boss.staggerMs > 0, boss.vulnerable)
     }
     if (phase >= 3) drawExhaust(head, unit, now, phase == 4)
 }
@@ -115,69 +138,149 @@ private fun DrawScope.piston(a: Offset, b: Offset, unit: Float) {
     drawLine(gunmetal, a, a + (b - a) * .45f, .24f * unit, StrokeCap.Round)
 }
 
-/** Local coordinates in units of the head radius. The pilot stays in the same seat
- * while the two halves of the protective mask separate to expose the amber target. */
-private fun DrawScope.drawCockpit(boss: RoofMech, shell: Color, bow: Float, pulse: Float, flash: Float) {
-    val phase = boss.phase
-    val stunned = boss.staggerMs > 0
+// Fixed local contours. Both rigs carry the same star crest and the same pilot.
+private object CabinArt {
+    val crest = Path().apply {
+        moveTo(0f, -.15f)
+        lineTo(.046f, -.05f)
+        lineTo(.16f, 0f)
+        lineTo(.046f, .05f)
+        lineTo(0f, .15f)
+        lineTo(-.046f, .05f)
+        lineTo(-.16f, 0f)
+        lineTo(-.046f, -.05f)
+        close()
+    }
+    val brow = Path().apply {
+        moveTo(-.76f, .43f)
+        quadraticTo(-.65f, 0f, -.27f, 0f)
+        lineTo(.25f, 0f)
+        quadraticTo(.68f, 0f, .76f, .43f)
+        lineTo(.54f, .53f)
+        lineTo(0f, .60f)
+        lineTo(-.57f, .53f)
+        close()
+    }
+    val fracture = Path().apply {
+        moveTo(.31f, 0f)
+        lineTo(.23f, .15f)
+        lineTo(.43f, .19f)
+        lineTo(.32f, .37f)
+        lineTo(.50f, .53f)
+    }
+    val fringe = Path().apply {
+        moveTo(-.37f, -.15f)
+        lineTo(-.43f, -.36f)
+        lineTo(-.25f, -.33f)
+        lineTo(-.28f, -.49f)
+        lineTo(-.065f, -.40f)
+        lineTo(.08f, -.56f)
+        lineTo(.13f, -.4f)
+        lineTo(.32f, -.48f)
+        lineTo(.31f, -.32f)
+        lineTo(.44f, -.30f)
+        lineTo(.34f, -.14f)
+        lineTo(.14f, -.29f)
+        lineTo(.05f, -.20f)
+        lineTo(-.11f, -.30f)
+        close()
+    }
+}
+
+private fun DrawScope.drawPilot(phase: Int, pulse: Float, stunned: Boolean, flash: Float) {
+    val mint = Color(0xFFA9DC90)
+    val shadow = Color(0xFF62A580)
+    val strained = phase >= 3 || stunned || flash > .4f
+    // The driver sits behind the retractable jaw, with both hands on the controls.
+    drawOval(joint, Offset(-.39f, .20f), Size(.78f, .36f))
+    drawOval(rim, Offset(-.32f, .24f), Size(.64f, .28f))
+    for (side in -1..1 step 2) {
+        val grip = Offset(side * .27f, .39f)
+        drawLine(joint, grip, Offset(.16f * side, .52f), .086f, StrokeCap.Round)
+        drawCircle(joint, .097f, grip)
+        drawCircle(mint, .069f, grip)
+    }
+    withTransform({ translate(-.025f, .018f * pulse) }) {
+        drawCircle(joint, .42f, Offset.Zero)
+        drawCircle(shadow, .39f, Offset.Zero)
+        drawOval(mint, Offset(-.38f, -.34f), Size(.70f, .65f))
+        drawPath(CabinArt.fringe, rim)
+        drawPath(CabinArt.fringe, joint, style = Stroke(.032f, join = StrokeJoin.Round))
+        for (side in -1..1 step 2) {
+            val ear = Offset(.395f * side, .013f)
+            drawRoundRect(joint, ear - Offset(.083f, .138f), Size(.166f, .276f), CornerRadius(.072f))
+            drawCircle(amber, .050f, ear)
+            val eye = Offset(.173f * side - .034f, -.056f)
+            drawCircle(joint, .183f, eye)
+            drawCircle(amber, .151f, eye)
+            drawCircle(Color(0xFFFFF7DB), .126f, eye)
+            if (flash > .45f || stunned) {
+                for (s in -1..1 step 2) {
+                    drawLine(joint, eye + Offset(.072f * side, .063f * s), eye - Offset(.049f * side, 0f),
+                        .036f, StrokeCap.Round)
+                }
+            } else {
+                val pupil = eye + Offset(-.037f, .012f)
+                drawCircle(joint, if (strained) .047f else .076f, pupil)
+                drawCircle(Color.White, .023f, pupil - Offset(.02f, .025f))
+                val brow = if (strained) .04f else -.04f
+                drawLine(joint, eye + Offset(.10f * side, -.12f + brow),
+                    eye - Offset(.09f * side, .12f + brow), .044f, StrokeCap.Round)
+            }
+        }
+        if (strained) {
+            drawOval(joint, Offset(-.15f, .135f), Size(.17f, .145f))
+            drawOval(hot, Offset(-.115f, .217f), Size(.105f, .052f))
+        } else {
+            drawRoundRect(joint, Offset(-.206f, .132f), Size(.29f, .106f), CornerRadius(.05f))
+            drawRoundRect(Color.White, Offset(-.17f, .145f), Size(.087f, .055f), CornerRadius(.013f))
+        }
+        drawLine(joint, Offset(.38f, .09f), Offset(.21f, .188f), .036f, StrokeCap.Round)
+        drawCircle(joint, .047f, Offset(.175f, .188f))
+    }
+}
+
+internal fun DrawScope.drawMechCabin(
+    phase: Int, pulse: Float, bow: Float = 0f, flash: Float = 0f,
+    stunned: Boolean = false, vulnerable: Boolean = false
+) {
+    val shell = mechShell(phase)
     val lamp = when {
         stunned -> cyan
         phase == 4 -> hot
-        boss.vulnerable -> amber
+        vulnerable -> amber
         else -> cyan
     }
     drawCircle(joint, .82f, Offset.Zero)
     drawCircle(gunmetal, .75f, Offset.Zero)
-    drawCircle(if (boss.vulnerable) Color(0xFF8B3D29) else joint, .65f, Offset.Zero)
+    drawCircle(if (vulnerable) Color(0xFF8B3D29) else joint, .67f, Offset.Zero)
     drawCircle(lamp, .61f, Offset.Zero, style = Stroke(.055f))
-    drawCircle(Color(0xFF34637A), .52f, Offset.Zero)
-    // Mint-green pilot with dark earcups, glancing down the lanes to the left.
-    val face = Offset(-.035f, .025f + pulse * .014f)
-    drawCircle(joint, .42f, face)
-    drawCircle(Color(0xFF9BBA78), .38f, face)
-    drawCircle(Color(0xFFBFD889), .336f, face - Offset(.028f, .036f))
-    for (sign in -1..1 step 2) {
-        val ear = face + Offset(.37f * sign, .018f)
-        drawRoundRect(joint, ear - Offset(.082f, .145f), Size(.164f, .29f), CornerRadius(.07f))
-        drawCircle(amber, .048f, ear)
-        val eye = face + Offset(.135f * sign, -.06f)
-        if (flash > .5f || stunned) {
-            drawLine(joint, eye + Offset(.072f * sign, -.064f), eye - Offset(.048f * sign, 0f), .036f, StrokeCap.Round)
-            drawLine(joint, eye + Offset(.072f * sign, .064f), eye - Offset(.048f * sign, 0f), .036f, StrokeCap.Round)
-        } else {
-            drawOval(Color.White, eye - Offset(.121f, .144f), Size(.242f, .288f))
-            drawCircle(joint, .075f, eye - Offset(.038f, -.012f))
-            drawCircle(Color.White, .023f, eye - Offset(.052f, .019f))
-            val slope = if (phase >= 3) .048f else -.06f
-            drawLine(joint, eye + Offset(.082f * sign, -.126f + slope),
-                eye - Offset(.095f * sign, .126f + slope), .037f, StrokeCap.Round)
-        }
-    }
-    drawOval(joint, face + Offset(-.104f, .122f), Size(.16f, if (phase >= 3 || stunned) .14f else .07f))
-    drawArc(rim.copy(alpha = .85f), 206f, 59f, false, Offset(-.48f, -.48f), Size(.96f, .96f),
+    drawCircle(Color(0xFF34637A), .565f, Offset.Zero)
+    drawPilot(phase, pulse, stunned, flash)
+    drawArc(rim.copy(alpha = .85f), 200f, 46f, false, Offset(-.537f, -.537f), Size(1.074f, 1.074f),
         style = Stroke(.036f, cap = StrokeCap.Round))
 
-    val top = -.81f - bow * .41f
-    val bottom = .14f + bow * .49f
-    // A low brow and a slotted chin make a closed, armoured face while upright.
-    val brow = Path().apply {
-        moveTo(-.78f, top + .48f)
-        quadraticTo(-.62f, top - .05f, -.22f, top)
-        lineTo(.27f, top)
-        quadraticTo(.65f, top, .76f, top + .48f)
-        lineTo(.56f, top + .63f)
-        lineTo(0f, top + .71f)
-        lineTo(-.60f, top + .60f)
-        close()
+    val top = -.85f - bow * .37f
+    val bottom = .296f + bow * .335f
+    withTransform({ translate(0f, top) }) {
+        drawPath(CabinArt.brow, shell)
+        drawPath(CabinArt.brow, joint, style = Stroke(.063f, join = StrokeJoin.Round))
+        drawLine(rim, Offset(-.28f, .09f), Offset(.12f, .09f), .039f, StrokeCap.Round)
+        drawLine(joint, Offset(-.53f, .351f), Offset(.53f, .351f), .135f, StrokeCap.Round)
+        drawLine(lamp, Offset(-.53f, .351f), Offset(.53f, .351f), .056f, StrokeCap.Round)
+        withTransform({ translate(0f, .351f) }) {
+            drawCircle(joint, .215f, Offset.Zero)
+            drawCircle(gunmetal, .177f, Offset.Zero)
+            drawPath(CabinArt.crest, amber)
+        }
+        if (phase >= 2) {
+            drawPath(CabinArt.fracture, joint, style = Stroke(.072f, join = StrokeJoin.Round))
+            if (phase >= 3) drawPath(CabinArt.fracture, hot, style = Stroke(.032f))
+        }
     }
-    drawPath(brow, shell)
-    drawPath(brow, joint, style = Stroke(.058f, join = StrokeJoin.Round))
-    drawLine(rim, Offset(-.27f, top + .10f), Offset(.12f, top + .10f), .039f, StrokeCap.Round)
-    drawRoundRect(joint, Offset(-.23f, top + .235f), Size(.46f, .22f), CornerRadius(.105f))
-    drawLine(lamp, Offset(-.126f, top + .345f), Offset(.126f, top + .345f), .095f, StrokeCap.Round)
-    drawRoundRect(joint, Offset(-.77f, bottom), Size(1.54f, .62f), CornerRadius(.20f))
-    drawRoundRect(shell, Offset(-.70f, bottom + .064f), Size(1.40f, .49f), CornerRadius(.157f))
-    drawRoundRect(joint, Offset(-.47f, bottom + .132f), Size(.94f, .35f), CornerRadius(.105f))
+    drawRoundRect(joint, Offset(-.735f, bottom), Size(1.47f, .55f), CornerRadius(.20f))
+    drawRoundRect(shell, Offset(-.675f, bottom + .057f), Size(1.35f, .43f), CornerRadius(.15f))
+    drawRoundRect(joint, Offset(-.47f, bottom + .107f), Size(.94f, .33f), CornerRadius(.105f))
     for (i in -2..2) {
         val x = i * .172f
         if (phase >= 3 && i >= 1) {
@@ -192,22 +295,11 @@ private fun DrawScope.drawCockpit(boss: RoofMech, shell: Color, bow: Float, puls
         drawCircle(if (side > 0 && phase >= 3) hot else amber, .114f, axis)
         drawCircle(gunmetal, .046f, axis)
     }
-    if (phase >= 2) {
-        val crack = Path().apply {
-            moveTo(.32f, top)
-            lineTo(.23f, top + .18f)
-            lineTo(.43f, top + .20f)
-            lineTo(.31f, top + .43f)
-            lineTo(.55f, top + .60f)
-        }
-        drawPath(crack, joint, style = Stroke(.067f, join = StrokeJoin.Round))
-        if (phase >= 3) drawPath(crack, hot, style = Stroke(.028f))
-    }
     if (phase == 4) {
-        drawLine(joint, Offset(-.59f, bottom + .11f), Offset(-.37f, bottom + .60f), .10f, StrokeCap.Round)
-        drawLine(amber, Offset(-.59f, bottom + .11f), Offset(-.37f, bottom + .60f), .037f)
+        drawLine(joint, Offset(-.59f, bottom + .11f), Offset(-.37f, bottom + .51f), .10f, StrokeCap.Round)
+        drawLine(amber, Offset(-.59f, bottom + .11f), Offset(-.37f, bottom + .51f), .037f)
     }
-    if (boss.vulnerable) {
+    if (vulnerable) {
         // A segmented ring marks the open cockpit independently of the orb colour.
         val radius = .70f + .025f * pulse
         val ring = if (stunned) cyan else amber

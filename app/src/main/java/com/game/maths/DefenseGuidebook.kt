@@ -96,7 +96,7 @@ internal fun DefenseGuidebook(
                     GuideSection("克制与限制", plant.counterText())
                 } else if (tab == 1) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                        GuideEnemy(zombie, active, Modifier.size(72.dp))
+                        GuideEnemy(zombie, active, Modifier.size(112.dp, 84.dp), animate = true)
                         Column {
                             Text(graft?.graftName() ?: zombie.title, color = Color(0xFF253453), fontSize = 23.sp, fontWeight = FontWeight.Black)
                             Text(if (graft != null) "植物僵尸 · ${zombie.title}" else zombie.roleLabel(), color = Color(0xFF4D6681), fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -172,10 +172,10 @@ private fun GuideListPlant(entry: DefensePlant, selected: Boolean, onClick: () -
 }
 
 @Composable
-private fun GuideEnemy(type: ZombieKind, unit: DefenseZombieUnit?, modifier: Modifier) {
+private fun GuideEnemy(type: ZombieKind, unit: DefenseZombieUnit?, modifier: Modifier, animate: Boolean = false) {
     if (unit?.graft != null) Canvas(modifier) {
         drawGraftZombie(unit, center, size.minDimension * .33f, frame = 0, swimming = type == ZombieKind.DUCK)
-    } else ZombiePortrait(type, modifier)
+    } else ZombiePortrait(type, modifier, animate)
 }
 
 @Composable
@@ -317,14 +317,14 @@ private fun ZombieKind.guideText() = when (this) {
     ZombieKind.SHELL -> "路障僵尸的路障提供额外耐久，先于本体承受伤害。路障不是金属，磁力菇无法吸走；被击碎后只剩普通僵尸。"
     ZombieKind.VAULT -> "撑杆僵尸会跳过遇到的第一个植物，落地后失去撑杆并以普通速度前进。"
     ZombieKind.HEAVY -> "铁桶僵尸的铁桶提供大量额外耐久；铁桶可被打掉，也可被磁力菇吸走。"
-    ZombieKind.DASHER -> "本项目原创单位。旗帜僵尸领头后，它才会随大波登场并快速沿行推进。"
+    ZombieKind.DASHER -> "旗帜僵尸领头后，它会随大波登场，沿这一行快速推进。"
     ZombieKind.NEWSPAPER -> "读报僵尸先由报纸吸收伤害；报纸被打掉后会停顿片刻，再进入愤怒状态并加速。报纸不是金属。"
     ZombieKind.SCREEN -> "铁门僵尸的金属铁门先承受普通豌豆伤害；大喷菇、投手、地刺和爆炸可绕过铁门直接伤本体，磁力菇能吸走铁门。夜间墓园会出现它。"
     ZombieKind.FOOTBALL -> "橄榄球僵尸移动很快，头盔提供额外耐久；头盔可被打掉或被磁力菇吸走。"
     ZombieKind.DANCER -> "舞王僵尸会跳舞并定期召唤同一行的伴舞；夜间墓园会出现它。"
     ZombieKind.BACKUP -> "伴舞僵尸跟随舞王僵尸出现；本模式沿普通路线推进。"
     ZombieKind.DUCK -> "鸭子救生圈僵尸只能在水面行进，是水路的基础僵尸。"
-    ZombieKind.SNORKEL -> "潜水僵尸在水中潜行，普通直线豌豆无法命中；投手、范围攻击等仍可攻击它。"
+    ZombieKind.SNORKEL -> "潜行时只露出呼吸管和面镜上沿，普通直线豌豆打不到它。停下吃植物时会浮出水面。"
     ZombieKind.ZAMBONI -> "冰车僵尸以高耐久快速碾过植物；普通地刺会与它同归于尽，地刺王能摧毁它并保留下来。"
     ZombieKind.BOBSLED -> "雪橇僵尸小队沿冰车留下的冰道高速滑行；本模式将小队合并为一个高耐久单位，只会在冰道生成。"
     ZombieKind.DOLPHIN -> "海豚骑士僵尸会跃过第一个植物；失去海豚后速度降至普通僵尸水平。"
@@ -336,7 +336,7 @@ private fun ZombieKind.guideText() = when (this) {
     ZombieKind.BUNGEE -> "蹦极僵尸从空中垂下并抓走一株植物，然后飞回；叶子保护伞覆盖时会挡住它。"
     ZombieKind.LADDER -> "扶梯僵尸把梯子架在坚果墙、高坚果或南瓜头上。其他植物照常啃咬，磁力菇能移走梯子。"
     ZombieKind.CATAPULT -> "投篮僵尸周期性向前方植物投篮球；叶子保护伞覆盖的植物不会受伤。"
-    ZombieKind.GIANT -> "巨人僵尸生命值很高，会挥棒一击摧毁挡路植物；生命降至一半时把小鬼僵尸投进战场。"
+    ZombieKind.GIANT -> "巨人僵尸能一击摧毁挡路的植物。生命降至一半时，会把背上的小鬼僵尸投进战场。"
     ZombieKind.IMP -> "小鬼僵尸体型小、生命较低但移动很快，常由巨人僵尸召唤。"
     ZombieKind.BOSS -> "自由白天屋顶的移动首领会投射篮球，半血投出两只小鬼。冒险 5-10 和迷你第 20 关的机甲固定在右侧。低头时可集火，观察顶部血条和倒计时。"
 }

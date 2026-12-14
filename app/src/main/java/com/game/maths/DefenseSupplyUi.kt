@@ -276,7 +276,7 @@ internal fun DrawScope.drawSpecialBoard(battle: SpecialBattle, game: DefenseEngi
         drawLine(ink, c - Offset(.21f * r, .34f * r), c + Offset(.21f * r, -.34f * r), .05f * r, StrokeCap.Round)
         if (game.plants.any { it.type == DefensePlant.PLANTERN && abs(it.row - vase.row) <= 2 && abs(it.col - vase.col) <= 2 }) {
             if (vase.card != null) drawPlantGlyph(vase.card, c, r * .21f)
-            else drawZombieGlyph(vase.enemy, c, r * .19f)
+            else drawZombieArt(vase.enemy, c, r * .23f / maxOf(vase.enemy.shape.top, vase.enemy.shape.width))
         } else {
             drawCircle(ink, .13f * r, c, style = Stroke(.05f * r))
             drawCircle(Color.White, .05f * r, c)

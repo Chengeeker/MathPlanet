@@ -143,7 +143,7 @@ internal enum class ZombieKind(
     SHELL("路障僵尸", 190, 370, .22f, 1_000, ZombieBehavior.ARMOR),
     VAULT("撑杆僵尸", 335, 0, .36f, 1_000, ZombieBehavior.VAULT),
     HEAVY("铁桶僵尸", 190, 1_100, .18f, 1_000, ZombieBehavior.ARMOR),
-    DASHER("高速僵尸（本项目原创）", 190, 0, .48f, 1_000, ZombieBehavior.FAST),
+    DASHER("高速僵尸", 190, 0, .48f, 1_000, ZombieBehavior.FAST),
     NEWSPAPER("读报僵尸", 190, 150, .22f, 1_000, ZombieBehavior.RAGE),
     SCREEN("铁门僵尸", 190, 1_100, .22f, 1_000, ZombieBehavior.SHIELD),
     FOOTBALL("橄榄球僵尸", 190, 1_500, .40f, 1_000, ZombieBehavior.FAST),
@@ -233,6 +233,11 @@ internal data class DefenseZombieUnit(
     var graft: GraftAttack? = null
 ) {
     val bud get() = graft?.type
+    // Presentation only. Lane ownership and combat keep their original timing.
+    var animationMs = 0L
+    var jumpStartX = x
+    var jumpDurationMs = jumpingMs
+    var biting = false
     val totalHealth get() = health + armor
     var spawnHealth = totalHealth
     val healthFraction get() = (totalHealth.toFloat() / spawnHealth.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -282,7 +287,8 @@ internal val DefenseExplosion.mowerX: Float
 
 internal data class DefenseZombieShot(
     val row: Int, val col: Int, val targetRow: Int, val targetCol: Int,
-    var remainingMs: Long = 650L, val durationMs: Long = 650L, val damage: Int = 160
+    var remainingMs: Long = 650L, val durationMs: Long = 650L, val damage: Int = 160,
+    val launchX: Float = col + .5f, val source: ZombieKind = ZombieKind.CATAPULT
 )
 internal data class DefenseQuestion(
     val problem: MathProblem, val starId: Long, val row: Int, val col: Int,
@@ -1228,6 +1234,8 @@ internal class DefenseEngine(
         zombie.stunnedMs = (zombie.stunnedMs - dt).coerceAtLeast(0L)
         zombie.slowedMs = (zombie.slowedMs - dt).coerceAtLeast(0L)
         if (frozen) return
+        zombie.animationMs += if (zombie.slowedMs > 0) dt / 2 else dt
+        zombie.biting = false
         zombie.specialMs += dt
         if (zombie.friendly) {
             val target = zombies.firstOrNull { !it.friendly && it.row == zombie.row && it.x < zombie.x }
@@ -1273,7 +1281,7 @@ internal class DefenseEngine(
                         zombie.targetCol = target.col
                         zombie.actionMs = 550L
                         zombieShots += DefenseZombieShot(zombie.row, zombie.x.toInt().coerceIn(0, 8),
-                            target.row, target.col, damage = 240)
+                            target.row, target.col, damage = 240, launchX = zombie.x, source = zombie.type)
                     }
                 }
             }
@@ -1285,7 +1293,7 @@ internal class DefenseEngine(
                         zombie.targetRow = target.row
                         zombie.targetCol = target.col
                         zombieShots += DefenseZombieShot(zombie.row, zombie.x.toInt().coerceIn(0, 8),
-                            target.row, target.col)
+                            target.row, target.col, launchX = zombie.x, source = zombie.type)
                     }
             }
             ZombieBehavior.YETI -> if (zombie.specialMs >= 10_000L) zombie.retreating = true
@@ -1407,6 +1415,7 @@ internal class DefenseEngine(
             (zombie.type.behavior == ZombieBehavior.POGO && zombie.jumpingMs == 0L ||
                 zombie.type.behavior != ZombieBehavior.POGO && !zombie.jumped)
         if (frontPlant != null && !waitingToJump) {
+            zombie.biting = true
             // Split coarse damage into five smaller chew ticks while keeping roughly the same DPS.
             val biteIntervalMs = (zombie.type.biteMs / 5L).coerceAtLeast(1L)
             zombie.biteElapsedMs += dt
@@ -1445,8 +1454,10 @@ internal class DefenseEngine(
                 }
             }
         } else if (waitingToJump) {
+            zombie.jumpStartX = zombie.x
             zombie.x = frontPlant.col - .6f
             zombie.jumpingMs = if (zombie.type.behavior == ZombieBehavior.POGO) 700L else 560L
+            zombie.jumpDurationMs = zombie.jumpingMs
             zombie.actionMs = zombie.jumpingMs
             if (zombie.type.behavior != ZombieBehavior.POGO) zombie.jumped = true
             if (zombie.type == ZombieKind.DOLPHIN) zombie.equipmentRemoved = true
