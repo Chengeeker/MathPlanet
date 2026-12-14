@@ -1193,10 +1193,12 @@ private fun DefenseBoard(
                 shot.targetKind == PlantKind.PIERCE -> Color(0xFFB6E878)
                 shot.targetKind == PlantKind.STAR_SHOT -> StarGold
                 shot.targetKind == PlantKind.CATTAIL -> Color(0xFF65D9D0)
+                shot.highSpike -> Color(0xFFFFED91)
                 else -> Color(0xFF72C94A)
             }
             var pointX = shot.x * cellW
-            var launchY = 0f
+            val spikeLift = if (shot.highSpike) (BALLOON_LANE_Y - .5f) * cellH else 0f
+            var launchY = spikeLift
             var scoopWeight = 0f
             if (shot.targetKind == PlantKind.LOB || shot.targetKind == PlantKind.LOB_SLOW) {
                 // Blend the draw position from the scoop into the existing hit path.
@@ -1218,8 +1220,8 @@ private fun DefenseBoard(
                     val source = 1L shl (shot.sourceRow * 9 + shot.sourceCol)
                     val r = cellSize * BATTLE_PLANT_RADIUS
                     pointX += ((shot.sourceCol + .5f - shot.launchX) * cellW + lip.x * r * shot.direction) * weight
-                    launchY = ((shot.sourceRow - shot.lane + .03f) * cellH +
-                        lip.y * r + plantStackOffset(1, baseAt(source)) * cellSize) * weight
+                    launchY += ((shot.sourceRow - shot.lane + .03f) * cellH +
+                        lip.y * r + plantStackOffset(1, baseAt(source)) * cellSize - spikeLift) * weight
                 }
             }
             val point = Offset(pointX, (shot.lane + .5f - shot.arcOffsetCells) * cellH + launchY +
@@ -1234,7 +1236,8 @@ private fun DefenseBoard(
                 drawLobFruit(shot.sourceType, point, flightRadius + (loaded - flightRadius) * scoopWeight,
                     shot.flightElapsedMs * .26f * shot.direction, shot.butter)
             } else if (shot.homing || shot.sourceType == DefensePlant.CACTUS) {
-                val angle = atan2((shot.targetLane - shot.lane) * cellH, (shot.targetX - shot.x) * cellW)
+                val angle = if (shot.homing) atan2((shot.targetLane - shot.lane) * cellH,
+                    (shot.targetX - shot.x) * cellW) else 0f
                 val length = min(cellW, cellH) * if (shot.homing) .27f else .2f
                 val halfWidth = length * .35f
                 val dx = cos(angle) * length
@@ -1556,7 +1559,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlant(
         else -> true
     }
     fun DrawScope.glyph() = drawPlantGlyph(plant.type, center, radius, biteProgress, actionProgress,
-        frame, ready, mature = plant.mature, scared = plant.frightened, covered = enclosesPlant)
+        frame, ready, mature = plant.mature, scared = plant.frightened, covered = enclosesPlant,
+        stretch = plant.stretch)
     if (plant.facingLeft) scale(-1f, 1f, pivot = center) { glyph() } else glyph()
     if (plant.transformingMs > 0L) {
         val progress = (1f - plant.transformingMs / 800f).coerceIn(0f, 1f)
@@ -1649,25 +1653,22 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
     }
     val swallowed = if (zombie.swallowedMs > 0)
         (1f - zombie.swallowedMs / CHOMPER_BITE_MS.toFloat()).coerceIn(0f, 1f) else 0f
+    val pose = zombie.pose(cellW, cellH, field, mini)
     if (zombie.underground) {
-        drawCircle(Color(0xFF795E48), min(cellW, cellH) * .15f,
-            Offset(zombie.x * cellW, (zombie.row + .77f) * cellH + surfaceYOffset))
-        drawCircle(Color(0xFFA17B57), min(cellW, cellH) * .09f,
-            Offset(zombie.x * cellW, (zombie.row + .75f) * cellH + surfaceYOffset))
+        drawZombieArt(zombie.type, pose.center, pose.radius, zombie, time)
         return
     }
-    val pose = zombie.pose(cellW, cellH, field, mini)
     val radius = pose.radius * (1f - swallowed * .82f)
     val target = Offset((zombie.swallowedByCol + .5f) * cellW,
         (zombie.row + .48f) * cellH + field.roofSurfaceOffset(zombie.swallowedByCol + .5f, cellH))
     val center = pose.center + (target - pose.center) * swallowed
     val graft = zombie.graft
     val swimming = zombie.row in field.waterRows
-    val shape = zombie.type.shape
+    val shape = zombie.bodyShape
     if (graft != null) {
         drawGraftZombie(zombie, center, radius, (time / 16).toInt(), graft.charge, graft.recoil, swimming)
     } else {
-        if (!swimming && zombie.swallowedMs == 0L) {
+        if (!swimming && zombie.swallowedMs == 0L && zombie.emergingMs == 0L) {
             val half = radius * shape.touchWidth * (.74f - .28f * pose.lift)
             drawOval(Color(0x46203144), Offset(center.x - half, pose.ground - .115f * radius),
                 Size(2f * half, .2f * radius))
@@ -1678,8 +1679,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
             drawLine(Color(0xFF253453), Offset(x, 0f), end, .12f * radius)
             drawLine(StarGold, Offset(x, 0f), end, .051f * radius)
         }
+        if (zombie.fallingMs > 0L) {
+            val burst = Offset(center.x + radius * .31f,
+                ((zombie.row + BALLOON_LANE_Y) * cellH + surfaceYOffset).coerceAtLeast(radius * .62f))
+            drawBalloonBurst(burst, radius, 1f - pose.lift)
+        }
+        val grip = if (zombie.type == ZombieKind.GIANT && (zombie.throwMs > 0L || zombie.actionMs > 260L)) {
+            val release = impGrip(zombie.x, zombie.row, cellW, cellH, field, mini)
+            ImpGrip((release.center - pose.center) / pose.radius, release.radius / pose.radius)
+        } else null
         drawZombieArt(zombie.type, center, radius, zombie, time, pose.lift,
-            swimming = swimming && zombie.type in FLOAT_VARIANT_ZOMBIES)
+            swimming = swimming && zombie.type in FLOAT_VARIANT_ZOMBIES, grip = grip)
     }
     zombie.capturedPlantType?.let { carried ->
         drawPlantGlyph(carried, Offset(center.x - radius * (if (zombie.retreating) -.32f else .32f),
@@ -1697,7 +1707,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
             androidx.compose.ui.geometry.Size(radius, radius * .2f),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius * .05f))
     }
-    if (zombie.swallowedMs <= 0) {
+    if (zombie.swallowedMs <= 0 && !zombie.thrownImp) {
         val halfWidth = if (graft != null) radius else radius * shape.touchWidth.coerceIn(.87f, 1.47f)
         val startBar = Offset(center.x - halfWidth,
             if (graft == null) pose.ground + cellH * .052f else center.y + radius * 1.25f)
@@ -1709,6 +1719,18 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZombie(
             val width = 2 * halfWidth * zombie.armor / zombie.spawnHealth.coerceAtLeast(1)
             drawLine(StarGold, endBar - Offset(width, 0f), endBar, barHeight)
         }
+    }
+}
+
+private fun DrawScope.drawBalloonBurst(center: Offset, r: Float, t: Float) {
+    val fade = 1f - t
+    drawCircle(Color(0xFFFFF7CA).copy(alpha = fade * fade), r * (.48f + .23f * t), center)
+    for (i in 0..7) {
+        val angle = i * .7854f + .23f
+        val ray = Offset(cos(angle), sin(angle)) * r
+        val start = center + ray * (.28f + .72f * t)
+        val color = if (i % 2 == 0) Color(0xFFE34439) else Color(0xFFFFE979)
+        drawLine(color.copy(alpha = fade), start, start + ray * (.42f * fade), .14f * r)
     }
 }
 

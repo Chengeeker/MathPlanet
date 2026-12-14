@@ -184,7 +184,8 @@ internal data class DefensePlantUnit(
     var laddered: Boolean = false, var activated: Boolean = false,
     var targetZombieId: Long = -1L, var disguiseType: DefensePlant? = null,
     var transformingMs: Long = 0L, var hurtMs: Long = 0L, var facingLeft: Boolean = false,
-    var fumesLeft: Int = 0, var nextFumeMs: Long = 0L
+    var fumesLeft: Int = 0, var nextFumeMs: Long = 0L,
+    var stretchMs: Long = 0L, var magnetCooldownMs: Long = 0L
 )
 
 internal val DefensePlantUnit.mature get() = type != DefensePlant.SUNSHROOM || ageMs >= 120_000L
@@ -221,16 +222,18 @@ internal fun DefensePlantUnit.occupiesColumn(column: Int) =
     column == col || type == DefensePlant.COB && column == col + 1
 
 private val FRONT_PLANT_ORDER = compareBy<DefensePlantUnit> { it.col }.thenBy { it.stackLayer }
+private val REAR_PLANT_ORDER = compareByDescending<DefensePlantUnit> { it.col }.thenBy { it.stackLayer }
 
-private fun DefenseZombieUnit.hasMetalGear() = !equipmentRemoved && type in MAGNETIZABLE_ZOMBIES
-private fun DefenseZombieUnit.isMowerTarget() = !underground && !friendly &&
+private fun DefenseZombieUnit.hasMetalGear() = !equipmentRemoved && type in MAGNETIZABLE_ZOMBIES &&
+    (type != ZombieKind.DIGGER || underground)
+private fun DefenseZombieUnit.isMowerTarget() = !underground && !friendly && !inFlight &&
     type.behavior != ZombieBehavior.BUNGEE && type.behavior != ZombieBehavior.BOSS
 
 internal data class DefenseZombieUnit(
     val id: Long, val type: ZombieKind, var row: Int,
     var x: Float, var health: Int = type.health, var armor: Int = type.armor,
     var biteElapsedMs: Long = 0L, var slowedMs: Long = 0L, var jumped: Boolean = false,
-    var specialMs: Long = 0L, var angry: Boolean = false, var underground: Boolean = false,
+    var specialMs: Long = 0L, var angry: Boolean = false, var underground: Boolean = type == ZombieKind.DIGGER,
     var returning: Boolean = false,
     var summoned: Boolean = false, var friendly: Boolean = false, var spawnBudgetCost: Int = 0,
     var equipmentRemoved: Boolean = false,
@@ -240,8 +243,12 @@ internal data class DefenseZombieUnit(
     var attackTriggered: Boolean = false, var gearLostMs: Long = 0L,
     var capturedPlantType: DefensePlant? = null, var mowerCrushedMs: Long = 0L,
     var graft: GraftAttack? = null,
-    val sledSeat: Int = -1
+    val sledSeat: Int = -1,
+    var emergingMs: Long = 0L, var turnAfterDig: Boolean = false,
+    var diggerPauseMs: Long = 0L, var fallingMs: Long = 0L, var throwMs: Long = 0L,
+    val dancerId: Long = -1L, val danceSlot: Int = -1
 ) {
+    val airborne get() = type == ZombieKind.BALLOON && armor > 0
     val bud get() = graft?.type
     // Presentation only. Lane ownership and combat keep their original timing.
     var animationMs = 0L
@@ -271,7 +278,8 @@ internal data class DefenseShot(
     val impactAtEnd: Boolean = false, val impactRow: Int = row, val impactX: Float = landingX,
     var burning: Boolean = false, var spent: Boolean = false,
     val hitIds: MutableSet<Long> = mutableSetOf(), val aimsAtMech: Boolean = false,
-    val sourceRow: Int = row, val burstIndex: Int = 0, var delayMs: Long = 0
+    val sourceRow: Int = row, val burstIndex: Int = 0, var delayMs: Long = 0,
+    val highSpike: Boolean = false
 )
 internal data class FallingStar(
     val id: Long, val row: Int, val col: Int, var progress: Float = 0f, var ageMs: Long = 0L,
@@ -307,21 +315,6 @@ internal data class DefenseQuestion(
     val largeSun: Boolean = false, val challengeHint: String? = null,
     val card: SupplyCard? = null
 )
-
-private fun DefenseZombieUnit.behaviorCanBeHitBy(kind: PlantKind): Boolean {
-    if (swallowedMs > 0) return false
-    if (underground) return kind in setOf(PlantKind.LOB, PlantKind.LOB_SLOW, PlantKind.BLAST, PlantKind.ROW_BLAST, PlantKind.COB)
-    return when (type.behavior) {
-    ZombieBehavior.AIRBORNE, ZombieBehavior.BUNGEE -> kind in setOf(
-        PlantKind.CACTUS, PlantKind.CATTAIL, PlantKind.ROW_BLAST,
-        PlantKind.BLAST, PlantKind.COB, PlantKind.STAR_SHOT
-    )
-    ZombieBehavior.DIVE -> !diveUnderwater || kind in setOf(
-        PlantKind.LOB, PlantKind.LOB_SLOW, PlantKind.AQUATIC, PlantKind.BLAST, PlantKind.ROW_BLAST
-    )
-    else -> true
-    }
-}
 
 internal class DefenseEngine(
     private val random: Random = Random.Default,
@@ -475,6 +468,7 @@ internal class DefenseEngine(
             sourceType = plant.type, sourceCol = plant.col, sourceRow = plant.row,
             burstIndex = burstIndex, delayMs = burstIndex * 130L,
             homing = homing, targetId = if (homing) checkNotNull(target).id else -1L,
+            highSpike = kind == PlantKind.CACTUS && target?.airborne == true,
             lane = if (homing || vectorShot) plant.row.toFloat() else row.toFloat(),
             targetX = landingX, targetLane = (target?.row ?: 2).toFloat(),
             aimsAtMech = target == null, impactRow = if (target == null) 2 else row,
@@ -865,14 +859,13 @@ internal class DefenseEngine(
                 PlantKind.TRIPLE_SHOT, PlantKind.SPLIT_SHOT, PlantKind.STAR_SHOT, PlantKind.CACTUS,
                 PlantKind.CATTAIL, PlantKind.GATLING, PlantKind.LOB, PlantKind.LOB_SLOW -> {
                     plant.frightened = plant.type == DefensePlant.SCAREDY && zombies.any {
-                        it.totalHealth > 0 && !it.friendly && plant.inNineCells(it)
+                        it.isEnemy && it.onSurface && plant.inNineCells(it)
                     }
                     if (plant.frightened) return@forEach
-                    val targetZombie = if (plant.type.kind == PlantKind.CATTAIL) {
-                        val eligible = zombies.filter { it.totalHealth > 0 &&
-                            it.behaviorCanBeHitBy(PlantKind.CATTAIL) }
-                        eligible.filter { it.type.behavior == ZombieBehavior.AIRBORNE }.minByOrNull { it.x }
-                            ?: eligible.minByOrNull { it.x }
+                    val targetZombie = if (plant.type.kind == PlantKind.CACTUS) {
+                        plant.cactusTarget(zombies, dt)
+                    } else if (plant.type.kind == PlantKind.CATTAIL) {
+                        zombies.cattailTarget(plant.col + .5f, plant.row.toFloat())
                     } else if (plant.type.kind == PlantKind.SPLIT_SHOT) {
                         zombies.filter { it.row == plant.row && it.totalHealth > 0 &&
                             it.behaviorCanBeHitBy(PlantKind.SPLIT_SHOT) }
@@ -914,17 +907,18 @@ internal class DefenseEngine(
                             shots += createShot(plant, targetZombie, direction = -1f)
                         } else when (plant.type.kind) {
                             PlantKind.TRIPLE_SHOT -> (plant.row - 1..plant.row + 1).filter { it in 0 until battlefield.rowCount }
-                                .forEach { lane -> zombies.filter { it.row == lane && it.x > plant.col && it.totalHealth > 0 }
-                                    .minByOrNull { it.x }?.let { shots += createShot(plant, it, row = lane) } }
-                            PlantKind.STAR_SHOT -> listOf(1f to 0f, 1f to -1f, 1f to 1f, 0f to -1f, 0f to 1f)
+                                .forEach { lane -> shots += createShot(plant, targetZombie, row = lane) }
+                            PlantKind.STAR_SHOT -> listOf(-1f to 0f, 1f to -.5f, 1f to .5f, 0f to -1f, 0f to 1f)
                                 .forEach { (xDir, laneDir) -> shots += createShot(plant, targetZombie,
                                     vectorShot = true, direction = xDir, laneDirection = laneDir) }
                             PlantKind.CATTAIL -> repeat(2) { shots += createShot(plant, targetZombie,
-                                offsetCells = (it.toFloat() - .5f) * .12f) }
+                                offsetCells = (it.toFloat() - .5f) * .12f, burstIndex = it) }
                             PlantKind.SPLIT_SHOT -> {
-                                zombies.filter { it.row == plant.row && it.x > plant.col && it.totalHealth > 0 }
+                                zombies.filter { it.row == plant.row && it.x >= plant.col + .5f &&
+                                    it.behaviorCanBeHitBy(PlantKind.SPLIT_SHOT) }
                                     .minByOrNull { it.x }?.let { shots += createShot(plant, it) }
-                                zombies.filter { it.row == plant.row && it.x < plant.col && it.totalHealth > 0 }
+                                zombies.filter { it.row == plant.row && it.x < plant.col + .5f &&
+                                    it.behaviorCanBeHitBy(PlantKind.SPLIT_SHOT) }
                                     .maxByOrNull { it.x }?.let { back -> repeat(2) {
                                         shots += createShot(plant, back, direction = -1f, burstIndex = it)
                                     } }
@@ -978,11 +972,8 @@ internal class DefenseEngine(
                     // Use the same collision footprint as chewing so an armed mine
                     // detonates before the zombie can stop and eat it.
                     val targets = if (plant.armed) zombies.filter { zombie ->
-                        zombie.row == plant.row && zombie.totalHealth > 0 && !zombie.friendly &&
-                            !zombie.underground && zombie.type.behavior != ZombieBehavior.AIRBORNE &&
-                            zombie.type.behavior != ZombieBehavior.BUNGEE &&
-                            !(zombie.type.behavior == ZombieBehavior.DIVE && zombie.diveUnderwater) &&
-                            !(garden?.reverse == true && zombie.type == ZombieKind.VAULT && !zombie.jumped) &&
+                        zombie.row == plant.row && zombie.isEnemy && (zombie.onSurface || zombie.underground) &&
+                            !zombie.canJump && zombie.jumpingMs == 0L &&
                             zombie.x in (plant.col - .2f)..(plant.col + 1.05f)
                     } else emptyList()
                     if (targets.isNotEmpty()) {
@@ -993,7 +984,9 @@ internal class DefenseEngine(
                         plants.remove(plant)
                     }
                 }
-                PlantKind.KELP -> zombies.firstOrNull { it.isInTile(plant.row, plant.col) }
+                PlantKind.KELP -> zombies.firstOrNull {
+                    it.isInTile(plant.row, plant.col) && it.behaviorCanBeHitBy(PlantKind.KELP)
+                }
                     ?.let {
                         plantHitSoundEvents++
                         it.swallowedMs = 450L; it.swallowedByCol = plant.col
@@ -1003,7 +996,10 @@ internal class DefenseEngine(
                         plants.remove(plant)
                     }
                 PlantKind.FREEZE -> if (plant.elapsedMs >= 300) {
-                    zombies.forEach { it.stunnedMs = 4_000; it.slowedMs = 5_000 }
+                    zombies.filter { it.isEnemy }.forEach {
+                        if (!it.airborne) it.stunnedMs = 4_000
+                        it.slowedMs = 5_000
+                    }
                     explosions += DefenseExplosion(2, 4.5f, 700L, 700L, 5f, DefenseEffectKind.FREEZE, 2, 4.5f)
                     plants.remove(plant)
                 }
@@ -1015,13 +1011,14 @@ internal class DefenseEngine(
                 }
                 PlantKind.SPIKE -> if (plant.elapsedMs >= 1_000) {
                     plant.elapsedMs %= 1_000
-                    zombies.filter { it.isInTile(plant.row, plant.col) }
-                        .forEach { damage(it, plant.type.damage); plant.attackMs = 180L }
+                    zombies.filter { it.isInTile(plant.row, plant.col) && it.isEnemy && it.onSurface &&
+                        it.jumpingMs == 0L }
+                        .forEach { damage(it, plant.type.damage, PlantKind.SPIKE); plant.attackMs = 180L }
                 }
                 PlantKind.EAT -> {
                     if (plant.type == DefensePlant.SQUASH) {
                         if (!plant.activated) zombies.firstOrNull { it.row == plant.row &&
-                            it.totalHealth > 0 && !it.friendly && it.x in plant.col.toFloat()..(plant.col + 2f) }
+                            it.behaviorCanBeHitBy(PlantKind.EAT) && it.x in plant.col.toFloat()..(plant.col + 2f) }
                             ?.let { target ->
                                 plant.activated = true
                                 plant.targetZombieId = target.id
@@ -1032,28 +1029,35 @@ internal class DefenseEngine(
                             }
                         else if (plant.activated && plant.attackMs == 0L) {
                             zombies.firstOrNull { it.id == plant.targetZombieId && it.totalHealth > 0 }
-                                ?.let { target -> zombies.filter { victim -> victim.isInTile(target.row, target.x.toInt()) }
+                                ?.let { target -> zombies.filter { victim -> victim.behaviorCanBeHitBy(PlantKind.EAT) &&
+                                    victim.isInTile(target.row, target.x.toInt()) }
                                     .forEach { damage(it, plant.type.damage) } }
                             plants.remove(plant)
                         }
                     } else if (plant.elapsedMs >= plant.type.intervalMs) {
-                        zombies.firstOrNull { it.row == plant.row && !it.friendly && it.totalHealth > 0 && it.swallowedMs <= 0 &&
-                            it.type.behavior != ZombieBehavior.AIRBORNE && !it.underground &&
+                        zombies.firstOrNull { it.row == plant.row && it.isEnemy && it.onSurface &&
                             it.x >= plant.col + 1f && it.x < plant.col + 2f }
                             ?.let {
                                 plantHitSoundEvents++
-                                it.swallowedMs = CHOMPER_BITE_MS
-                                it.swallowedByCol = plant.col
-                                plant.elapsedMs = 0
+                                if (it.type == ZombieKind.GIANT || it.type == ZombieKind.BOSS) {
+                                    damage(it, 40, PlantKind.EAT)
+                                    plant.elapsedMs = plant.type.intervalMs - CHOMPER_BITE_MS
+                                } else {
+                                    it.swallowedMs = CHOMPER_BITE_MS
+                                    it.swallowedByCol = plant.col
+                                    plant.elapsedMs = 0
+                                }
                                 plant.attackMs = CHOMPER_BITE_MS
                             }
                     }
                 }
-                PlantKind.MAGNET -> if (plant.type != DefensePlant.GOLDMAGNET && plant.elapsedMs >= 3_000) {
-                    plant.elapsedMs = 0
+                PlantKind.MAGNET -> if (plant.type != DefensePlant.GOLDMAGNET) {
+                    plant.magnetCooldownMs = (plant.magnetCooldownMs - dt).coerceAtLeast(0L)
+                    if (plant.magnetCooldownMs > 0L) return@forEach
                     val metalTarget = zombies.asSequence()
-                        .filter { it.row == plant.row && it.x in (plant.col - 1f)..(plant.col + 3f) && it.hasMetalGear() && !it.friendly }
-                        .minByOrNull { kotlin.math.abs(it.x - (plant.col + .5f)) }
+                        .filter { it.isEnemy && it.hasMetalGear() && plant.inMagnetRange(it.row, it.x) }
+                        .minByOrNull { val dx = it.x - (plant.col + .5f)
+                            dx * dx + (it.row - plant.row) * (it.row - plant.row) }
                     if (metalTarget != null) {
                         metalTarget.let { target ->
                             plant.attackMs = 650L
@@ -1061,39 +1065,28 @@ internal class DefenseEngine(
                                 DefenseEffectKind.MAGNET, target.row, target.x)
                             target.equipmentRemoved = true
                             target.gearLostMs = 650L
-                            target.armor = 0
-                            if (target.type.behavior == ZombieBehavior.DIGGER && target.underground) {
-                                target.underground = false
-                                target.returning = true
-                                target.x = .2f
-                            }
+                            plant.magnetCooldownMs = MAGNET_RECHARGE_MS
+                            if (target.underground) target.surface(turnRight = false)
+                            else target.armor = 0
                             if (target.type.behavior == ZombieBehavior.POGO) target.jumped = true
                         }
-                    } else plants.asSequence().filter { it.laddered && it.row == plant.row &&
-                        kotlin.math.abs(it.col - plant.col) <= 3 }.minByOrNull { kotlin.math.abs(it.col - plant.col) }
+                    } else plants.asSequence().filter { it.laddered && plant.inMagnetRange(it.row, it.col + .5f) }
+                        .minByOrNull { kotlin.math.abs(it.col - plant.col) + kotlin.math.abs(it.row - plant.row) }
                         ?.let { target ->
                             target.laddered = false
+                            plant.magnetCooldownMs = MAGNET_RECHARGE_MS
                             plant.attackMs = 650L
                             explosions += DefenseExplosion(plant.row, plant.col + .5f, 650L, 650L, .35f,
                                 DefenseEffectKind.MAGNET, target.row, target.col + .5f)
                         }
                 }
                 PlantKind.SUPPORT -> when (plant.type) {
-                    DefensePlant.HYPNO -> zombies.firstOrNull { it.row == plant.row && it.x in (plant.col - .5f)..(plant.col + .8f) }
-                        ?.let {
-                            it.friendly = true
-                            plant.attackMs = 500L
-                            explosions += DefenseExplosion(plant.row, plant.col + .5f, 500L, 500L, .8f,
-                                DefenseEffectKind.CHARM)
-                            plants.remove(plant)
-                        }
                     DefensePlant.BLOVER -> {
-                        val cleared = zombies.filter { it.type.behavior == ZombieBehavior.AIRBORNE }
-                        cleared.forEach(::releaseSpawnBudget)
+                        val cleared = zombies.filter { it.airborne && it.isEnemy }
+                        cleared.forEach { damage(it, it.totalHealth) }
                         if (cleared.isNotEmpty()) spawnMs =
                             (spawnIntervalMs() - (campaignLevel?.postKillSpawnDelayMs ?: 2_000L)).coerceAtLeast(0L)
-                        zombies.removeAll { it.type.behavior == ZombieBehavior.AIRBORNE }
-                        fogClearedUntilMs = elapsedMs + 12_000L
+                        fogClearedUntilMs = elapsedMs + 24_000L
                         plant.attackMs = 650L
                         explosions += DefenseExplosion(2, 4.5f, 650L, 650L, 5f, DefenseEffectKind.WIND, 0, 4.5f)
                         plants.remove(plant)
@@ -1118,14 +1111,12 @@ internal class DefenseEngine(
             var roofImpact = false
             var homingTarget: DefenseZombieUnit? = null
             if (shot.homing) {
-                homingTarget = zombies.firstOrNull { it.id == shot.targetId && it.totalHealth > 0 }
-                    ?: zombies.filter { it.totalHealth > 0 && it.behaviorCanBeHitBy(PlantKind.CATTAIL) }
-                        .filter { it.type.behavior == ZombieBehavior.AIRBORNE }.minByOrNull { it.x }
-                    ?: zombies.filter { it.totalHealth > 0 && it.behaviorCanBeHitBy(PlantKind.CATTAIL) }.minByOrNull { it.x }
+                homingTarget = zombies.firstOrNull { it.id == shot.targetId && it.behaviorCanBeHitBy(PlantKind.CATTAIL) }
+                    ?: zombies.cattailTarget(shot.x, shot.lane)
                 if (homingTarget == null) shot.spent = true else {
                     shot.targetId = homingTarget.id
                     shot.targetX = homingTarget.x
-                    shot.targetLane = homingTarget.row.toFloat()
+                    shot.targetLane = homingTarget.row + if (homingTarget.airborne) BALLOON_LANE_Y - .5f else 0f
                     val dx = shot.targetX - shot.x
                     val dy = shot.targetLane - shot.lane
                     val distance = kotlin.math.sqrt(dx * dx + dy * dy)
@@ -1145,7 +1136,7 @@ internal class DefenseEngine(
                 shot.lane = shot.row.toFloat() + (shot.impactRow - shot.row) * progress
                 shot.arcOffsetCells = 4f * shot.arcHeightCells * progress * (1f - progress)
             } else if (shot.vectorShot) {
-                val length = kotlin.math.sqrt(1f + shot.laneDirection * shot.laneDirection)
+                val length = kotlin.math.sqrt(shot.direction * shot.direction + shot.laneDirection * shot.laneDirection)
                 shot.x += dt * shot.speed * shot.direction / length
                 shot.lane += dt * shot.speed * shot.laneDirection / length
             } else shot.x += dt * shot.speed * shot.direction
@@ -1157,13 +1148,17 @@ internal class DefenseEngine(
             }
             if (!shot.burning && shot.sourceType in setOf(DefensePlant.PEA, DefensePlant.SNOW,
                     DefensePlant.DOUBLE, DefensePlant.THREEPEATER, DefensePlant.SPLITPEA, DefensePlant.GATLING)) {
-                val torch = plants.firstOrNull { it.type.kind == PlantKind.TORCH && it.row == shot.row }
-                if (torch != null) {
-                    val torchX = torch.col + .5f
-                    if (torchX in minOf(previousX, shot.x)..maxOf(previousX, shot.x)) {
+                // Each step travels less than a tile. Count the exit edge only once.
+                val crossed = plants.any {
+                    val x = it.col + .5f
+                    it.type.kind == PlantKind.TORCH && it.row == shot.row &&
+                        (x - previousX) * shot.direction > 0f && (shot.x - x) * shot.direction >= 0f
+                }
+                if (crossed) {
+                    if (shot.slows) shot.slows = false
+                    else {
                         shot.burning = true
                         shot.damage *= 2
-                        shot.slows = false
                         shot.splash = .7f
                     }
                 }
@@ -1184,7 +1179,7 @@ internal class DefenseEngine(
             }
             val hit = if (shot.spent || shot.impactAtEnd) null else if (shot.homing) homingTarget?.takeIf {
                 kotlin.math.sqrt((it.x - shot.x) * (it.x - shot.x) +
-                    (it.row - shot.lane) * (it.row - shot.lane)) <= .35f
+                    (shot.targetLane - shot.lane) * (shot.targetLane - shot.lane)) <= .35f
             } else if (shot.vectorShot) zombies.firstOrNull { zombie ->
                 if (zombie.totalHealth <= 0 || zombie.id in shot.hitIds ||
                     !zombie.behaviorCanBeHitBy(shot.targetKind)) return@firstOrNull false
@@ -1201,16 +1196,19 @@ internal class DefenseEngine(
             } else zombies.firstOrNull { it.row == shot.row &&
                 it.totalHealth > 0 && it.id !in shot.hitIds &&
                 it.x in (minOf(previousX, shot.x) - .35f)..(maxOf(previousX, shot.x) + .35f) &&
-                it.behaviorCanBeHitBy(shot.targetKind) }
+                it.behaviorCanBeHitBy(shot.targetKind) &&
+                (shot.targetKind != PlantKind.CACTUS || it.airborne == shot.highSpike) }
             if (hit != null) {
                 shot.hitIds += hit.id
                 damage(hit, shot.damage, shot.targetKind)
+                if (shot.burning) hit.slowedMs = 0L
                 if (shot.slows) hit.slowedMs = 3_000
                 if (shot.stuns) hit.stunnedMs = 5_000
                 if (shot.splash > 0) zombies.filter { kotlin.math.abs(it.row - hit.row) <= shot.splashRows &&
                     kotlin.math.abs(it.x - hit.x) <= shot.splash }
-                    .filter { it.id != hit.id }.forEach {
+                    .filter { it.id != hit.id && it.behaviorCanBeHitBy(shot.targetKind) }.forEach {
                         damage(it, shot.damage / 2, shot.targetKind)
+                        if (shot.burning) it.slowedMs = 0L
                         if (shot.slows) it.slowedMs = 3_000
                     }
                 if (!shot.pierces) shot.spent = true
@@ -1236,6 +1234,36 @@ internal class DefenseEngine(
         if (garden == null && special == null && elapsedMs >= 150_000 && zombies.isEmpty()) { finished = true; won = lives > 0 }
     }
 
+    private fun callDancers(leader: DefenseZombieUnit) {
+        for (slot in 0..3) {
+            val row = leader.row + when (slot) { 0 -> -1; 1 -> 1; else -> 0 }
+            val x = leader.x + when (slot) { 2 -> -1f; 3 -> 1f; else -> 0f }
+            if (row !in activeSpawnRows() || row in battlefield.waterRows || x < .5f || x > 9.5f) continue
+            if (zombies.any { it.dancerId == leader.id && it.danceSlot == slot && it.isEnemy }) continue
+            zombies += DefenseZombieUnit(nextId++, ZombieKind.BACKUP, row, x,
+                dancerId = leader.id, danceSlot = slot)
+            leader.actionMs = 900L
+        }
+    }
+
+    private fun throwImp(giant: DefenseZombieUnit, dt: Long): Boolean {
+        if (giant.summoned || giant.x < 5f || giant.totalHealth > giant.spawnHealth / 2) return false
+        if (giant.throwMs == 0L) giant.throwMs = GIANT_WINDUP_MS
+        else {
+            giant.throwMs = (giant.throwMs - dt).coerceAtLeast(0L)
+            if (giant.throwMs == 0L) {
+                giant.summoned = true
+                giant.actionMs = 560L
+                val landing = (giant.x - 5f).coerceIn(1.5f, 3.5f) + if (battlefield.roof) 1f else 0f
+                zombies += DefenseZombieUnit(nextId++, ZombieKind.IMP, giant.row, landing,
+                    jumpingMs = IMP_FLIGHT_MS, jumped = true).apply {
+                    jumpStartX = giant.x + GIANT_RELEASE_OFFSET
+                }
+            }
+        }
+        return true
+    }
+
     private fun stepZombie(zombie: DefenseZombieUnit, dt: Long) {
         if (zombie.mowerCrushedMs > 0) {
             zombie.mowerCrushedMs = (zombie.mowerCrushedMs - dt).coerceAtLeast(0L)
@@ -1253,7 +1281,17 @@ internal class DefenseEngine(
             return
         }
         zombie.actionMs = (zombie.actionMs - dt).coerceAtLeast(0L)
+        val wasFlying = zombie.inFlight
         zombie.jumpingMs = (zombie.jumpingMs - dt).coerceAtLeast(0L)
+        if (wasFlying) return
+        if (zombie.fallingMs > 0L) {
+            zombie.fallingMs = (zombie.fallingMs - dt).coerceAtLeast(0L)
+            if (zombie.fallingMs == 0L && zombie.row in battlefield.waterRows) {
+                damage(zombie, zombie.totalHealth)
+                explosions += DefenseExplosion(zombie.row, zombie.x, 420L, 420L, .6f, DefenseEffectKind.KELP)
+            }
+            return
+        }
         zombie.gearLostMs = (zombie.gearLostMs - dt).coerceAtLeast(0L)
         val frozen = zombie.stunnedMs > 0
         zombie.stunnedMs = (zombie.stunnedMs - dt).coerceAtLeast(0L)
@@ -1262,35 +1300,28 @@ internal class DefenseEngine(
         zombie.animationMs += if (zombie.slowedMs > 0) dt / 2 else dt
         zombie.biting = false
         zombie.specialMs += dt
+        if (zombie.type == ZombieKind.DIGGER && zombie.advanceTunnel(dt, garden?.reverse == true)) return
         if (zombie.friendly) {
-            val target = zombies.firstOrNull { !it.friendly && it.row == zombie.row && it.x < zombie.x }
-            if (target != null) damage(target, dt.toInt()) else zombie.x += zombie.type.speed * dt / 1_000f
-            if (garden != null && zombie.x > 10f) { zombie.health = 0; zombie.armor = 0 }
-            return
-        }
-        if (garden?.reverse == true && zombie.underground) {
-            zombie.x -= zombie.type.speed * dt / 1_000f
-            if (zombie.x <= 2f) { zombie.underground = false; zombie.equipmentRemoved = true }
+            val target = zombies.firstOrNull { it.isEnemy && it.onSurface && it.row == zombie.row &&
+                it.x in zombie.x..(zombie.x + .6f) }
+            if (target != null) {
+                zombie.biting = true
+                zombie.biteElapsedMs += dt
+                if (zombie.biteElapsedMs >= 200L) {
+                    zombie.biteElapsedMs %= 200L
+                    damage(target, 20)
+                }
+            } else zombie.x += zombie.type.speed * dt / 1_000f
+            if (zombie.x > 10f) { zombie.health = 0; zombie.armor = 0 }
             return
         }
 
         when (zombie.type.behavior) {
             ZombieBehavior.SUMMON -> if (zombie.specialMs >= 8_000L) {
                 zombie.specialMs %= 8_000L
-                zombie.actionMs = 900L
-                zombies += DefenseZombieUnit(nextId++, ZombieKind.BACKUP, zombie.row, zombie.x + .25f)
-                if (garden?.reverse == true && !zombie.summoned) {
-                    zombie.summoned = true
-                    for (r in listOf(zombie.row - 1, zombie.row + 1)) if (r in 0..4)
-                        specialEnemy(ZombieKind.BACKUP, r, zombie.x)
-                }
+                callDancers(zombie)
             }
-            ZombieBehavior.GIANT -> if (!zombie.summoned && zombie.health <= zombie.type.health / 2) {
-                zombie.summoned = true
-                zombie.actionMs = 900L
-                zombies += DefenseZombieUnit(nextId++, ZombieKind.IMP, zombie.row, zombie.x + .55f,
-                    jumpingMs = 700L, jumped = true)
-            }
+            ZombieBehavior.GIANT -> if (throwImp(zombie, dt)) return
             ZombieBehavior.BOSS -> {
                 if (!zombie.summoned && zombie.health <= zombie.type.health / 2) {
                     zombie.summoned = true
@@ -1312,7 +1343,7 @@ internal class DefenseEngine(
             }
             ZombieBehavior.CATAPULT -> if (zombie.specialMs >= 2_300L) {
                 plants.asSequence().filter { it.row == zombie.row && it.col < zombie.x }
-                    .maxWithOrNull(FRONT_PLANT_ORDER)?.let { target ->
+                    .minByOrNull { it.col }?.let { target ->
                         zombie.specialMs = 0L
                         zombie.actionMs = 500L
                         zombie.targetRow = target.row
@@ -1322,12 +1353,6 @@ internal class DefenseEngine(
                     }
             }
             ZombieBehavior.YETI -> if (zombie.specialMs >= 10_000L) zombie.retreating = true
-            ZombieBehavior.DIGGER -> if (!zombie.equipmentRemoved && !zombie.underground &&
-                !zombie.returning && zombie.x < 5f) {
-                zombie.underground = true
-                zombie.x = -.1f
-                zombie.actionMs = 450L
-            }
             else -> Unit
         }
 
@@ -1391,26 +1416,21 @@ internal class DefenseEngine(
         }
 
         if (zombie.type.behavior == ZombieBehavior.BUNGEE && zombie.attackTriggered && zombie.actionMs > 0) return
-        if (zombie.underground) {
-            zombie.x += zombie.type.speed * dt / 1_000f
-            if (zombie.x >= .2f) { zombie.underground = false; zombie.returning = true }
-            return
-        }
         if (zombie.retreating) {
             zombie.x += zombie.type.speed * dt / 1_000f
             if (zombie.x > 9.8f) zombie.health = 0
             return
         }
 
-        val flying = zombie.type.behavior == ZombieBehavior.AIRBORNE ||
+        val flying = zombie.airborne ||
             zombie.type.behavior == ZombieBehavior.BUNGEE
-        val frontPlant = if (flying || zombie.underground) null else plants.asSequence()
+        val frontPlant = if (flying) null else plants.asSequence()
             .filter { it.row == zombie.row &&
                 it.type != DefensePlant.TANGLE &&
                 (it.type.kind != PlantKind.SPIKE || zombie.type.behavior == ZombieBehavior.CRUSH ||
                     zombie.type.behavior == ZombieBehavior.GIANT || zombie.type.behavior == ZombieBehavior.BOSS) &&
                 zombie.x in (it.col - .2f)..(it.col + if (it.type == DefensePlant.COB) 2.05f else 1.05f) }
-            .maxWithOrNull(FRONT_PLANT_ORDER)
+            .maxWithOrNull(if (zombie.returning) REAR_PLANT_ORDER else FRONT_PLANT_ORDER)
 
         zombie.graft?.advance(zombie, this, dt, biting = frontPlant != null)
         if (zombie.totalHealth <= 0) return
@@ -1432,10 +1452,14 @@ internal class DefenseEngine(
         if (zombie.type.behavior == ZombieBehavior.DIVE && frontPlant == null &&
             zombie.x > 0f && zombie.specialMs % 1_000L < dt) zombie.diveUnderwater = true
 
-        val canJump = zombie.type.behavior == ZombieBehavior.VAULT && !zombie.jumped ||
-            zombie.type == ZombieKind.DOLPHIN && !zombie.jumped ||
-            zombie.type.behavior == ZombieBehavior.POGO && !zombie.equipmentRemoved
-        val blockedJump = frontPlant?.type == DefensePlant.TALLNUT
+        val canJump = zombie.canJump
+        val blockedJump = canJump && frontPlant != null && plants.any {
+            it.row == zombie.row && it.col == frontPlant.col && it.type == DefensePlant.TALLNUT
+        }
+        if (blockedJump) {
+            zombie.jumped = true
+            zombie.equipmentRemoved = true
+        }
         val waitingToJump = canJump && frontPlant != null && !blockedJump &&
             (zombie.type.behavior == ZombieBehavior.POGO && zombie.jumpingMs == 0L ||
                 zombie.type.behavior != ZombieBehavior.POGO && !zombie.jumped)
@@ -1447,6 +1471,15 @@ internal class DefenseEngine(
             if (zombie.biteElapsedMs >= biteIntervalMs) {
                 zombie.biteElapsedMs %= biteIntervalMs
                 zombie.actionMs = 260L
+                if (frontPlant.type == DefensePlant.HYPNO && frontPlant.awake &&
+                    zombie.type.behavior !in setOf(ZombieBehavior.GIANT, ZombieBehavior.BOSS, ZombieBehavior.CRUSH)) {
+                    zombie.friendly = true
+                    zombie.biting = false
+                    explosions += DefenseExplosion(frontPlant.row, frontPlant.col + .5f, 500L, 500L, .8f,
+                        DefenseEffectKind.CHARM)
+                    plants.remove(frontPlant)
+                    return
+                }
                 if (zombie.type.behavior == ZombieBehavior.CRUSH && frontPlant.type == DefensePlant.SPIKEWEED) {
                     frontPlant.health = 0
                     zombie.health = 0
@@ -1490,6 +1523,8 @@ internal class DefenseEngine(
             val slow = if (zombie.slowedMs > 0) .5f else 1f
             val rage = if (zombie.angry) 2f else 1f
             val baseSpeed = when {
+                zombie.type == ZombieKind.BALLOON && !zombie.airborne -> ZombieKind.DRIFTER.speed
+                zombie.type == ZombieKind.DIGGER && !zombie.returning -> ZombieKind.DRIFTER.speed
                 zombie.type.behavior == ZombieBehavior.VAULT && zombie.jumped -> ZombieKind.DRIFTER.speed
                 zombie.type == ZombieKind.DOLPHIN && zombie.jumped -> ZombieKind.DRIFTER.speed
                 zombie.type.behavior == ZombieBehavior.POGO && zombie.equipmentRemoved -> ZombieKind.DRIFTER.speed
@@ -1500,7 +1535,7 @@ internal class DefenseEngine(
             when {
                 zombie.returning -> {
                     zombie.x += movement
-                    if (zombie.x >= 9.1f) zombie.returning = false
+                    if (zombie.x >= 9.6f) { zombie.health = 0; zombie.armor = 0 }
                 }
                 else -> zombie.x -= movement
             }
@@ -1513,7 +1548,7 @@ internal class DefenseEngine(
             dismount(zombie)
             return
         }
-        if (zombie.x <= .32f && zombie.isMowerTarget() && mowerRows.remove(zombie.row)) {
+        if (zombie.x <= .32f && !zombie.returning && zombie.isMowerTarget() && mowerRows.remove(zombie.row)) {
             mowerSpawnBlockedUntilMs[zombie.row] = elapsedMs + 10_000L
             explosions += DefenseExplosion(zombie.row, MOWER_START_X, 1_400L, 1_400L, 0f, DefenseEffectKind.MOWER)
             zombie.crushByMower(MOWER_START_X)
@@ -2042,7 +2077,8 @@ internal class DefenseEngine(
     }
 
     private fun zombieCanUseLane(type: ZombieKind, row: Int): Boolean {
-        return if (row in battlefield.waterRows) type in POOL_ZOMBIES || type in FLOAT_VARIANT_ZOMBIES
+        return if (row in battlefield.waterRows) type in POOL_ZOMBIES || type in FLOAT_VARIANT_ZOMBIES ||
+            type == ZombieKind.BALLOON
         else type !in POOL_ZOMBIES
     }
 
@@ -2168,10 +2204,15 @@ internal class DefenseEngine(
     }
 
     private fun damage(zombie: DefenseZombieUnit, amount: Int, source: PlantKind? = null) {
-        if (zombie.swallowedMs > 0) return
+        if (zombie.swallowedMs > 0 || zombie.inFlight) return
         val alive = zombie.totalHealth > 0
         plantHitSoundEvents++
         val hadGear = zombie.armor > 0
+        if (zombie.airborne && (source == PlantKind.CACTUS || source == PlantKind.CATTAIL)) {
+            zombie.armor = 0
+            zombie.fallingMs = BALLOON_FALL_MS
+            return
+        }
         if (zombie.type == ZombieKind.SCREEN && source in SHIELD_BYPASS_SHOTS) {
             zombie.health -= amount
         } else if (zombie.type == ZombieKind.NEWSPAPER && source in SHIELD_BYPASS_SHOTS) {
@@ -2197,11 +2238,7 @@ internal class DefenseEngine(
         if (hadGear && zombie.armor == 0 && zombie.type in TOOL_GEAR) {
             zombie.equipmentRemoved = true
             zombie.gearLostMs = 650L
-            if (zombie.type == ZombieKind.DIGGER && zombie.underground) {
-                zombie.underground = false
-                zombie.returning = true
-                zombie.x = .2f
-            }
+            if (zombie.underground && zombie.totalHealth > 0) zombie.surface(turnRight = false)
         }
     }
 }

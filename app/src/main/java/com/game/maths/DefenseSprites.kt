@@ -35,8 +35,12 @@ internal fun PlantPortrait(type: DefensePlant, modifier: Modifier = Modifier, an
         val bite = if (type == DefensePlant.CHOMPER && action > 0f) 1f - action else 0f
         val mature = !animate || cycle >= 1600L
         val scared = type == DefensePlant.SCAREDY && cycle in 1700L..2699L
-        drawPlantGlyph(type, center, size.minDimension * .427f, bite, action,
-            (time / 16).toInt(), mature = mature, scared = scared)
+        val demo = animate && type == DefensePlant.CACTUS
+        val stretch = if (demo) (min(cycle - 800L, 2400L - cycle).toFloat() / CACTUS_STRETCH_MS)
+            .coerceIn(0f, 1f) else 0f
+        val base = if (demo) center.copy(y = size.height * .63f) else center
+        drawPlantGlyph(type, base, size.minDimension * (if (demo) .34f else .427f), bite, action,
+            (time / 16).toInt(), mature = mature, scared = scared, stretch = stretch)
     }
 }
 

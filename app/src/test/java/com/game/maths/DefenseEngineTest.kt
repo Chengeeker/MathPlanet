@@ -159,7 +159,7 @@ class DefenseEngineTest {
 
     @Test fun everyCampaignSpawnStaysOnAPlantableLane() {
         val waterOnly = setOf(ZombieKind.DUCK, ZombieKind.SNORKEL, ZombieKind.DOLPHIN)
-        val swimmers = waterOnly + FLOAT_VARIANT_ZOMBIES
+        val swimmers = waterOnly + FLOAT_VARIANT_ZOMBIES + ZombieKind.BALLOON
         DefenseDifficulty.entries.forEach { difficulty ->
             DefenseCampaign.levels.forEach { level ->
                 val game = DefenseEngine(Random(level.id), level.battlefield, level).also { it.start() }
@@ -372,7 +372,7 @@ class DefenseEngineTest {
         assertEquals(0L, mimic.transformingMs)
     }
 
-    @Test fun starfruitFiresFrontAndFourDiagonalOrVerticalShots() {
+    @Test fun starfruitFiresBackwardAndFourDiagonalOrVerticalShots() {
         val game = engine()
         val plant = DefensePlantUnit(DefensePlant.STARFRUIT, 2, 2)
         game.plants += plant
@@ -380,7 +380,7 @@ class DefenseEngineTest {
         game.advance(1_500)
         val shots = game.shots.filter { it.sourceType == DefensePlant.STARFRUIT }
         assertEquals(5, shots.size)
-        assertEquals(setOf(1f to 0f, 1f to -1f, 1f to 1f, 0f to -1f, 0f to 1f),
+        assertEquals(setOf(-1f to 0f, 1f to -.5f, 1f to .5f, 0f to -1f, 0f to 1f),
             shots.map { it.direction to it.laneDirection }.toSet())
     }
 
@@ -424,7 +424,9 @@ class DefenseEngineTest {
         game.zombies += digger
         game.step(100, DefenseDifficulty.RELAXED)
         assertFalse(digger.underground)
-        assertTrue(digger.returning)
+        assertFalse(digger.returning)
+        assertEquals(2f, digger.x, .001f)
+        assertTrue(digger.emergingMs > 0L)
 
         val second = engine(DefenseBattlefield.NIGHT_GARDEN)
         second.plants += DefensePlantUnit(DefensePlant.MAGNET, 0, 0, elapsedMs = 3_000).apply { awake = true }
@@ -499,12 +501,13 @@ class DefenseEngineTest {
     @Test fun yetiRetreatsAndGiantThrowsImp() {
         val game = engine()
         val yeti = DefenseZombieUnit(1, ZombieKind.YETI, 0, 5f, specialMs = 9_900)
-        val giant = DefenseZombieUnit(2, ZombieKind.GIANT, 1, 5f, health = 1_400)
+        val giant = DefenseZombieUnit(2, ZombieKind.GIANT, 1, 5f).apply { health = 1_400 }
         game.zombies += yeti
         game.zombies += giant
         game.step(100, DefenseDifficulty.RELAXED)
         assertTrue(yeti.retreating)
         assertTrue(yeti.x > 5f)
+        game.advance(GIANT_WINDUP_MS)
         assertTrue(game.zombies.any { it.type == ZombieKind.IMP })
     }
 

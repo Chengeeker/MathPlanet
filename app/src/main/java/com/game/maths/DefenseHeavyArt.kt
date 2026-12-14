@@ -38,12 +38,12 @@ private fun ZombieArt.impHead(x: Float, y: Float, r: Float) {
     dot(gold, x + .93f * r, y + .29f * r, .135f * r, .048f * r)
 }
 
-private fun ZombieArt.imp() {
-    val airborne = jumpingMs > 0L
+private fun ZombieArt.imp(carried: Boolean = false) {
+    val airborne = carried || jumpingMs > 0L
     val flight = if (airborne) lift.coerceIn(0f, 1f) else 0f
     val run = if (biting || airborne) 0f else sin(phase * 2f)
     val bob = -.12f * abs(run)
-    val bite = if (biting) (actionMs / 260f).coerceIn(0f, 1f) else 0f
+    val bite = if (biting && !carried) (actionMs / 260f).coerceIn(0f, 1f) else 0f
     for (side in -1..1 step 2) {
         val x = side * (.19f + .32f * run + .33f * flight)
         val y = 1f - .26f * (max(0f, side * run) + flight)
@@ -51,7 +51,7 @@ private fun ZombieArt.imp() {
         line(denimLight, side * .12f, .50f + bob, x, y, .12f)
         box(scarf, x - .23f, y - .09f, .36f, .21f, .09f, .07f)
     }
-    val flap = .10f * sin(phase * 2f)
+    val flap = if (carried) 0f else .10f * sin(phase * 2f)
     poly(scarf, .16f, .12f + bob, .90f, .02f + flap, .73f, .21f + flap, .93f, .35f + flap,
         .29f, .38f + bob, edge = .07f)
     val reach = .35f + bob - .19f * run - .15f * bite - .59f * flight
@@ -67,14 +67,23 @@ private fun ZombieArt.imp() {
 }
 
 private fun ZombieArt.giant() {
-    val stride = if (biting) 0f else sin(phase)
+    val stride = if (biting || throwMs > 0L) 0f else sin(phase)
     val bob = .045f * abs(stride)
     val swing = when {
         actionMs in 1L..260L -> sin(actionMs / 260f * Math.PI.toFloat())
         biting -> -.44f
         else -> 0f
     }
-    val toss = if (summoned && actionMs > 260L) (actionMs - 260L) / 640f else 0f
+    // First reach into the sling, then lift the actual passenger to the release point.
+    val winding = throwMs > 0L && grip != null
+    val progress = if (winding) 1f - throwMs / GIANT_WINDUP_MS.toFloat() else 0f
+    val recover = if (summoned && grip != null) ((actionMs - 260L) / 300f).coerceIn(0f, 1f) else 0f
+    val toss = if (winding) (progress * 3f).coerceAtMost(1f) else recover
+    val raised = if (winding) ((progress * 3f - 1f) * .5f).coerceAtLeast(0f) else recover
+    val reach = sin(raised * Math.PI.toFloat())
+    val riderX = .83f + ((grip?.center?.x ?: .83f) - .83f) * raised + .26f * reach
+    val riderY = -.67f + ((grip?.center?.y ?: -.67f) + .67f) * raised - .16f * reach
+    val riderR = .44f + ((grip?.radius ?: .44f) - .44f) * raised
     // Heavy soles alternate while the shoulder on the same side swings back.
     for (side in -1..1 step 2) {
         val x = side * (.38f + .13f * stride)
@@ -88,7 +97,7 @@ private fun ZombieArt.giant() {
     line(ink, .64f, .17f, .85f, -.62f - bob, .56f)
     line(strap, .64f, .17f, .85f, -.62f - bob, .43f)
     oval(ink, .85f, -.61f - bob, .27f, .10f)
-    if (!summoned) {
+    if (!summoned && raised == 0f) {
         impHead(.78f, -.81f - bob, .224f)
         dot(skin, 1.02f, -.56f - bob, .084f, .046f)
     }
@@ -127,15 +136,24 @@ private fun ZombieArt.giant() {
     }
     line(giantSkin, hx - .28f, hy + .455f, hx + .04f, hy + .455f, .061f)
 
-    val elbowY = .19f - .57f * toss - bob
-    val fistX = .74f - .16f * stride + .22f * toss - .27f * swing
-    val fistY = .47f - .14f * stride - 1.11f * toss + .21f * swing - bob
-    line(ink, .57f, -.10f - bob, .87f, elbowY, .50f)
-    line(giantShade, .57f, -.10f - bob, .87f, elbowY, .38f)
+    val restX = .74f - .16f * stride - .27f * swing
+    val restY = .47f - .14f * stride + .21f * swing - bob
+    val fistX = restX + (riderX - restX) * toss - (if (summoned) .55f * reach else 0f)
+    val fistY = restY + (riderY + .55f * riderR - restY) * toss
+    val elbowX = .87f + (fistX - .74f) * .5f
+    val elbowY = .19f - .35f * toss - bob
+    line(ink, .57f, -.10f - bob, elbowX, elbowY, .50f)
+    line(giantShade, .57f, -.10f - bob, elbowX, elbowY, .38f)
     dot(giantSkin, .55f, -.076f - bob, .36f, .076f)
     arc(giantLight, .55f, -.076f - bob, .255f, .255f, 202f, 86f, .071f)
-    line(ink, .87f, elbowY, fistX, fistY, .43f)
-    line(gold, .87f, elbowY, fistX, fistY, .30f)
+    line(ink, elbowX, elbowY, fistX, fistY, .43f)
+    line(gold, elbowX, elbowY, fistX, fistY, .30f)
+    if (winding && raised > 0f) {
+        scope.withTransform({
+            translate(riderX, riderY)
+            scale(riderR, riderR, Offset.Zero)
+        }) { imp(carried = true) }
+    }
     fist(fistX, fistY, giantSkin)
 }
 

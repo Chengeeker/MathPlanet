@@ -18,7 +18,8 @@ internal class ZombieArt(
     val submerged: Boolean,
     val swimming: Boolean,
     val specialMs: Long,
-    val actionMs: Long
+    val actionMs: Long,
+    val grip: ImpGrip?
 ) : GardenArt(scope) {
     val sledSeat = unit?.sledSeat ?: -1
     val armor = unit?.armor ?: type.armor
@@ -28,8 +29,10 @@ internal class ZombieArt(
     val jumpingMs = unit?.jumpingMs ?: 0L
     val gearLostMs = unit?.gearLostMs ?: 0L
     val summoned = unit?.summoned == true
+    val throwMs = unit?.throwMs ?: 0L
     val friendly = unit?.friendly == true
     val biting = unit?.biting == true
+    val surfacing = unit != null && (unit.emergingMs > 0L || unit.diggerPauseMs > 0L)
     val worldX = unit?.x ?: -specialMs * .001f
     val healthFraction = unit?.healthFraction ?: 1f
 
@@ -65,14 +68,18 @@ internal class ZombieArt(
             VAULT, FOOTBALL, DANCER, BACKUP, POGO, DASHER -> athlete()
             ZAMBONI, CATAPULT, BOBSLED, DUCK, SNORKEL, DOLPHIN -> rider()
             GIANT, IMP, BOSS -> heavy()
-            BALLOON, BUNGEE -> suspended()
-            DRIFTER, SIGNAL, SHELL, HEAVY, SCREEN, NEWSPAPER, JACK, YETI, DIGGER, LADDER -> walker()
+            DIGGER -> if (unit != null && (unit.underground || unit.emergingMs > 0L)) tunnel(unit) else walker()
+            BALLOON -> if (unit == null || unit.airborne || unit.fallingMs > 0L)
+                suspended(unit?.airborne != false) else walker()
+            BUNGEE -> suspended()
+            DRIFTER, SIGNAL, SHELL, HEAVY, SCREEN, NEWSPAPER, JACK, YETI, LADDER -> walker()
         }
     }
 }
 
 internal fun DrawScope.drawZombieArt(type: ZombieKind, at: Offset, radius: Float,
-    unit: DefenseZombieUnit? = null, time: Long = 0, lift: Float = 0f, swimming: Boolean = false
+    unit: DefenseZombieUnit? = null, time: Long = 0, lift: Float = 0f, swimming: Boolean = false,
+    grip: ImpGrip? = null
 ) {
     val clock = if (unit == null) time else when (type) {
         DANCER, BACKUP -> time
@@ -88,6 +95,6 @@ internal fun DrawScope.drawZombieArt(type: ZombieKind, at: Offset, radius: Float
         translate(at.x, at.y)
         scale(if (mirror) -radius else radius, radius, Offset.Zero)
     }) {
-        ZombieArt(this, type, unit, phase, lift, unit == null, submerged, swimming, special, action).draw()
+        ZombieArt(this, type, unit, phase, lift, unit == null, submerged, swimming, special, action, grip).draw()
     }
 }

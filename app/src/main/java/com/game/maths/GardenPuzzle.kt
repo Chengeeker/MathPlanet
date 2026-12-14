@@ -135,7 +135,7 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
             when (pattern) {
                 1 -> if (index == 4) place(WALL, 4)
                 2 -> place(if (index % 2 == 0) MINE else WALL, 5)
-                3 -> { place(WALL, 3); place(MINE, 5) }
+                3 -> { place(WALL, 3); place(SPIKEWEED, 5) }
                 4 -> place(if (index == 4) TALLNUT else WALL, 5)
                 5 -> if (index % 2 == 0) place(CACTUS, 3) else place(TALLNUT, 5)
                 6 -> { place(TALLNUT, 5); place(SNOW, 3) }
@@ -181,7 +181,7 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
         if (col < 6) return "点右侧三列蓝区出发"
         game.sunShortage(card)?.let { return it }
         budget -= card.price
-        game.specialEnemy(kind, row, col + .5f).apply { underground = kind == DIGGER }
+        game.specialEnemy(kind, row, col + .5f)
         game.noteSunChange(row, col, -card.price, "派出${kind.title}")
         game.spendCard(card)
         return "已派出${kind.title}"

@@ -40,6 +40,32 @@ internal val ZombieKind.shape: ZombieShape get() = when (this) {
     BOSS -> ZombieShape.MACHINE
 }
 
+internal const val BALLOON_LANE_Y = .12f
+internal const val GIANT_RELEASE_OFFSET = .4f
+
+/** The giant's hand and the first frame of free flight use the same screen-space anchor. */
+internal data class ImpGrip(val center: Offset, val radius: Float)
+
+internal fun impGrip(giantX: Float, row: Int, w: Float, h: Float, field: DefenseBattlefield, mini: Boolean): ImpGrip {
+    val ground = (row + .887f) * h + field.roofSurfaceOffset(giantX, h)
+    val giantR = GIANT.shape.radius(w, h, ground, mini)
+    val impR = IMP.shape.radius(w, h, ground, mini)
+    val releaseY = (ground - 2.15f * giantR).coerceAtLeast(IMP.shape.top * impR + .03f * h)
+    return ImpGrip(Offset((giantX + GIANT_RELEASE_OFFSET) * w, releaseY), impR)
+}
+
+internal val DefenseZombieUnit.thrownImp: Boolean
+    get() = inFlight && jumpDurationMs == IMP_FLIGHT_MS
+
+internal val DefenseZombieUnit.bodyShape: ZombieShape
+    get() = if (type == BALLOON && !airborne && fallingMs == 0L) ZombieShape.WALK else type.shape
+
+internal val DefenseZombieUnit.emergeDepth: Float
+    get() {
+        val left = (emergingMs / DIGGER_EMERGE_MS.toFloat()).coerceIn(0f, 1f)
+        return (ZombieShape.TOOL.top + ZombieShape.TOOL.bottom) * left * left
+    }
+
 internal fun pogoLift(clock: Long): Float {
     val t = (clock % 660L) / 660f
     return 4f * t * (1f - t)
@@ -64,20 +90,24 @@ internal fun DefenseZombieShot.ballPosition(w: Float, h: Float, field: DefenseBa
 
 internal data class ZombiePose(val center: Offset, val radius: Float, val lift: Float, val ground: Float) {
     fun contains(point: Offset, unit: DefenseZombieUnit): Boolean {
-        val shape = unit.type.shape
+        val shape = unit.bodyShape
         val width = if (unit.graft == null) shape.touchWidth else 1.17f
-        val top = if (unit.type == SNORKEL && unit.diveUnderwater) .52f else shape.top
+        val top = when {
+            unit.type == SNORKEL && unit.diveUnderwater -> .52f
+            unit.emergingMs > 0L -> shape.top - unit.emergeDepth
+            else -> shape.top
+        }
         return abs(point.x - center.x) <= radius * width &&
             point.y in (center.y - top * radius)..(center.y + radius * shape.bottom)
     }
 }
 
 internal fun DefenseZombieUnit.pose(w: Float, h: Float, field: DefenseBattlefield, mini: Boolean): ZombiePose {
-    val shape = type.shape
+    val shape = bodyShape
     val air = jumpingMs > 0 && jumpDurationMs > 0
     val remaining = if (air) (jumpingMs.toFloat() / jumpDurationMs).coerceIn(0f, 1f) else 0f
     val jump = 4f * remaining * (1f - remaining)
-    val across = air && (type == VAULT || type == POGO || type == DOLPHIN)
+    val across = air && (type == VAULT || type == POGO || type == DOLPHIN || thrownImp)
     val xNow = if (across) x + (jumpStartX - x) * remaining else x
     val surface = field.roofSurfaceOffset(xNow, h)
     val ground = (row + .887f) * h + surface
@@ -88,16 +118,31 @@ internal fun DefenseZombieUnit.pose(w: Float, h: Float, field: DefenseBattlefiel
     val bounce = if (riding) pogoLift(animationMs) else 0f
     val lift = if (air) jump else bounce
     val bob = sin(animationMs * .0037f)
+    val r = shape.radius(w, h, ground, mini)
+    if (thrownImp) {
+        val start = impGrip(jumpStartX - GIANT_RELEASE_OFFSET, row, w, h, field, mini)
+        val endY = (row + .887f) * h + field.roofSurfaceOffset(x, h) - shape.bottom * r
+        val limit = shape.top * r + .01f * h
+        val arc = min(.62f * h, .67f * ((start.center.y + endY) * .5f - limit))
+        val y = endY + (start.center.y - endY) * remaining - arc * jump
+        return ZombiePose(Offset(xNow * w, y.coerceAtLeast(limit)), r, jump, ground)
+    }
+    if (shape == ZombieShape.FLOAT) {
+        // Keep even miniature balloons in the high spike lane. Leave room above the first row.
+        val floatY = ((row + BALLOON_LANE_Y + .027f * bob) * h + surface + 1.22f * r)
+            .coerceAtLeast(shape.top * r + .01f * h)
+        val t = if (airborne) 0f else 1f - fallingMs / BALLOON_FALL_MS.toFloat()
+        val y = floatY + (ground - shape.bottom * r - floatY) * t * t
+        return ZombiePose(Offset(xNow * w, y), r, 1f - t, ground)
+    }
     val height = when {
         air -> .38f * jump
         riding -> .145f * bounce
-        type == BALLOON -> .08f + .036f * bob
         type == BUNGEE -> if (attackTriggered && !retreating) .035f else .14f + .045f * bob
         type == DANCER || type == BACKUP -> .018f * abs(bob)
         else -> 0f
     }
     // Keep feet on the same lane. Only the first row needs a hard top clearance.
-    val r = shape.radius(w, h, ground, mini)
     val y = (ground - shape.bottom * r - height * h).coerceAtLeast(shape.top * r + .01f * h)
     return ZombiePose(Offset(xNow * w, y), r, lift, ground)
 }

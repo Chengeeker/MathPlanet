@@ -98,22 +98,26 @@ private fun PlantArt.jaws() {
     }
 }
 
+internal const val CACTUS_LIFT = .73f
+
 private fun PlantArt.cactus() {
+    val up = stretch * CACTUS_LIFT
     for (side in -1..1 step 2) {
         val x = .69f*side
-        line(ink,.10f*side,.38f,x,.20f,.34f)
-        line(ink,x,.20f,x,-.14f,.34f)
-        line(leaf,.12f*side,.38f,x,.20f,.225f)
-        line(leaf,x,.2f,x,-.14f,.225f)
-        line(ink,x+.08f*side,.08f,x+.27f*side,.016f,.045f)
+        val elbow = .20f - up*.37f
+        line(ink,.10f*side,.38f,x,elbow,.34f)
+        line(ink,x,elbow,x,elbow-.34f,.34f)
+        line(leaf,.12f*side,.38f,x,elbow,.225f)
+        line(leaf,x,elbow,x,elbow-.34f,.225f)
+        line(ink,x+.08f*side,elbow-.12f,x+.27f*side,elbow-.184f,.045f)
     }
-    box(leaf,-.448f,-.716f,.90f,1.604f,.406f,.071f)
-    for(i in -1..1) line(deep,i*.204f,.22f,i*.204f,.71f,.044f)
-    for(i in -1..1) dot(scarlet,-.15f+i*.17f,-.797f+i*i*.086f,.155f,.041f)
-    dot(gold,-.153f,-.681f,.102f)
-    eyes(.012f,-.266f,1.05f)
-    smile(.059f,-.066f,.119f)
-    poly(cream,.39f,-.433f,.84f,-.33f,.39f,-.253f,edge=.05f)
+    box(leaf,-.448f,-.716f-up,.90f,1.604f+up,.406f,.071f)
+    for(i in -1..1) line(deep,i*.204f,.22f-up,i*.204f,.71f,.044f)
+    for(i in -1..1) dot(scarlet,-.15f+i*.17f,-.797f+i*i*.086f-up,.155f,.041f)
+    dot(gold,-.153f,-.681f-up,.102f)
+    eyes(.012f,-.266f-up,1.05f)
+    smile(.059f,-.066f-up,.119f)
+    poly(cream,.39f,-.433f-up,.84f-.09f*action,-.33f-up,.39f,-.253f-up,edge=.05f)
     sprout(scale=.74f)
 }
 

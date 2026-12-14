@@ -37,7 +37,7 @@ private fun ZombieArt.ladder() {
     }
 }
 
-private fun ZombieArt.pickaxe() {
+internal fun ZombieArt.pickaxe() {
     line(ink, -.08f, .85f, -.96f, -.34f, .177f)
     line(amber, -.08f, .85f, -.96f, -.34f, .095f)
     // Curved, tapered steel crossbar with a metal socket around the handle.
@@ -130,17 +130,22 @@ internal fun ZombieKind.carriesProp(armor: Int, removed: Boolean) = !removed && 
     else -> false
 }
 
-internal fun ZombieArt.walker() {
+internal fun ZombieArt.walker(drawLostGear: Boolean = true) {
     val fur = type == YETI
     val equipped = !removed && armor > 0
     val carrying = type.carriesProp(armor, removed)
     val wave = sin(phase)
-    val stride = if (biting) 0f else wave * if (angry) .39f else .255f
-    val bob = if (biting) .04f*sin(phase*3) else -.045f*abs(wave)
+    val stride = if (biting || surfacing) 0f else wave * if (angry) .39f else .255f
+    val bob = when {
+        biting -> .04f * sin(phase * 3)
+        surfacing -> .035f * wave
+        else -> -.045f * abs(wave)
+    }
     val suit = when {
         friendly -> Color(0xFF248877)
         sledSeat >= 0 -> Color(0xFF2878B0)
         fur -> Color(0xFFE8F5FC)
+        type == BALLOON -> navy
         type == DIGGER -> Color(0xFF477A91)
         type == LADDER -> amber
         type == JACK -> Color(0xFFB76499)
@@ -179,6 +184,9 @@ internal fun ZombieArt.walker() {
         if (type == DIGGER || type == LADDER) {
             for (i in 0..1) line(gold, -.17f+i*.46f, .05f, -.14f+i*.46f, .57f, .09f)
             box(navy, -.30f, .51f, .82f, .16f, .055f)
+        } else if (type == BALLOON) {
+            line(gold, .27f, .02f, -.12f, .71f, .11f)
+            box(steel, -.32f, .54f, .83f, .13f, .05f)
         } else {
             poly(cream, -.3f, .02f, .22f, .02f, -.12f, .67f)
             poly(coral, -.13f, .11f, -.02f, .14f, -.11f, .52f, -.21f, .61f, -.26f, .47f)
@@ -196,7 +204,10 @@ internal fun ZombieArt.walker() {
             headX+.035f, y-.39f, headX+.22f, y-.18f, headX+.57f, y-.24f, headX+.45f, y, edge=.058f)
         line(gold, headX-.45f, y, headX+.43f, y, .085f)
         dot(gold, headX+.035f, y-.39f, .08f, .04f)
-    } else if (equipped && (type == SHELL || type == HEAVY || type == DIGGER)) {
+    } else if (type == DIGGER) {
+        // The headlamp stays on the miner when the magnet pulls away the pickaxe.
+        scope.withTransform({ translate(headX - .19f, bob) }) { hat(DIGGER) }
+    } else if (equipped && (type == SHELL || type == HEAVY)) {
         hat(type)
     } else {
         line(ink, headX-.12f, headY-.54f, headX-.20f, headY-.69f, .066f)
@@ -217,6 +228,7 @@ internal fun ZombieArt.walker() {
             else -> -.36f
         }, .38f, suit)
         type == SIGNAL -> arm(.71f, .31f, suit)
+        surfacing -> arm(.32f, .45f + bob, suit)
         else -> arm(.46f - stride, .62f - abs(stride)*.46f, suit)
     }
     if (swimming) {
@@ -224,7 +236,7 @@ internal fun ZombieArt.walker() {
         arc(gold, .01f, .62f, .73f, .20f, 8f, 164f, .17f)
         arc(glint, 0f, .84f, .94f, .22f, 7f, 155f, .065f)
     }
-    if (gearLostMs > 0L && removed) {
+    if (gearLostMs > 0L && removed && drawLostGear) {
         val t = 1f - gearLostMs / 650f
         scope.rotate(-72f * t, Offset(-.86f, -.15f)) {
             with(scope) {
@@ -239,30 +251,38 @@ internal fun ZombieArt.walker() {
     }
 }
 
-internal fun ZombieArt.suspended() {
+internal fun ZombieArt.suspended(holdingBalloon: Boolean = true) {
     val sway = sin(phase * .5f)
     if (type == BALLOON) {
         // A single taut cord ends in the raised fist. Legs trail the suspended hips.
-        val grip = .39f + .08f*sway
-        line(ink, grip, -.46f, .31f, -.75f, .055f)
-        oval(coral, .31f, -1.22f, .48f, .54f, .07f)
-        arc(Color(0xFFFFC2A1), .31f, -1.2f, .34f, .42f, 192f, 62f, .087f)
-        poly(coral, .31f, -.77f, .21f, -.61f, .42f, -.62f, edge=.038f)
-        line(ink, .21f, .38f, grip, -.46f, .225f)
-        line(navy, .21f, .38f, grip, -.46f, .129f)
-        dot(skin, grip, -.47f, .15f, .057f)
-        for (i in 0..1) {
-            val y = .74f - i*.29f + sway*.08f
-            line(ink, .18f, .48f, .62f, y, .25f)
-            line(ink, .62f, y, .90f + i*.08f, y-.20f, .227f)
-            line(steel, .25f, .51f, .62f, y, .115f)
-            box(navy, .75f+i*.08f, y-.35f, .24f, .39f, .095f, .057f)
+        val drop = if (holdingBalloon) 0f else 1f - lift
+        val straighten = ((drop - .65f) / .35f).coerceIn(0f, 1f)
+        val grip = .39f + .08f*sway + .47f * drop
+        val fistY = -.46f + .89f * drop * drop
+        if (holdingBalloon) {
+            line(ink, grip, -.46f, .31f, -.75f, .055f)
+            oval(coral, .31f, -1.22f, .48f, .54f, .07f)
+            arc(Color(0xFFFFC2A1), .31f, -1.2f, .34f, .42f, 192f, 62f, .087f)
+            poly(coral, .31f, -.77f, .21f, -.61f, .42f, -.62f, edge=.038f)
         }
-        oval(navy, .01f, .42f, .53f, .30f, .073f)
-        line(gold, .12f, .18f, -.02f, .62f, .108f)
+        line(ink, .21f, .38f, grip, fistY, .225f)
+        line(navy, .21f, .38f, grip, fistY, .129f)
+        dot(skin, grip, fistY, .15f, .057f)
+        for (i in 0..1) {
+            val x = .62f - (.44f + .42f*i) * drop
+            val y = .74f + (.08f*sway - .29f*i) * (1f-drop)
+            val footX = x + (.28f + .08f*i) * (1f-drop)
+            val footY = y - .20f + .22f*drop
+            line(ink, .18f, .48f, x, y, .25f)
+            line(ink, x, y, footX, footY, .227f)
+            line(steel, .25f, .51f, x, y, .115f)
+            box(navy, footX-.15f, footY-.15f, .24f, .39f, .095f, .057f)
+        }
+        oval(navy, .01f, .42f-.22f*straighten, .53f-.1f*straighten, .30f+.14f*straighten, .073f)
+        line(gold, .12f, .18f-.28f*straighten, -.02f, .62f, .108f)
         line(ink, -.19f, .46f, -.67f, .79f + .07f*sway, .20f)
         dot(skin, -.69f, .79f + .07f*sway, .135f, .047f)
-        face(-.44f, -.037f, .50f)
+        face(-.44f + .31f*drop, -.037f - .25f*drop - .34f*straighten, .50f + .09f*drop, !holdingBalloon)
         return
     }
     // Attach the elastic line to a harness on the back, clear of the eyes.

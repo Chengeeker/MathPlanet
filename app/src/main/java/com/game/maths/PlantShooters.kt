@@ -23,7 +23,7 @@ internal fun DefenseShot.plantMuzzle(): Offset = when (sourceType) {
     SCAREDY -> Offset(.43f, .01f)
     FUME -> Offset(.82f, -.52f)
     CATTAIL -> Offset(-.70f, -.95f)
-    CACTUS -> Offset(.84f, -.33f)
+    CACTUS -> Offset(.84f, -.33f - if (highSpike) CACTUS_LIFT else 0f)
     else -> Offset.Unspecified
 }
 

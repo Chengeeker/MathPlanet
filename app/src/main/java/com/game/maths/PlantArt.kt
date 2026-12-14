@@ -10,7 +10,7 @@ import com.game.maths.DefensePlant.*
 internal fun DrawScope.drawPlantGlyph(
     type: DefensePlant, center: Offset, r: Float, biteProgress: Float = 0f,
     actionProgress: Float = 0f, phase: Int = 0, ready: Boolean = true,
-    mature: Boolean = true, scared: Boolean = false, covered: Boolean = false
+    mature: Boolean = true, scared: Boolean = false, covered: Boolean = false, stretch: Float = 0f
 ) {
     if (r <= 0f) return
     withTransform({
@@ -18,14 +18,14 @@ internal fun DrawScope.drawPlantGlyph(
         scale(r, r, Offset.Zero)
     }) {
         PlantArt(this, type, (phase % 75) * .0837758f, actionProgress.coerceIn(0f, 1f),
-            biteProgress, ready, mature, scared, covered).draw()
+            biteProgress, ready, mature, scared, covered, stretch).draw()
     }
 }
 
 internal class PlantArt(
     scope: DrawScope, val type: DefensePlant, val phase: Float, val action: Float,
     val bite: Float, val ready: Boolean, val mature: Boolean,
-    val scared: Boolean, val covered: Boolean
+    val scared: Boolean, val covered: Boolean, val stretch: Float
 ) : GardenArt(scope) {
     val leaf = Color(0xFF4DC475)
     val deep = Color(0xFF237359)
