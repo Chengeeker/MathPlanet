@@ -69,8 +69,13 @@ private fun ZombieArt.heldGear(kind: ZombieKind) {
             for (i in 0..3) line(navy, -.5f + i*.023f, .19f+i*.13f, -.17f + i*.023f, .10f+i*.13f, .04f)
         }
         JACK -> {
-            line(ink, -.62f, .24f, -.55f, -.14f, .079f)
-            dot(gold, -.56f, -.11f, .136f, .05f)
+            val top = -.27f + .07f * sin(phase * 2f)
+            line(ink, -.73f, .19f, -.86f, -.03f, .07f)
+            line(ink, -.86f, -.03f, -.74f, top, .07f)
+            dot(gold, -.74f, top, .21f, .055f)
+            dot(ink, -.82f, top - .036f, .031f)
+            dot(ink, -.66f, top - .036f, .031f)
+            arc(ink, -.74f, top + .01f, .086f, .072f, 12f, 156f, .036f)
             box(coral, -.89f, .18f, .76f, .62f, .085f, .085f)
             box(gold, -.94f, .10f, .85f, .18f, .04f, .048f)
             poly(cream, -.51f, .30f, -.33f, .52f, -.51f, .71f, -.69f, .52f)
@@ -118,13 +123,17 @@ private fun ZombieArt.flag() {
     dot(ink, 1.10f, -.95f, .045f)
 }
 
+// The toy box can be taken by a magnet even though it has no armor of its own.
+internal fun ZombieKind.carriesProp(armor: Int, removed: Boolean) = !removed && when (this) {
+    JACK -> true
+    DIGGER, LADDER, SCREEN, NEWSPAPER -> armor > 0
+    else -> false
+}
+
 internal fun ZombieArt.walker() {
     val fur = type == YETI
     val equipped = !removed && armor > 0
-    val carrying = equipped && when (type) {
-        DIGGER, LADDER, SCREEN, NEWSPAPER, JACK -> true
-        else -> false
-    }
+    val carrying = type.carriesProp(armor, removed)
     val wave = sin(phase)
     val stride = if (biting) 0f else wave * if (angry) .39f else .255f
     val bob = if (biting) .04f*sin(phase*3) else -.045f*abs(wave)
@@ -149,8 +158,10 @@ internal fun ZombieArt.walker() {
     }
     if (type == SIGNAL) flag()
     if (carrying) {
-        line(ink, .06f, .17f, -.80f, .26f, .23f)
-        dot(shade, -.8f, .25f, .136f, .052f)
+        val farX = if (type == DIGGER) -.69f else -.8f
+        val farY = if (type == DIGGER) .035f else .25f
+        line(ink, .06f, .17f, farX, farY, .23f)
+        dot(shade, farX, farY, .136f, .052f)
     } else {
         line(ink, -.19f, .13f, -.78f, .27f + stride, .26f)
         line(suit, -.2f, .13f, -.73f, .26f + stride, .145f)
@@ -176,6 +187,12 @@ internal fun ZombieArt.walker() {
     if (fur) {
         poly(Color.White, -.76f, -.27f, -.43f, -.18f, .04f, -.20f, .43f, -.32f, .29f, .09f,
             .12f, .02f, -.1f, .27f, -.37f, .03f, -.57f, .12f, edge=.042f)
+    } else if (type == JACK) {
+        val y = headY - .31f
+        poly(Color(0xFFB76499), headX-.48f, y, headX-.58f, y-.26f, headX-.20f, y-.19f,
+            headX+.035f, y-.39f, headX+.22f, y-.18f, headX+.57f, y-.24f, headX+.45f, y, edge=.058f)
+        line(gold, headX-.45f, y, headX+.43f, y, .085f)
+        dot(gold, headX+.035f, y-.39f, .08f, .04f)
     } else if (equipped && (type == SHELL || type == HEAVY || type == DIGGER)) {
         hat(type)
     } else {
@@ -191,7 +208,11 @@ internal fun ZombieArt.walker() {
     }
     if (carrying) heldGear(type)
     when {
-        carrying -> arm(if (type == DIGGER) -.46f else -.36f, .38f, suit)
+        carrying -> arm(when (type) {
+            DIGGER -> -.46f
+            JACK -> -.16f
+            else -> -.36f
+        }, .38f, suit)
         type == SIGNAL -> arm(.71f, .31f, suit)
         else -> arm(.46f - stride, .62f - abs(stride)*.46f, suit)
     }

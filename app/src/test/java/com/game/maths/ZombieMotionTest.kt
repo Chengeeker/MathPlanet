@@ -38,6 +38,16 @@ class ZombieMotionTest {
         }
     }
 
+    @Test fun heldPropsFollowEquipmentRemovalEvenWhenThePropHasNoArmor() {
+        for (kind in listOf(JACK, DIGGER, LADDER, SCREEN, NEWSPAPER)) {
+            val u = unit(kind)
+            assertTrue(kind.name, kind.carriesProp(u.armor, u.equipmentRemoved))
+            assertFalse(kind.name, kind.carriesProp(0, true))
+        }
+        assertFalse(NEWSPAPER.carriesProp(0, false))
+        assertFalse(HEAVY.carriesProp(HEAVY.armor, false))
+    }
+
     @Test fun flatGroundBouncesAreVisibleOnlyWithTheStick() {
         val g = DefenseEngine(Random(1), lawn).apply { start() }
         val pogo = g.specialEnemy(POGO, 2, 6f)
