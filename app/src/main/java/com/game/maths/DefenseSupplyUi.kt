@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -53,7 +55,8 @@ internal fun SpecialBattle.hint(game: DefenseEngine, status: String): String {
     mech?.let {
         val counter = if (it.kind == OrbKind.FIRE) "寒冰菇 · 任意行" else "辣椒 · 同一行"
         return when {
-            it.health <= 0 -> "机甲已击败，清理剩余敌人"
+            it.health <= 0 -> if (game.zombies.isEmpty()) "机甲已击败！" else
+                "机甲已击败，清理剩余 ${game.zombies.size} 个敌人"
             it.stompRow != null -> "第 ${(it.stompRow ?: 0) + 1} 行右侧即将踩踏"
             it.active -> "第 ${it.row + 1} 行${it.kind.label}！$counter"
             it.vulnerable -> "冰火球已化解 · 空闲投手正在集火"
@@ -63,20 +66,23 @@ internal fun SpecialBattle.hint(game: DefenseEngine, status: String): String {
         }
     }
     drop?.let { return "第 ${it.row + 1} 行 · ${if (it.thief) "蹦极来袭" else "即将空降"}" }
-    val progress = if (game.answeredCorrectly >= goal) "$prefix 题 ✓" else "$prefix / $goal"
+    val left = goal - game.answeredCorrectly
+    val progress = if (left <= 0) "$prefix 题 ✓" else "$prefix / $goal"
     return when {
         actionOnly -> "${rule.title}  $hits / $goal · " +
             status.ifEmpty { if (rule == DefenseRule.TAP) "点敌人敲击" else "点一行发球" }
-        rule == DefenseRule.VASE -> {
-            val task = practiceRow?.let { "准备守第 ${it + 1} 行" } ?: "剩 ${vases.size} 个罐子"
-            val defeats = if (hits >= VASE_DEFEATS) "$hits ✓" else "$hits/$VASE_DEFEATS"
-            "$task · 植物击倒 $defeats · $progress"
+        rule == DefenseRule.VASE -> vaseHint(game)
+        secondsLeft(game) > 0L -> {
+            val step = game.flagWarning() ?: when {
+                left > 0 && cards.size >= 8 && cards.all { it.unlocked } -> "先用一张卡腾位置"
+                left > 0 && cards.isEmpty() -> "等待新卡"
+                else -> progress
+            }
+            "还需守 ${secondsLeft(game)} 秒 · $step"
         }
-        game.answeredCorrectly < goal && cards.size >= 8 && cards.all { it.unlocked } ->
-            "$prefix / $goal · 先用一张卡，腾出位置接新卡"
-        game.elapsedMs >= 150_000 && game.answeredCorrectly < goal ->
-            "$prefix / $goal · 还需答对 ${goal - game.answeredCorrectly} 题"
-        else -> "$progress · " + (game.flagWarning() ?: "守护 ${game.elapsedMs / 1000} 秒")
+        game.zombies.isNotEmpty() -> "守够时间了，清理剩余 ${game.zombies.size} 个敌人"
+        left > 0 -> answerHint(left)
+        else -> "守住了！"
     }
 }
 
@@ -125,11 +131,20 @@ private fun DrawScope.drawSupplyBelt(time: Long) {
 }
 
 @Composable
-internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: SupplyCard?, battleTime: () -> Long,
+internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: SupplyCard?, prompt: SupplyCard?,
+                        balance: Int?, battleTime: () -> Long,
                         enabled: Boolean, onTap: (SupplyCard) -> Unit) {
     val scroll = rememberScrollState()
-    LaunchedEffect(cards.firstOrNull()) { scroll.scrollTo(0) }
-    val railWidth = 88.dp + 50.dp * (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
+    val reveal = remember { BringIntoViewRequester() }
+    LaunchedEffect(cards.firstOrNull()) { if (prompt == null) scroll.scrollTo(0) }
+    LaunchedEffect(cards.firstOrNull(), prompt) {
+        if (prompt != null) {
+            // Wait for the belt's insertion animation before locating the actual card.
+            kotlinx.coroutines.delay(350)
+            reveal.bringIntoView()
+        }
+    }
+    val railWidth = (if (balance != null) 98.dp else 88.dp) + 50.dp * (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
     // Ignore rounding at fractional screen densities when all cards are already visible.
     val gap = 2.dp
     val gapPx = with(LocalDensity.current) { gap.roundToPx() }
@@ -145,7 +160,8 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
     Column(Modifier.width(railWidth).fillMaxHeight().clip(RoundedCornerShape(12.dp))
         .background(Color(0xFF27385C)).padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
-        Text("传送带 · ${cards.size} 张$arrow", color = gold, fontWeight = FontWeight.Black,
+        val name = if (cards.firstOrNull()?.attacker != null) "派出队员" else "传送带 · ${cards.size} 张"
+        Text("$name$arrow", color = gold, fontWeight = FontWeight.Black,
             fontSize = 10.sp, lineHeight = 12.sp)
         Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(8.dp))
             .drawBehind { drawSupplyBelt(battleTime()) }.padding(horizontal = 4.dp).verticalScroll(scroll),
@@ -166,20 +182,38 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
                     slot.animateTo(index.toFloat(), tween(if (entering) 460 else 320))
                 }
                 val isPicked = card === picked
+                val target = card === prompt
+                val shortage = if (balance == null) 0 else (card.price - balance).coerceAtLeast(0)
                 val state = when {
-                    !card.unlocked -> "未解锁"
                     isPicked -> "已选中"
+                    shortage > 0 -> "还差 $shortage"
+                    target && !card.unlocked -> "点我答题"
+                    target -> "点我选卡"
+                    !card.unlocked -> "未解锁"
                     else -> "已解锁"
                 }
                 val label = card.label(rule)
-                val tint = when { isPicked -> gold; card.unlocked -> mint; else -> Color(0xFFD1D9E5) }
+                val title = if (balance == null) label else card.attacker?.title?.removeSuffix("僵尸") ?: card.plant.title
+                val tint = when {
+                    isPicked -> gold
+                    target -> Color(0xFFFFF3D0)
+                    shortage > 0 -> Color(0xFFADB8CC)
+                    card.unlocked -> mint
+                    else -> Color(0xFFD1D9E5)
+                }
                 val shape = RoundedCornerShape(9.dp)
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).graphicsLayer {
+                Row(Modifier.fillMaxWidth().heightIn(min = if (balance == null) 48.dp else 54.dp)
+                    .then(if (target) Modifier.bringIntoViewRequester(reveal) else Modifier).graphicsLayer {
                     translationY = (slot.value - index) * (size.height + gapPx)
                 }.clip(shape).background(tint)
-                    .border(2.dp, if (isPicked) Color.White else tint, shape)
+                    .border(if (target) 3.dp else 2.dp, if (isPicked) Color.White else if (target) gold else tint, shape)
                     .clickable(enabled = enabled, role = Role.Button,
-                        onClickLabel = if (!card.unlocked) "答题解锁" else if (isPicked) "取消选择" else "选卡"
+                        onClickLabel = when {
+                            isPicked -> "取消选择"
+                            shortage > 0 -> "查看所需阳光"
+                            !card.unlocked -> "答题解锁"
+                            else -> "选卡"
+                        }
                     ) { onTap(card) }
                     .clearAndSetSemantics { contentDescription = "$label，$state"; selected = isPicked }
                     .padding(horizontal = 2.dp, vertical = 3.dp),
@@ -190,15 +224,18 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
                         else -> SupplyIcon(card.plant, rule, Modifier.size(27.dp))
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(label, fontSize = if (label.length > 4) 9.sp else 10.sp, lineHeight = 13.sp,
+                        Text(title, fontSize = if (title.length > 4) 9.sp else 10.sp, lineHeight = 13.sp,
                             color = ink, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        if (balance != null) Text("☀ ${card.price}", color = ink, fontSize = 11.sp,
+                            fontWeight = FontWeight.Black, lineHeight = 14.sp)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            if (!card.unlocked) Canvas(Modifier.size(9.dp)) {
+                            if (!card.unlocked && !target && shortage == 0) Canvas(Modifier.size(9.dp)) {
                                 val u = size.minDimension / 10
                                 drawArc(ink, 180f, 180f, false, Offset(2.5f * u, u), Size(5 * u, 6 * u), style = Stroke(1.4f * u))
                                 drawRoundRect(ink, Offset(u, 4 * u), Size(8 * u, 6 * u), CornerRadius(u))
                             }
-                            Text(state, fontSize = 10.sp, lineHeight = 14.sp, color = ink, fontWeight = FontWeight.Black)
+                            Text(state, fontSize = if (shortage > 0) 9.sp else 10.sp, lineHeight = 14.sp,
+                                color = if (shortage > 0) Color(0xFF651F1B) else ink, fontWeight = FontWeight.Black)
                         }
                     }
                 }

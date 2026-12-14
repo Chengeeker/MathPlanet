@@ -11,11 +11,29 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
     val captured = mutableSetOf<Int>()
     var budget = 0
         private set
-    val killGoal get() = when (pattern) { 1, 2 -> 4; 3, 4, 5 -> 6; else -> 7 }
-    val answerGoal get() = if (pattern < 3) 5 else 8
+    private fun killsFor(layout: Int) = when (layout) { 1, 2 -> 4; 3, 4, 5 -> 6; else -> 7 }
+    private fun answersFor(layout: Int) = if (layout < 3) 5 else 8
+    val killGoal get() = killsFor(pattern)
+    val answerGoal get() = answersFor(pattern)
+    fun killGoal(completed: Int) = killsFor(patternFor(completed))
+    fun answerGoal(completed: Int) = answersFor(patternFor(completed))
 
-    private fun patternFor(stage: Int) =
-        if (level.endless) (stage + 3).coerceAtMost(9) else (level.number - 1) % 10 + 1
+    // Keep each late layout's defenders, cards and starting sun together. The first
+    // seven boards are 3…9 as before, then cycle the three advanced layouts.
+    fun patternFor(completed: Int) = when {
+        !level.endless -> (level.number - 1) % 10 + 1
+        completed < 4 -> completed + 3
+        else -> 7 + (completed - 4) % 3
+    }
+
+    fun carry(completed: Int) = if (level.endless && completed > 0) budget.coerceAtMost(200) else 0
+    fun allowance(completed: Int) = when (patternFor(completed)) {
+        1 -> 300
+        2, 3, 4, 5 -> 425
+        6 -> 650
+        else -> 550
+    }
+    fun nextBudget(completed: Int) = allowance(completed) + carry(completed)
 
     // During endless intermissions the board still belongs to the previous stage.
     // Preview the upcoming set without consuming any of the shuffle's random numbers.
@@ -50,24 +68,32 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
         if (pattern >= 6) add(if (row == 2) CHERRY else DOUBLE)
     }
 
+    private fun vaseEnemies(pattern: Int, stage: Int, row: Int) = buildList {
+        add(when (pattern) {
+            2 -> if (row % 2 == 0) DRIFTER else NEWSPAPER
+            3 -> if (row == 2) DANCER else SHELL
+            4 -> if (row % 2 == 0) JACK else DRIFTER
+            5 -> if (row % 2 == 0) HEAVY else SCREEN
+            6 -> if (row == 2) GIANT else SHELL
+            7 -> ZombieKind.POGO
+            8 -> JACK
+            9 -> listOf(HEAVY, ZombieKind.POGO, GIANT, JACK, SCREEN)[row]
+            else -> DRIFTER
+        })
+        if (pattern >= 3) add(if (pattern == 8 && row % 2 == 0) JACK else DRIFTER)
+        if (level.endless && stage >= 4) add(if (row == stage % 5) GIANT else SHELL)
+    }
+
+    fun vaseCount(completed: Int): Int {
+        val next = patternFor(completed)
+        return (0..4).sumOf { vaseRewards(next, it).size + vaseEnemies(next, completed, it).size }
+    }
+
     private fun prepareVases(game: DefenseEngine, stage: Int) {
         val battle = checkNotNull(game.special)
         for (row in 0..4) {
-            val enemy = when (pattern) {
-                2 -> if (row % 2 == 0) DRIFTER else NEWSPAPER
-                3 -> if (row == 2) DANCER else SHELL
-                4 -> if (row % 2 == 0) JACK else DRIFTER
-                5 -> if (row % 2 == 0) HEAVY else SCREEN
-                6 -> if (row == 2) GIANT else SHELL
-                7 -> ZombieKind.POGO
-                8 -> JACK
-                9 -> listOf(HEAVY, ZombieKind.POGO, GIANT, JACK, SCREEN)[row]
-                else -> DRIFTER
-            }
             val rewards = vaseRewards(pattern, row)
-            val foes = mutableListOf(enemy)
-            if (pattern >= 3) foes.add(if (pattern == 8 && row % 2 == 0) JACK else DRIFTER)
-            if (level.endless && stage >= 4) foes.add(if (row == stage % 5) GIANT else SHELL)
+            val foes = vaseEnemies(pattern, stage, row)
             val slots = (9 - rewards.size - foes.size..8).shuffled(random).toMutableList()
             if (pattern == 2) slots[0] = 3
             for (foe in foes) battle.vases += StarVase(row, slots.removeAt(0), null, false, foe)
@@ -97,12 +123,7 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
 
     private fun prepareRaid(game: DefenseEngine, stage: Int) {
         game.mowerRows.clear()
-        budget = (if (stage == 0) 0 else budget.coerceAtMost(200)) + when (pattern) {
-            1 -> 300
-            2, 3, 4, 5 -> 425
-            6 -> 650
-            else -> 550
-        }
+        budget = nextBudget(stage)
         val order = (0..4).shuffled(random)
         for ((index, row) in order.withIndex()) {
             fun place(plant: DefensePlant, col: Int) {
@@ -158,15 +179,18 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
         val kind = card.attacker ?: return "先选择出发队员"
         if (row in captured) return "这一行的星星已拿到"
         if (col < 6) return "点右侧三列蓝区出发"
-        if (card.price > budget) return "预算不足，先拿向日葵补给"
+        game.sunShortage(card)?.let { return it }
         budget -= card.price
         game.specialEnemy(kind, row, col + .5f).apply { underground = kind == DIGGER }
+        game.noteSunChange(row, col, -card.price, "派出${kind.title}")
         game.spendCard(card)
         return "已派出${kind.title}"
     }
 
-    fun eaten(type: DefensePlant) {
-        if (type == SUN) budget += 125
+    fun eaten(game: DefenseEngine, plant: DefensePlantUnit) {
+        if (plant.type != SUN) return
+        budget += 125
+        game.noteSunChange(plant.row, plant.col, 125, "吃掉向日葵")
     }
 
     fun stranded(game: DefenseEngine) = game.special!!.cards.none { it.price <= budget }

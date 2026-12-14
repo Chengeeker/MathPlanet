@@ -81,7 +81,7 @@ internal object GardenLevels {
         addGame(SLED, "雪橇区", DAY_POOL, "陆路冰车铺冰，雪橇沿冰加速。辣椒融冰，地刺拦车。", listOf(SPIKEWEED, JALAPENO, THREEPEATER, SPIKEWEED, DOUBLE, SQUASH, JALAPENO))
         addGame(RUSH, "僵尸快跑", DAY_POOL, "全场加速，卡片和攻击也变快。先备好水陆两侧的火力。", pool)
         addGame(HAMMER, DefenseRule.TAP.title, NIGHT_LAWN, "一题两锤。点准从墓碑旁冒出的僵尸，敲中 18 个过关。", listOf(GRAVE))
-        addGame(RESERVE, "坚不可摧", DAY_POOL, "先用 2400 点预算答题布阵，点出击后不能种植。每旗后补 300 点，守过五旗。", listOf(DOUBLE, THREEPEATER, WALL, SNOW, MELON, LILYPAD, TALLNUT, CACTUS))
+        addGame(RESERVE, "坚不可摧", DAY_POOL, "用 2400 阳光布阵，出击后不能种植。每次整备补 300 阳光，守过五旗。", listOf(DOUBLE, THREEPEATER, WALL, SNOW, MELON, LILYPAD, TALLNUT, CACTUS))
         addGame(GRAFT_POOL, "植物僵尸2", DAY_POOL, "双发僵尸每轮连射两颗。用坚果挡弹，趁辣椒僵尸到中场前先击倒它。", pool + TALLNUT)
         addGame(GIANT_BOWL, "坚果保龄球2", DAY_LAWN, "铁桶要撞三次。用蓝色巨球一路贯穿，累计击倒 18 个。", listOf(WALL, CHERRY, WALL, TALLNUT, WALL))
         addGame(POGO, "跳跳舞会", ROOFTOP, "跳跳僵尸能连续跳过植物。用高坚果截停，再用投手越坡攻击。", listOf(TALLNUT, CABBAGE, MELON, TALLNUT, KERNEL, SQUASH, FLOWERPOT))
@@ -98,10 +98,10 @@ internal object GardenLevels {
         "跳跳僵尸" to "用高坚果和减速拦截连续跳跃。",
         "又一次连锁反应" to "两边的小丑僵尸可能同时炸开罐子，分行准备火力。",
         "罐子王牌" to "巨人、重甲和跳跃者混合，先照亮再砸罐子。",
-        "砸罐子无尽版" to "逐盘变阵，保留生命和剩余清扫器，挑战连续清场纪录。"
+        "砸罐子无尽版" to "过盘后带着生命和剩余清扫车继续，看你能连过几盘！"
     )
     private val breaches = listOf(
-        "我是僵尸" to "优先找火力薄弱的路线，吃掉向日葵补充预算。",
+        "我是僵尸" to "优先找火力薄弱的路线，吃掉一株向日葵获得 125 阳光。",
         "我也是僵尸" to "用撑杆越过前排地雷或坚果。",
         "你能挖过去吗" to "矿工从地下穿过前线，靠近目标时钻出。",
         "全是坚果" to "扶梯可在厚墙留下一条通路。",
@@ -110,7 +110,7 @@ internal object GardenLevels {
         "僵尸摇摆" to "舞王僵尸会叫来伴舞，帮你攻打相邻两行。",
         "三连击" to "选好出场的僵尸，先吃掉挡路的植物。",
         "星星全是我的" to "避开仙人掌和土豆地雷，先找向日葵。",
-        "我是僵尸无尽版" to "每盘轮换阵型，结余预算可带到下一盘。"
+        "我是僵尸无尽版" to "每盘换阵，吃掉向日葵得 125 阳光，最多带 200 阳光到下一盘。"
     )
     val all = minis + vases.mapIndexed { i, (title, tip) ->
         GardenLevel(PUZZLE, i + 1, VASES, title, NIGHT_LAWN, tip + "砸完所有罐子，用植物完成击倒并清场。")
@@ -126,7 +126,7 @@ internal object GardenLevels {
             ROOFTOP -> "屋顶"
             else -> field.title
         }
-        val goal = when { n == 11 -> "挑战连续守旗纪录"; n > 5 -> "每两旗整备，守过十旗"; else -> "每旗整备，守过五旗" }
+        val goal = when { n == 11 -> "每两旗换卡，看你能连守几旗"; n > 5 -> "每两旗整备，守过十旗"; else -> "每旗整备，守过五旗" }
         val deck = when (field) {
             ROOFTOP -> listOf(SUN, CABBAGE, KERNEL, MELON, TALLNUT, CHERRY, UMBRELLA, FLOWERPOT)
             NIGHT_LAWN -> listOf(SUNSHROOM, PUFF, FUME, DOUBLE, WALL, MINE, CHERRY, GRAVE)

@@ -34,10 +34,15 @@ internal class GardenFish(val row: Int, val phase: Int, val born: Long) {
 }
 
 internal class GardenArcade(private val level: GardenLevel, private val random: Random) {
+    companion object {
+        const val POINT_GOAL = 500
+    }
     val task = level.task
     val match = if (task == SWAP || task == TWIST) GardenMatch(task == TWIST, random) else null
     val starCells = setOf(0 to 3, 1 to 2, 1 to 4, 2 to 0, 2 to 3, 2 to 6, 3 to 2, 3 to 4, 4 to 3)
     fun lit(game: DefenseEngine) = game.plants.count { it.type == STARFRUIT && (it.row to it.col) in starCells }
+    fun missingStar(game: DefenseEngine, row: Int, col: Int) = task == STARS &&
+        (row to col) in starCells && game.plants.none { it.row == row && it.col == col && it.type == STARFRUIT }
     val seeds = mutableListOf<SeedDrop>()
     val fish = mutableListOf<GardenFish>()
     var trophy = false
@@ -63,7 +68,7 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
     private fun toolCards(): List<SupplyCard> {
         fun tool(type: GardenTool, price: Int = 0) = SupplyCard(PEA, 0L, type, price = price)
         return when (task) {
-            AQUARIUM -> listOf(tool(FEED), tool(FEED), tool(BUY, 75), tool(CUP, 500))
+            AQUARIUM -> listOf(tool(FEED), tool(FEED), tool(BUY, 75), tool(CUP, POINT_GOAL))
             SWAP, TWIST -> List(3) { tool(if (task == SWAP) TRADE else ROTATE) }
             REELS -> List(3) { tool(SPIN) }
             else -> emptyList()
@@ -252,14 +257,17 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
         }
         if (task == RESERVE) {
             if (!game.garden!!.planning) return "出击后不能种植"
-            if (points < card.price) return "预算不足，还差 ${card.price - points} 点"
+            game.sunShortage(card)?.let { return it }
         }
         if (task == STARS && card.plant == STARFRUIT && (row to col) !in starCells) return "请把杨桃种到星位上"
         return null
     }
 
     fun planted(game: DefenseEngine, unit: DefensePlantUnit, card: SupplyCard) {
-        if (task == RESERVE) points -= card.price
+        if (task == RESERVE) {
+            points -= card.price
+            game.noteSunChange(unit.row, unit.col, -card.price, "种下${unit.type.title}")
+        }
         if (task != COLUMN) return
         for (row in 0..4) {
             val cell = game.plants.filter { it.col == unit.col && it.row == row }
@@ -268,14 +276,85 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
         }
     }
 
-    fun status(game: DefenseEngine) = when (task) {
-        REELS -> "光点 $points/500" + (reelPrize?.let { " · 抽中${it.title}" } ?: "")
-        AQUARIUM -> "光点 $points/500 · ${fish.size} 条鱼 · 喂食后点金泡 · 添鱼 75"
-        SWAP, TWIST -> if (match!!.done) "三连完成，守到清场" else
-            "消除 ${match.cleared}/${match.target} · " + if (match.twist) "点方块左上角" else "点相邻两株"
-        STARS -> "星位 ${lit(game)}/9"
-        RAIN -> "空手点种子"
-        RUSH -> "快速战场"
-        else -> level.title
+    private fun List<SupplyCard>.priorityCard() = firstOrNull { it.unlocked } ?: lockedCard()
+
+    private fun needsShovel(game: DefenseEngine) = starCells.none { cell ->
+        game.plants.none { it.row == cell.first && it.col == cell.second }
+    }
+
+    fun promptCard(game: DefenseEngine): SupplyCard? {
+        val run = game.garden!!
+        val battle = game.special!!
+        val cards = battle.cards
+        val target = when {
+            task == AQUARIUM -> cards.firstOrNull { it.tool == CUP && points >= it.price }
+            task == REELS && points < POINT_GOAL -> {
+                val full = cards.size >= 8
+                cards.filter { if (full) it.tool == null else it.tool == SPIN }.priorityCard()
+            }
+            run.sideBoard || run.reserve || run.nextEnemy != null || game.zombies.isNotEmpty() -> null
+            task == STARS && lit(game) < starCells.size -> if (needsShovel(game)) null else
+                cards.filter { it.plant == STARFRUIT }.priorityCard()
+            run.answersLeft(game) > 0 -> cards.lockedCard()
+            else -> null
+        }
+        return target?.takeUnless { it === battle.picked }
+    }
+
+    fun status(game: DefenseEngine): String {
+        val battle = game.special!!
+        val picked = battle.picked
+        val cards = battle.cards
+        if (match != null) {
+            if (match.done) return if (game.zombies.isEmpty()) "三连完成！" else
+                "三连完成，清理剩余 ${game.zombies.size} 个敌人"
+            return "消除 ${match.cleared}/${match.target} · " +
+                if (match.twist) "点方块左上角" else "点相邻两株"
+        }
+        val step = when (task) {
+            AQUARIUM -> {
+                val cup = cards.firstOrNull { it.tool == CUP }
+                when {
+                    trophy -> "已换得奖杯！"
+                    fish.isEmpty() -> "小鱼饿跑了"
+                    cup != null && points >= cup.price -> when {
+                        !cup.unlocked -> "点奖杯答题"
+                        picked !== cup -> "再点一次选奖杯"
+                        else -> "点水面兑换奖杯"
+                    }
+                    fish.any { it.bubble } -> "点金泡收光点"
+                    picked?.tool == FEED -> "点小鱼喂食"
+                    else -> "解锁饲料，喂鱼收金泡"
+                }
+            }
+            REELS -> when {
+                points >= POINT_GOAL -> "光点达标"
+                cards.size >= 8 -> "卡带已满，先种植物"
+                picked?.tool == SPIN -> "点棋盘抽卡"
+                cards.any { it.tool == SPIN && it.unlocked } -> "选摇杆再点棋盘"
+                else -> "点摇杆答题"
+            }
+            STARS -> {
+                val progress = "星位 ${lit(game)}/${starCells.size}"
+                if (game.garden!!.nextEnemy != null || game.zombies.isNotEmpty() || lit(game) >= starCells.size)
+                    return progress
+                return "$progress · " + when {
+                    needsShovel(game) -> "先铲除占星位的其他植物"
+                    picked?.plant == STARFRUIT -> "点空星位种杨桃"
+                    cards.none { it.plant == STARFRUIT } -> "等杨桃卡送达"
+                    cards.any { it.plant == STARFRUIT && it.unlocked } -> "选杨桃补亮星位"
+                    else -> "点杨桃答题，补亮星位"
+                }
+            }
+            RAIN -> return when {
+                picked != null -> "点空格种下"
+                cards.size >= 8 && cards.all { it.unlocked } -> "先用一张卡腾位置"
+                cards.any { !it.unlocked } -> "点卡答题"
+                seeds.isEmpty() -> "等种子落下"
+                else -> "空手点种子，再点卡答题"
+            }
+            else -> return ""
+        }
+        return "光点 $points/$POINT_GOAL · $step"
     }
 }

@@ -10,6 +10,7 @@ private const val MARIGOLD_COIN_REWARD = 50
 internal const val CHOMPER_BITE_MS = 720L
 internal const val CHERRY_FUSE_MS = 650L
 internal const val STAR_FLIGHT_MS = 620L
+internal const val SUN_CHANGE_MS = 1_500L
 internal const val MOWER_START_X = .20f
 
 private val SHIELD_BYPASS_SHOTS = setOf(PlantKind.PIERCE, PlantKind.LOB, PlantKind.LOB_SLOW,
@@ -264,6 +265,9 @@ internal data class StarFlight(
     val row: Int, val col: Int, val dropProgress: Float, val delayMs: Long = 0L,
     var elapsedMs: Long = 0L, val largeSun: Boolean = false
 )
+internal data class SunChange(
+    val row: Int, val col: Int, val amount: Int, val reason: String, val at: Long, val balance: Int
+)
 internal data class DefenseExplosion(
     val row: Int, val x: Float, var remainingMs: Long = 500L,
     val durationMs: Long = 500L, val radiusCells: Float = .8f,
@@ -318,6 +322,20 @@ internal class DefenseEngine(
     val shots = mutableListOf<DefenseShot>()
     val stars = mutableListOf<FallingStar>()
     val starFlights = mutableListOf<StarFlight>()
+    val gardenBalance: Int? get() = garden?.let {
+        when {
+            it.reverse -> it.puzzle!!.budget
+            it.reserve -> it.arcade!!.points
+            else -> null
+        }
+    }
+    // Planning freezes combat. Use a separate clock for receipts and refund flights.
+    var sunEffectMs = 0L
+        private set
+    private val activeChanges = mutableListOf<SunChange>()
+    val sunChanges: List<SunChange> get() = activeChanges
+    var lastSunChange: SunChange? = null
+        private set
     val explosions = mutableListOf<DefenseExplosion>()
     val zombieShots = mutableListOf<DefenseZombieShot>()
     val graftPeas = mutableListOf<GraftPea>()
@@ -523,7 +541,8 @@ internal class DefenseEngine(
     }
 
     fun reset() {
-        plants.clear(); zombies.clear(); shots.clear(); zombieShots.clear(); graftPeas.clear(); stars.clear(); starFlights.clear(); explosions.clear(); craters.clear(); gravestones.clear(); iceTrails.clear(); readyAt.clear()
+        clearSunChanges()
+        plants.clear(); zombies.clear(); shots.clear(); zombieShots.clear(); graftPeas.clear(); stars.clear(); explosions.clear(); craters.clear(); gravestones.clear(); iceTrails.clear(); readyAt.clear()
         mowerRows.clear(); mowerRows.addAll(initialMowerRows()); mowerSpawnBlockedUntilMs.clear()
         selected = null; cobTargeting = null; shovelMode = false
         selected = null; shovelMode = false; question = null; sun = campaignLevel?.startingSun ?: 200; lives = 5
@@ -548,6 +567,34 @@ internal class DefenseEngine(
         createStar(FallingStar(nextId++, random.nextInt(battlefield.rowCount), random.nextInt(9)))
     }
 
+    internal fun ensureManualSun() {
+        if (question != null || stars.any { !it.coin } || garden?.awaitingSunAnswer(this) != true) return
+        // The last available pickup may have been consumed just before the last enemy left.
+        // This regular sun still needs a correct answer. It never consumes an auto pickup.
+        stars += FallingStar(nextId++, random.nextInt(battlefield.rowCount), random.nextInt(9))
+    }
+
+    internal fun sunShortage(card: SupplyCard): String? {
+        val available = gardenBalance ?: return null
+        if (available >= card.price) return null
+        val name = card.attacker?.title?.removeSuffix("僵尸") ?: card.plant.title
+        return "${name}要 ${card.price}，还差 ${card.price - available} 阳光"
+    }
+
+    internal fun noteSunChange(row: Int, col: Int, amount: Int, reason: String) {
+        val change = SunChange(row, col, amount, reason, sunEffectMs, checkNotNull(gardenBalance))
+        lastSunChange = change
+        activeChanges += change
+        if (amount > 0 && row >= 0) starFlights += StarFlight(row, col, 1f, largeSun = true)
+    }
+
+    internal fun clearSunChanges() {
+        starFlights.clear()
+        activeChanges.clear()
+        lastSunChange = null
+        sunEffectMs = 0L
+    }
+
     internal fun endGarden(success: Boolean) {
         finished = true
         won = success && lives > 0
@@ -555,6 +602,8 @@ internal class DefenseEngine(
     }
 
     internal fun clearPuzzleBoard() {
+        clearSunChanges()
+        stars.clear()
         plants.clear()
         zombies.clear()
         shots.clear()
@@ -568,8 +617,13 @@ internal class DefenseEngine(
     fun step(deltaMs: Long, difficulty: DefenseDifficulty) {
         if (finished || (question != null && !difficulty.keepsRunningWhileAnswering)) return
         val run = garden
-        if (run?.resting == true || run?.planning == true) return
+        if (run?.resting == true) return
         val dt = (if (run?.task == GardenTask.RUSH) deltaMs * 3 / 2 else deltaMs).coerceIn(0, 100)
+        sunEffectMs += dt
+        activeChanges.removeAll { sunEffectMs - it.at >= SUN_CHANGE_MS }
+        starFlights.forEach { it.elapsedMs += dt }
+        starFlights.removeAll { it.elapsedMs >= it.delayMs + STAR_FLIGHT_MS }
+        if (run?.planning == true) return
         currentDifficulty = difficulty
         elapsedMs += dt
         stars.forEach {
@@ -579,8 +633,6 @@ internal class DefenseEngine(
         stars.removeAll { it.ageMs >= 20_000 }
         explosions.forEach { it.remainingMs -= dt }
         explosions.removeAll { it.remainingMs <= 0 && it.kind != DefenseEffectKind.MOWER }
-        starFlights.forEach { it.elapsedMs += dt }
-        starFlights.removeAll { it.elapsedMs >= it.delayMs + STAR_FLIGHT_MS }
         if (graftPeas.isNotEmpty()) graftPeas.removeAll { it.step(this, dt) }
         zombieShots.forEach { it.remainingMs -= dt }
         zombieShots.filter { it.remainingMs <= 0 }.toList().forEach(::resolveZombieShot)
@@ -1368,7 +1420,7 @@ internal class DefenseEngine(
                     }
                 }
                 if (frontPlant.health <= 0 && plants.remove(frontPlant) && garden?.reverse == true)
-                    garden?.puzzle?.eaten(frontPlant.type)
+                    garden?.puzzle?.eaten(this, frontPlant)
                 if (frontPlant.type.kind == PlantKind.GARLIC) {
                     val water = zombie.row in battlefield.waterRows
                     val rows = listOf(zombie.row - 1, zombie.row + 1).filter {
@@ -1505,17 +1557,22 @@ internal class DefenseEngine(
         val battle = special ?: return "当前没有传送带"
         if (garden?.reserve == true && garden?.planning != true) return "等待下一次整备"
         if (finished || question != null || card !in battle.cards) return "这张卡暂不可用"
-        shovelMode = false
         if (battle.picked === card) {
             selected = null
             battle.picked = null
             return "已取消选择"
         }
+        sunShortage(card)?.let { return it }
+        shovelMode = false
         selected = null
         battle.picked = null
         if (card.unlocked) {
             battle.picked = card
             selected = card.plant
+            gardenBalance?.let {
+                val verb = if (card.attacker == null) "种下" else "派出"
+                return "${verb}后还剩 ${it - card.price} 阳光"
+            }
             return when (battle.rule) {
                 DefenseRule.TAP -> "已选星锤，点敌人敲击"
                 DefenseRule.BOWLING -> "已选${battle.rule.label(card.plant)}，点一行发射"
@@ -1596,7 +1653,10 @@ internal class DefenseEngine(
             shovelMode = false
             if (target == null) return "这里没有可铲除的植物"
             plants.remove(target)
-            if (garden?.reserve == true) garden!!.arcade!!.points += target.type.cost
+            if (garden?.reserve == true) {
+                garden!!.arcade!!.points += target.type.cost
+                noteSunChange(target.row, target.col, target.type.cost, "铲除${target.type.title}")
+            }
             return "已铲除：${target.type.title}"
         }
         special?.let { battle -> playSpecial(battle, row, col)?.let { return it } }
@@ -1854,7 +1914,8 @@ internal class DefenseEngine(
             starFlights += StarFlight(produced.row, produced.col, produced.progress)
             return
         }
-        if (autoPickupCharges > 0 && !produced.largeSun) {
+        val reserveForAnswer = !produced.coin && garden?.awaitingSunAnswer(this) == true && stars.none { !it.coin }
+        if (autoPickupCharges > 0 && !produced.largeSun && !reserveForAnswer) {
             autoPickupCharges--
             sun += produced.value
             collectedStars++
@@ -1864,8 +1925,9 @@ internal class DefenseEngine(
 
     private fun collectAutoPickups() {
         var delayMs = 0L
+        val manual = if (garden?.awaitingSunAnswer(this) == true) stars.firstOrNull { !it.coin } else null
         while (autoPickupCharges > 0) {
-            val index = stars.indexOfFirst { !it.largeSun }
+            val index = stars.indexOfFirst { !it.largeSun && it !== manual }
             if (index < 0) break
             val star = stars.removeAt(index)
             starFlights += StarFlight(star.row, star.col, star.progress, delayMs = delayMs)

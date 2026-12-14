@@ -71,7 +71,7 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
         verticalArrangement = Arrangement.spacedBy(gap)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(mode.title, fontSize = 21.sp, color = gold, fontWeight = FontWeight.Black)
-            Text("   已通过 ${levels.count { it.key in cleared }}/${levels.count { !it.endless }}" +
+            Text("   已通过 ${levels.count { !it.endless && it.key in cleared }}/${levels.count { !it.endless }} 关" +
                 if (BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) " · 开发版" else "",
                 color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Button(onClick = { audio.tap(); onBack() }, colors = ButtonDefaults.buttonColors(containerColor = panel)) {
@@ -89,7 +89,11 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
                 val tint = if (chosen) ink else if (playable) Color.White else Color(0xFFCCD7EC)
                 val marker = when {
                     !playable -> "未解锁"
-                    level.endless -> "最佳 ${progress.best(level)}"
+                    level.endless -> {
+                        val best = progress.best(level)
+                        val unit = if (mode == GardenMode.PUZZLE) "盘" else "旗"
+                        if (best == 0) "挑战第 1 $unit" else "最好 $best $unit"
+                    }
                     level.key in cleared -> "✓ 已通关"
                     else -> "可挑战"
                 }
@@ -99,7 +103,7 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
                     .heightIn(min = if (compact) 48.dp else 62.dp)
                     .padding(horizontal = 10.dp, vertical = if (compact) 3.dp else 7.dp),
                     verticalArrangement = Arrangement.Center) {
-                    Text("${level.label} · $marker", color = if (!chosen && playable) aqua else tint, fontSize = 11.sp,
+                    Text("${if (level.endless) "无尽" else level.label} · $marker", color = if (!chosen && playable) aqua else tint, fontSize = 11.sp,
                         lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicText(level.title, modifier = Modifier.height(titleHeight).wrapContentHeight(),
                         style = TextStyle(color = tint, fontWeight = FontWeight.Bold),
@@ -230,9 +234,12 @@ internal fun DrawScope.drawGardenBoard(run: GardenRun, game: DefenseEngine, w: F
     when (arcade.task) {
         GardenTask.STARS -> for ((row, col) in arcade.starCells) {
             val c = Offset((col + .5f) * w, (row + .5f) * h)
-            if (game.plants.any { it.row == row && it.col == col && it.type == DefensePlant.STARFRUIT }) {
+            if (!arcade.missingStar(game, row, col)) {
                 drawCircle(aqua, r * .44f, c, style = Stroke(.05f * r))
-            } else gardenStar(c, r * .46f, gold)
+            } else {
+                gardenStar(c, r * .46f, gold)
+                drawRect(gold, Offset(col * w + 2, row * h + 2), Size(w - 4, h - 4), style = Stroke(2.dp.toPx()))
+            }
         }
         GardenTask.PORTAL -> arcade.portals(now).forEachIndexed { i, (a, b) ->
             val tint = if (i == 0) aqua else Color(0xFFF7B3FF)

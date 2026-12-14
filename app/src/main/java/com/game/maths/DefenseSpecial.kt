@@ -11,6 +11,7 @@ internal const val HAMMER_USES = 2
 internal const val VASE_DEFEATS = 3
 private const val VASE_ANSWERS = 5
 private const val WAVE_ANSWERS = 10
+private const val WAVE_DURATION_MS = 150_000L
 
 /** Regular delivery excludes emergency pots, vase rewards and mech counters. */
 internal enum class DefenseRule(val title: String, val help: String, val rotation: List<DefensePlant>,
@@ -77,6 +78,7 @@ internal class SupplyCard(val plant: DefensePlant, val arrivedAt: Long,
     fun label(rule: DefenseRule): String {
         val name = tool?.title ?: attacker?.title?.removeSuffix("僵尸") ?: rule.label(plant)
         return when {
+            price > 0 && tool == null -> "$name · ☀ $price"
             price > 0 -> "$name · $price"
             tool != null && tool.charges > 1 -> "$name ×$uses"
             rule == DefenseRule.TAP -> "星锤 ×$uses"
@@ -292,6 +294,7 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random, 
     private var issued = 0
     private var nextCardAt = 0L
     private var started = false
+    val vasesOpened get() = started && rule == DefenseRule.VASE && vases.isEmpty()
     private var replaceCounterAt = 0L
     private var nextEnemyAt = if (rule == DefenseRule.TAP) 2_000L else 5_000L
     private var enemies = 0
@@ -300,6 +303,8 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random, 
     var practiceRow: Int? = null
         private set
     private var practiceAt = 0L
+    fun practiceSeconds(game: DefenseEngine) = secondsUntil(practiceAt, game.elapsedMs)
+    fun secondsLeft(game: DefenseEngine) = secondsUntil(WAVE_DURATION_MS, game.elapsedMs)
     val usesWaves = rule in listOf(DefenseRule.DAY, DefenseRule.NIGHT, DefenseRule.POOL,
         DefenseRule.STORM, DefenseRule.RAID, DefenseRule.MINI)
     val actionOnly get() = rule == DefenseRule.BOWLING || rule == DefenseRule.TAP
@@ -414,7 +419,12 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random, 
         if (time >= nextCardAt && cards.size < 8 &&
             (rule != DefenseRule.VASE || cards.isEmpty())) deliver(time)
         mech?.step(game, dt, random, this)
-        if (rule == DefenseRule.VASE) prepareExtraTarget(game)
+        if (rule == DefenseRule.VASE) {
+            // A full belt of unlocked rewards cannot supply the last question.
+            if (vasesOpened && game.answeredCorrectly < goal && cards.all { it.unlocked })
+                cards.add(0, SupplyCard(DefensePlant.SQUASH, time))
+            prepareExtraTarget(game)
+        }
         if (rule == DefenseRule.RAID && time >= nextDropAt && time < 145_000L && drop == null) {
             val target = game.plants.firstOrNull { it.stackLayer > 0 }
             drop = AirDrop(target?.row ?: random.nextInt(5), target?.col ?: 2, time + 5_000, drops++ % 2 == 0)
@@ -474,8 +484,65 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random, 
     fun won(game: DefenseEngine): Boolean = when {
         actionOnly -> hits >= goal
         mech != null -> mech.health == 0 && game.zombies.isEmpty()
-        rule == DefenseRule.VASE -> vases.isEmpty() && hits >= VASE_DEFEATS &&
+        rule == DefenseRule.VASE -> vasesOpened && game.question == null && hits >= VASE_DEFEATS &&
             game.answeredCorrectly >= goal && game.zombies.isEmpty()
-        else -> game.elapsedMs >= 150_000 && game.zombies.isEmpty() && game.answeredCorrectly >= goal
+        else -> secondsLeft(game) == 0L && game.zombies.isEmpty() && game.answeredCorrectly >= goal
     }
+}
+
+internal fun secondsUntil(at: Long, now: Long) = ((at - now).coerceAtLeast(0L) + 999L) / 1000L
+
+/** A card can move on the belt. Highlight the actual instance carrying the unfinished problem. */
+internal fun List<SupplyCard>.lockedCard() =
+    firstOrNull { !it.unlocked && it.problem != null } ?: firstOrNull { !it.unlocked }
+
+internal fun SpecialBattle.promptRow(game: DefenseEngine): Int? =
+    if (game.finished || game.question != null) null else practiceRow ?: game.garden?.promptRow(game)
+
+internal fun SpecialBattle.promptCard(game: DefenseEngine): SupplyCard? {
+    if (game.finished || game.question != null || game.garden?.resting == true) return null
+    val run = game.garden
+    return when {
+        rule == DefenseRule.VASE -> {
+            val answers = run?.answersLeft(game) ?: (goal - game.answeredCorrectly)
+            val kills = run?.killsLeft() ?: (VASE_DEFEATS - hits)
+            if (answers > 0 && (vases.isNotEmpty() && picked == null ||
+                    vasesOpened && kills <= 0 && game.zombies.isEmpty())) cards.lockedCard() else null
+        }
+        run?.arcade != null -> run.arcade.promptCard(game)
+        usesWaves && secondsLeft(game) == 0L && game.zombies.isEmpty() &&
+            game.answeredCorrectly < goal -> cards.lockedCard()
+        else -> null
+    }
+}
+
+internal fun SpecialBattle.answerHint(left: Int, ending: String = "过关"): String = when {
+    cards.any { !it.unlocked } -> "点金框里的卡，再答对 ${left} 题就$ending"
+    rule == DefenseRule.VASE -> "还差 ${left} 题，正在补发锁卡"
+    cards.size >= 8 -> "还差 ${left} 题，先用一张卡腾位置"
+    else -> "还差 ${left} 题，等新卡到达再答题"
+}
+
+internal fun SpecialBattle.vaseHint(game: DefenseEngine): String {
+    val run = game.garden
+    val answers = run?.answerGoal ?: goal
+    val kills = run?.killGoal ?: VASE_DEFEATS
+    val missing = run?.answersLeft(game) ?: (answers - game.answeredCorrectly).coerceAtLeast(0)
+    val needed = run?.killsLeft() ?: (kills - hits).coerceAtLeast(0)
+    if (vases.isNotEmpty()) {
+        val left = "剩 ${vases.size} 个罐子"
+        if (picked != null) return "$left · 先种下或取消选卡"
+        val action = if (vases.size <= 5 && missing > 0 && cards.any { !it.unlocked })
+            "点金框先解锁卡" else "植物击倒${kills - needed}/$kills"
+        return "$left · 答对${answers - missing}/$answers · $action"
+    }
+    if (game.zombies.isNotEmpty()) return "罐子全开！还剩 ${game.zombies.size} 个敌人"
+    if (needed > 0) {
+        val row = practiceRow ?: run?.nextEnemy?.row
+        val seconds = run?.nextEnemy?.let { secondsUntil(it.at, game.elapsedMs) } ?: practiceSeconds(game)
+        val target = if (row == null) "准备补防" else "第${row + 1}行${seconds}秒后来敌"
+        return "还差${needed}次植物击倒 · $target"
+    }
+    if (missing > 0) return answerHint(missing, if (level?.endless == true) "过盘" else "过关")
+    return "罐子全开！已清场"
 }

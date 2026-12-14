@@ -31,6 +31,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -142,6 +144,21 @@ internal fun DefenseScreen(
     val cardElapsedMs = remember(engine, hudRevision) { engine.elapsedMs }
     val run = engine.garden
     val resting = run?.resting == true
+    // Snapshot the record at the start of this run, before completed boards are persisted.
+    val previousBest = remember(run) { gardenLevel?.takeIf { it.endless }?.let(records::best) ?: 0 }
+    var confirmExit by remember(run) { mutableStateOf(false) }
+    var milestone by remember(run) { mutableStateOf("") }
+    fun leaveRun() {
+        if (gardenLevel != null && run != null) records.record(gardenLevel, run.completed, engine.won)
+        started = false
+        paused = false
+        focusedCell = null
+        engine.reset()
+        flowPage = mapPage
+    }
+    fun askToLeave() {
+        if (gardenLevel?.endless == true && !engine.finished) confirmExit = true else leaveRun()
+    }
     var inspected by remember(engine) { mutableStateOf<DefenseZombieUnit?>(null) }
     var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
     var boardOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -155,10 +172,7 @@ internal fun DefenseScreen(
     }
     BackHandler(enabled = started && !guideOpen) {
         if (engine.finished || resting) {
-            started = false
-            paused = false
-            engine.reset()
-            flowPage = mapPage
+            askToLeave()
             return@BackHandler
         }
         if (engine.question?.card != null) {
@@ -170,7 +184,19 @@ internal fun DefenseScreen(
         paused = !paused
         statusMessage = if (paused) "已暂停，可继续、查看图鉴或返回准备" else "战局继续"
     }
-    LaunchedEffect(statusMessage) {
+    if (confirmExit && run != null) {
+        AlertDialog(
+            onDismissRequest = { confirmExit = false },
+            title = { Text("结束这次挑战？") },
+            text = { Text("已完成 ${run.completed} ${run.unitLabel}。保留最高纪录，下一局从第 1 ${run.unitLabel}开始。") },
+            confirmButton = { TextButton(onClick = { confirmExit = false; leaveRun() }) { Text("结束本局") } },
+            dismissButton = { Button(onClick = { confirmExit = false }) { Text("继续挑战") } }
+        )
+    }
+    LaunchedEffect(milestone) {
+        if (milestone.isNotEmpty()) { delay(2_000); milestone = "" }
+    }
+    LaunchedEffect(statusMessage, actionRevision) {
         if (statusMessage.isNotEmpty()) {
             delay(2_200)
             statusMessage = ""
@@ -184,10 +210,23 @@ internal fun DefenseScreen(
         var lastExposed = false
         var lastPlantHitSoundEvent = engine.plantHitSoundEvents
         var lastZombieBiteSoundEvent = engine.zombieBiteSoundEvents
+        var allOpened = engine.special?.vasesOpened == true
         while (!engine.finished && engine.garden?.resting != true) {
             val frameTime = withFrameNanos { it }
             if (lastFrame != 0L) {
+                val previous = run?.completed
                 engine.step(((frameTime - lastFrame) / 1_000_000L).coerceIn(1L, 100L), difficulty)
+                if (!allOpened && engine.special?.vasesOpened == true) {
+                    allOpened = true
+                    milestone = "罐子全开！"
+                    hudRevision++
+                }
+                if (run != null && run.completed != previous && !run.resting && !engine.finished) {
+                    milestone = "第 ${run.completed} 旗守住了！" +
+                        if (run.reserve) "  ☀ 补给 +300" else "  ·  再守 1 旗可以换卡"
+                    audio.success()
+                    hudRevision++
+                }
                 if (engine.plantHitSoundEvents != lastPlantHitSoundEvent) audio.plantHit()
                 if (engine.zombieBiteSoundEvents != lastZombieBiteSoundEvent) audio.zombieBite()
                 lastPlantHitSoundEvent = engine.plantHitSoundEvents
@@ -272,7 +311,7 @@ internal fun DefenseScreen(
     }
 
     if (!started || resting) {
-        DefenseSetup(difficulty, deck, activeBattlefield, audio, campaignLevel, run,
+        DefenseSetup(difficulty, deck, activeBattlefield, audio, campaignLevel, run, engine, previousBest,
             onDeckChange = { updated ->
                 val required = when {
                     activeBattlefield.hasPool -> DefensePlant.LILYPAD
@@ -287,17 +326,20 @@ internal fun DefenseScreen(
             difficulty = it
             DefensePreferences.save(context, it)
         },
-            onBack = {
-                if (resting) { engine.reset(); started = false }
-                flowPage = mapPage
-            },
+            onBack = { if (resting) askToLeave() else flowPage = mapPage },
             onGuide = { guideOpen = true }, onStart = {
+                if (started && engine.garden?.resting != true) return@DefenseSetup
                 if (resting) run?.resume(engine) else engine.start()
                 started = true
+                focusedCell = null
+                milestone = ""
+                statusTone = StarGold
                 actionRevision++
                 statusMessage = when {
                     run?.task == GardenTask.RAIN -> "点落下的种子，再解锁卡片"
                     run?.task == GardenTask.VASES -> "先砸绿色罐子，点卡答题"
+                    run?.reverse == true -> "吃掉向日葵，自动获得 125 阳光"
+                    run?.survival == true && resting -> "第 ${run.nextFlag} 旗开始，阵地和阳光已保留"
                     engine.special != null -> "点卡答题解锁，再点选卡"
                     else -> "战斗开始：先布置产能，再部署火力"
                 }
@@ -309,14 +351,24 @@ internal fun DefenseScreen(
     val question = engine.question
     val special = engine.special
     val mech = special?.mech
+    val balance = engine.gardenBalance
+    val prompt = special?.promptCard(engine)
     Box(Modifier.fillMaxSize().background(SpaceNight).padding(4.dp)) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (special == null) HudPill("☀ ${engine.sun}", StarGold, modifier = Modifier.onGloballyPositioned {
-                    val position = it.positionInRoot()
-                    starTarget = Offset(position.x + it.size.width / 2f, position.y + it.size.height / 2f)
-                })
+                if (special == null || balance != null) {
+                    val change = engine.lastSunChange
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        HudPill("☀ ${balance ?: engine.sun}", StarGold, modifier = Modifier.onGloballyPositioned {
+                            val position = it.positionInRoot()
+                            starTarget = Offset(position.x + it.size.width / 2f, position.y + it.size.height / 2f)
+                        })
+                        if (change != null) Text("${change.reason} ${change.signedAmount()}",
+                            color = if (change.amount > 0) OrbitMint else Color.White, maxLines = 1,
+                            fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
                 if (special != null) {
                     if (run?.reverse != true && run?.task != GardenTask.AQUARIUM) HudPill("♥ ${engine.lives}", DangerCoral)
                     if (mech != null) {
@@ -328,7 +380,8 @@ internal fun DefenseScreen(
                         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 } else if (run != null) {
                     HudPill("♥ ${engine.lives}", DangerCoral)
-                    if (engine.autoPickupCharges > 0) HudPill("自动收集 ×${engine.autoPickupCharges}", OrbitMint)
+                    if (engine.autoPickupCharges > 0) HudPill("自动 ×${engine.autoPickupCharges}", OrbitMint)
+                    if (run.level.endless && run.completed > 0) HudPill("已守 ${run.completed} 旗", OrbitMint)
                     Text(run.hint(engine), color = StarGold, fontWeight = FontWeight.Bold, fontSize = 12.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 } else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -341,7 +394,8 @@ internal fun DefenseScreen(
                     HudPill("波 ${engine.attackWaveCount} · ${engine.elapsedMs / 60_000}:${(engine.elapsedMs / 1_000 % 60).toString().padStart(2, '0')}", Color(0xFF34486B), Color.White)
                 }
                 if (run?.planning == true) Button(onClick = {
-                    statusMessage = if (run.launch(engine)) "已出击" else "先答够题目，至少布置一株攻击植物"
+                    statusMessage = run.launchRequirement(engine) ?: if (run.launch(engine)) "已出击" else "请先完成当前题目"
+                    statusTone = StarGold
                     actionRevision++
                 }, enabled = !paused && question == null) { Text("出击") }
                 if (special?.actionOnly != true && run?.canShovel != false) Box(Modifier.width(64.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(9.dp))
@@ -368,12 +422,13 @@ internal fun DefenseScreen(
             }
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (special != null) {
-                    SupplyRail(special.rule, special.cards.toList(), special.picked,
+                    SupplyRail(special.rule, special.cards.toList(), special.picked, prompt, balance,
                         battleTime = { boardFrame.intValue.let { engine.elapsedMs } },
                         enabled = question == null && !paused && !engine.finished &&
                             (run?.reserve != true || run.planning)) { card ->
+                        val shortage = engine.sunShortage(card)
                         statusMessage = engine.tapSupply(card, settings)
-                        statusTone = StarGold
+                        statusTone = if (shortage != null) DangerCoral else StarGold
                         audio.tap()
                         actionRevision++
                     }
@@ -447,10 +502,13 @@ internal fun DefenseScreen(
                     DefenseBoard(engine, boardFrame, question == null && !paused, focusedCell,
                         onTapCell = { row, col ->
                             focusedCell = row to col
-                            statusMessage = engine.tapCell(row, col)
-                            statusTone = if (statusMessage.startsWith("已")) {
-                                audio.success(); OrbitMint
-                            } else { audio.retry(); StarGold }
+                            val action = engine.playCell(row, col)
+                            statusMessage = action.message
+                            statusTone = when (action.cue) {
+                                BoardCue.REWARD -> { audio.success(); OrbitMint }
+                                BoardCue.OPEN -> { audio.tap(); StarGold }
+                                BoardCue.TAP -> { audio.tap(); Color.White }
+                            }
                             actionRevision++
                         },
                         onTapZombie = { unit ->
@@ -498,9 +556,15 @@ internal fun DefenseScreen(
                                 Button(onClick = { guideZombieName = null; guidePlantName = null; guideOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34486B))) {
                                     Text("📖 打开图鉴", color = Color.White)
                                 }
-                                Button(onClick = { engine.reset(); paused = false; started = false; statusMessage = "先选左侧植物，再点空格种下" },
+                                Button(onClick = {
+                                    if (gardenLevel?.endless == true) askToLeave() else {
+                                        engine.reset()
+                                        paused = false
+                                        started = false
+                                    }
+                                },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A7891))) {
-                                    Text("返回准备", color = Color.White)
+                                    Text(if (gardenLevel?.endless == true) "结束本局" else "返回准备", color = Color.White)
                                 }
                             }
                         }
@@ -550,10 +614,7 @@ internal fun DefenseScreen(
                                 (if (special == null) "  ·  收集 ${engine.collectedStars} 份阳光" else ""),
                                 color = SpaceInk, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(when {
-                                run?.multiFlag == true -> "已守住 ${run.completed} 旗"
-                                run?.reverse == true -> "完成 ${run.completed} 盘 · 已夺星 ${run.puzzle!!.captured.size}/5"
-                                run?.task == GardenTask.AQUARIUM -> if (engine.won) "已换得奖杯" else "小鱼饿跑了，注意喂食"
-                                run?.level?.endless == true -> "已完成 ${run.completed} 盘"
+                                run != null -> run.resultDetail(engine, previousBest)
                                 engine.won -> "核心生命：${engine.lives}/5"
                                 else -> "核心已被突破，试试换一种布阵。"
                             },
@@ -614,7 +675,12 @@ internal fun DefenseScreen(
                             }
                         }
                     }
-                    if (statusMessage.isNotEmpty() && special?.actionOnly != true && question == null && !engine.finished && !paused) {
+                    if (milestone.isNotEmpty() && question == null && !engine.finished && !paused) {
+                        Text(milestone, color = SpaceNight, fontSize = 16.sp, fontWeight = FontWeight.Black,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
+                                .clip(RoundedCornerShape(12.dp)).background(StarGold)
+                                .padding(horizontal = 16.dp, vertical = 7.dp))
+                    } else if (statusMessage.isNotEmpty() && special?.actionOnly != true && question == null && !engine.finished && !paused) {
                         Text(statusMessage, color = statusTone, fontSize = 11.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp)
@@ -681,7 +747,8 @@ private fun DefenseSupplyPreview(rule: DefenseRule, deck: List<DefensePlant>, ru
 @Composable
 private fun DefenseSetup(
     difficulty: DefenseDifficulty, deck: List<DefensePlant>, battlefield: DefenseBattlefield,
-    audio: AudioDirector, campaignLevel: DefenseCampaignLevel?, run: GardenRun?, onDeckChange: (List<DefensePlant>) -> Unit,
+    audio: AudioDirector, campaignLevel: DefenseCampaignLevel?, run: GardenRun?, engine: DefenseEngine, previousBest: Int,
+    onDeckChange: (List<DefensePlant>) -> Unit,
     onBattlefield: (DefenseBattlefield) -> Unit, onDifficulty: (DefenseDifficulty) -> Unit,
     onBack: () -> Unit, onGuide: () -> Unit, onStart: () -> Unit
 ) {
@@ -690,12 +757,15 @@ private fun DefenseSetup(
         horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(run?.let { if (it.resting) "已完成 ${it.completed} ${if (it.survival) "旗 · 换卡整备" else "盘"}"
-                    else "${it.level.label} · ${it.level.title}" }
+                Text(run?.setupTitle()
                     ?: campaignLevel?.let { "${it.label} · ${it.title}" } ?: "花园保卫战",
                     color = StarGold, fontSize = 25.sp, fontWeight = FontWeight.Black)
-                Text(run?.level?.objective ?: campaignLevel?.objective ?: "开局 200 阳光 · 选择植物种植",
-                    color = Color.White, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(run?.setupGoal(engine) ?: campaignLevel?.objective ?: "开局 200 阳光 · 选择植物种植",
+                    color = Color.White, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            if (run?.level?.endless == true) {
+                HudPill(run.recordLabel(previousBest), OrbitMint)
+                Spacer(Modifier.width(8.dp))
             }
             Text("📖 单位图鉴", color = Color.White, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF34486B))
@@ -715,7 +785,7 @@ private fun DefenseSetup(
                 DefenseSupplyPreview(rule, deck, run)
                 Text(when {
                     run?.task == GardenTask.VASES -> "绿色罐子里有植物。灯笼草能照亮附近的罐子，植物击倒才计分。"
-                    run?.reverse == true -> "每次出发都要答题。夺星后不要再向该行投放，预算用尽且无人可派就会结束。"
+                    run?.reverse == true -> "派出才扣阳光，吃掉向日葵自动获得 125 阳光。场上没有队员且买不起新队员时结束。"
                     run?.arcade?.match != null -> "左侧六列是花圃。没有三连不扣次数，空位可用一步补种。"
                     run?.task == GardenTask.AQUARIUM -> "点鱼喂食，等 4 秒点金泡。鱼变红时尽快投喂，选好奖杯后点水面兑换。"
                     run?.reserve == true -> "布阵时答题再种植，铲除退还费用。首旗出击前至少答对五题。"
@@ -765,30 +835,34 @@ private fun DefenseSetup(
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text("答题节奏", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            DefenseDifficulty.entries.forEach { option ->
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                    .background(if (option == difficulty) StarGold else Color(0xFF29395C))
-                    .clickable(enabled = run?.resting != true) {
-                        if (option != difficulty) { onDifficulty(option); audio.tap() }
-                    }.padding(horizontal = 8.dp, vertical = 5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(option.title, color = if (option == difficulty) SpaceInk else Color.White,
-                        fontWeight = FontWeight.Black, fontSize = 14.sp)
-                    Text(when (option) {
-                        DefenseDifficulty.RELAXED -> "答题暂停"
-                        DefenseDifficulty.HARD -> "继续计时"
-                        DefenseDifficulty.NIGHTMARE -> if (rule != null) "不停战 · 答错毁卡" else "继续计时 · 错题 −25"
-                    },
-                        color = if (option == difficulty) SpaceInk else Color.White, fontSize = 10.sp)
+            if (run?.resting == true) {
+                Text(if (run.survival) "换好卡后继续守住阵地" else "新阵型 · ${run.level.title}",
+                    color = OrbitMint, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            } else {
+                Text("答题节奏", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                DefenseDifficulty.entries.forEach { option ->
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                        .background(if (option == difficulty) StarGold else Color(0xFF29395C))
+                        .clickable {
+                            if (option != difficulty) { onDifficulty(option); audio.tap() }
+                        }.padding(horizontal = 8.dp, vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(option.title, color = if (option == difficulty) SpaceInk else Color.White,
+                            fontWeight = FontWeight.Black, fontSize = 14.sp)
+                        Text(when (option) {
+                            DefenseDifficulty.RELAXED -> "答题暂停"
+                            DefenseDifficulty.HARD -> "继续计时"
+                            DefenseDifficulty.NIGHTMARE -> if (rule != null) "不停战 · 答错毁卡" else "继续计时 · 错题 −25"
+                        }, color = if (option == difficulty) SpaceInk else Color.White, fontSize = 10.sp)
+                    }
                 }
             }
             Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF425477))) {
-                Text("返回")
+                Text(if (run?.resting == true && run.level.endless) "结束本局" else "返回")
             }
             Button(onClick = onStart, colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
                 Text(when {
-                    run?.resting == true -> "继续挑战"
+                    run?.resting == true -> "继续第 ${run.nextFlag} ${run.unitLabel}"
                     run != null -> "开始挑战"
                     else -> "开始守护"
                 }, color = SpaceInk, fontWeight = FontWeight.Bold)
@@ -843,6 +917,12 @@ private fun DefenseBoard(
     onTapCell: (Int, Int) -> Unit, onTapZombie: (DefenseZombieUnit) -> Unit,
     onTapPlant: (DefensePlant) -> Unit, onTapStar: (Long) -> Unit
 ) {
+    val changePaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
     Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(15.dp))
         .pointerInput(engine, enabled) {
             detectTapGestures { point ->
@@ -852,8 +932,9 @@ private fun DefenseBoard(
                 val pointerY = point.y - engine.battlefield.roofSurfaceOffset(pointerCol + .5f, cellH)
                 val pointerRow = (pointerY / cellH).toInt()
                 val run = engine.garden
-                if (enabled && run != null && (run.sideBoard || run.task == GardenTask.RAIN ||
-                        run.task == GardenTask.STEALTH || run.task == GardenTask.VASES)) {
+                val vase = engine.special?.vases?.any { it.row == pointerRow && it.col == pointerCol } == true
+                if (enabled && (vase || run != null && (run.sideBoard || run.task == GardenTask.RAIN ||
+                        run.task == GardenTask.STEALTH || run.task == GardenTask.VASES))) {
                     onTapCell(pointerRow, pointerCol)
                     return@detectTapGestures
                 }
@@ -1206,6 +1287,7 @@ private fun DefenseBoard(
             drawLine(Color.White.copy(alpha = .8f), Offset(x * cellW - cellW * .04f, y),
                 Offset(x * cellW + cellW * .04f, y), strokeWidth = 1.5f)
         }
+        val highlightSun = engine.garden?.awaitingSunAnswer(engine) == true && engine.question == null
         engine.stars.forEach { star ->
             val y = (star.row + .15f + star.progress.coerceIn(0f, 1f) * .35f) * cellH +
                 field.roofSurfaceOffset(star.col + .5f, cellH)
@@ -1214,6 +1296,10 @@ private fun DefenseBoard(
                 star.largeSun -> .2f
                 star.coin -> .13f
                 else -> .14f
+            }
+            if (highlightSun && !star.coin) {
+                drawCircle(SpaceNight, radius * 2f, Offset(x, y), style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx()))
+                drawCircle(StarGold, radius * 2f, Offset(x, y), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
             }
             if (star.largeSun) {
                 val center = Offset(x, y)
@@ -1312,6 +1398,32 @@ private fun DefenseBoard(
                     }
                 }
             }
+        }
+        (engine.special?.promptRow(engine) ?: engine.garden?.promptRow(engine))?.let { row ->
+            for (col in 0..8) {
+                val corner = Offset(col * cellW, row * cellH + field.roofSurfaceOffset(col + .5f, cellH))
+                drawRect(StarGold.copy(alpha = .16f), corner, Size(cellW, cellH))
+                repeat(2) { side ->
+                    val edge = if (side == 0) 2f else cellH - 2f
+                    drawLine(StarGold, corner + Offset(0f, edge), corner + Offset(cellW, edge), 2.dp.toPx())
+                }
+            }
+        }
+        engine.sunChanges.forEach { change ->
+            if (change.row < 0) return@forEach
+            val age = ((engine.sunEffectMs - change.at).toFloat() / SUN_CHANGE_MS).coerceIn(0f, 1f)
+            val opacity = min(1f, (1f - age) * 4)
+            val label = "☀ " + change.signedAmount()
+            val font = min(cellW, cellH) * .29f
+            changePaint.textSize = font
+            val half = changePaint.measureText(label) * .5f + font * .4f
+            val x = ((change.col + .5f) * cellW).coerceIn(half, size.width - half)
+            val y = ((change.row + .2f - age * .42f) * cellH).coerceAtLeast(font * .85f)
+            drawRoundRect(SpaceNight.copy(alpha = opacity * .94f), Offset(x - half, y - font * .77f),
+                Size(half * 2, font * 1.54f), androidx.compose.ui.geometry.CornerRadius(font * .45f))
+            changePaint.color = if (change.amount > 0) android.graphics.Color.rgb(255, 204, 88) else android.graphics.Color.WHITE
+            changePaint.alpha = (opacity * 255).toInt()
+            drawContext.canvas.nativeCanvas.drawText(label, x, y + font * .36f, changePaint)
         }
         if (engine.garden?.sideBoard == true) return@Canvas
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
