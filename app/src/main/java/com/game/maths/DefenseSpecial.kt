@@ -174,6 +174,12 @@ internal class RoofMech(val maxHealth: Int = 6_400) {
         private set
     private var rollRemainingMs = 0L
     val ballX: Float? get() = if (rollRemainingMs == 0L) null else orbPosition()
+    // The emitter sits in front of the cockpit. Ease into the logical track
+    // before reaching the centre of the rightmost plantable tile (6.5).
+    val visibleOrbX: Float get() {
+        val x = ballX ?: ORB_START_X
+        return if (x <= 6.5f) x else 6.5f + (x - 6.5f) * .4f
+    }
     private fun orbPosition() = MOWER_START_X + (ORB_START_X - MOWER_START_X) * rollRemainingMs / ROLL_MS
     var exposedMs = 0L
         private set
@@ -213,7 +219,7 @@ internal class RoofMech(val maxHealth: Int = 6_400) {
     }
 
     fun counter(game: DefenseEngine) {
-        game.explosions += DefenseExplosion(row, ballX ?: ORB_START_X, radiusCells = 1.1f,
+        game.explosions += DefenseExplosion(row, visibleOrbX, radiusCells = 1.1f,
             kind = if (kind == OrbKind.FIRE) DefenseEffectKind.FREEZE else DefenseEffectKind.BLAST)
         rollRemainingMs = 0
         warningMs = 0

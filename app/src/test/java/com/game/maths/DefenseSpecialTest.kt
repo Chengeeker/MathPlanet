@@ -185,8 +185,10 @@ class DefenseSpecialTest {
             val otherCleaners = engine.mowerRows - row
             val otherPots = engine.plants.filter { it.row != row }
             assertEquals(7.4f, mech.ballX!!, .001f)
+            assertTrue(mech.visibleOrbX + .53f < 7.9f - .42f)
             advance(5000)
             assertEquals(3.8f, mech.ballX!!, .001f)
+            assertEquals(mech.ballX!!, mech.visibleOrbX, .001f)
             advance(1800)
             if (kind == OrbKind.FIRE) assertEquals(3, engine.plants.count { it.row == row })
             advance(100)

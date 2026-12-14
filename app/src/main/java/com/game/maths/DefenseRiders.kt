@@ -193,6 +193,10 @@ private fun ZombieArt.throwingArm() {
 
 private val crewColors = listOf(coral, Color(0xFFFFC754), Color(0xFF3FC6B7), Color(0xFFA58AF6))
 
+internal fun ZombieArt.sledHelmet(x: Float, y: Float) {
+    helmet(x, y, .61f, crewColors[sledSeat])
+}
+
 private fun ZombieArt.sled() {
     val glide = sin(phase)
     line(ink, -1.42f, 1f, 1.66f, 1f, .16f)

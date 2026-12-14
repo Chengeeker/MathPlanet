@@ -139,6 +139,7 @@ internal fun ZombieArt.walker() {
     val bob = if (biting) .04f*sin(phase*3) else -.045f*abs(wave)
     val suit = when {
         friendly -> Color(0xFF248877)
+        sledSeat >= 0 -> Color(0xFF2878B0)
         fur -> Color(0xFFE8F5FC)
         type == DIGGER -> Color(0xFF477A91)
         type == LADDER -> amber
@@ -187,6 +188,8 @@ internal fun ZombieArt.walker() {
     if (fur) {
         poly(Color.White, -.76f, -.27f, -.43f, -.18f, .04f, -.20f, .43f, -.32f, .29f, .09f,
             .12f, .02f, -.1f, .27f, -.37f, .03f, -.57f, .12f, edge=.042f)
+    } else if (sledSeat >= 0) {
+        sledHelmet(headX, headY)
     } else if (type == JACK) {
         val y = headY - .31f
         poly(Color(0xFFB76499), headX-.48f, y, headX-.58f, y-.26f, headX-.20f, y-.19f,

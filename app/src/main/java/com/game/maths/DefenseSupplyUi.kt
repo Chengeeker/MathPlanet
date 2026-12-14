@@ -286,7 +286,7 @@ internal fun DrawScope.drawSpecialBoard(battle: SpecialBattle, game: DefenseEngi
     if (boss.health == 0) return
     val color = if (boss.kind == OrbKind.FIRE) ember else frost
     if (boss.active) {
-        val end = boss.ballX ?: RoofMech.ORB_START_X
+        val end = boss.visibleOrbX
         for (i in 0..6) {
             if (i >= end) break
             val y = boss.row * h + game.battlefield.roofSurfaceOffset(i + .5f, h)
@@ -322,7 +322,7 @@ internal fun DrawScope.drawSpecialEffects(battle: SpecialBattle, field: DefenseB
     for (nut in battle.nuts) drawRollingNut(nut, w, h)
     val boss = battle.mech ?: return
     if (!boss.active) return
-    val x = boss.ballX ?: RoofMech.ORB_START_X
+    val x = boss.visibleOrbX
     val c = Offset(x * w, (boss.row + .5f) * h + field.roofSurfaceOffset(x, h))
     drawMechOrb(boss, c, r)
 }

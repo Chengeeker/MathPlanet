@@ -335,7 +335,8 @@ internal fun DrawScope.drawMechOrb(boss: RoofMech, center: Offset, cell: Float) 
     } else {
         repeat(5) { i ->
             val t = ((RoofMech.ORB_START_X - x) * .93f + i * .20f) % 1f
-            val trail = center + Offset((.7f + t) * r, sin(4f * i + t * 2f) * r * .57f)
+            val extent = min(1f, (RoofMech.ORB_START_X - x) * 1.6f)
+            val trail = center + Offset((.7f + t * extent) * r, sin(4f * i + t * 2f) * r * .57f)
             drawCircle(glow.copy(alpha = .85f * (1f - t)), r * (.19f - .13f * t), trail)
         }
     }

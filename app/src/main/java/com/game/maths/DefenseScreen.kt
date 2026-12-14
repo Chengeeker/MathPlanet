@@ -84,17 +84,17 @@ internal fun DefenseBattlefield.roofSurfaceOffset(column: Float, cellH: Float) =
 private fun DefenseBattlefield.boardCellHeight(height: Float) =
     height / (rowCount + if (roof) roofSurfaceOffset(0f, 1f) else 0f)
 
-private const val BATTLE_PLANT_RADIUS = .31f
+private const val BATTLE_PLANT_RADIUS = .347f
 
 private fun plantStackOffset(layer: Int, base: DefensePlant?): Float {
     val lift = when (base) {
-        DefensePlant.FLOWERPOT -> .15f
-        DefensePlant.LILYPAD -> .11f
+        DefensePlant.FLOWERPOT -> .137f
+        DefensePlant.LILYPAD -> .09f
         else -> 0f
     }
     return when (layer) {
-        0 -> .14f
-        2 -> .16f - lift
+        0 -> .213f
+        2 -> .095f - lift
         else -> -lift
     }
 }
@@ -1178,7 +1178,7 @@ private fun DefenseBoard(
                 else -> false
             }
             drawPlant(plant, cellW, cellH, frame, field.roofSurfaceOffset(plant.col + .5f, cellH) + stackY,
-                showHealth = !covered)
+                showHealth = !covered, enclosesPlant = layer == 2 && plantedCells and cell != 0L)
         }
         engine.shots.forEach { shot ->
             if (shot.delayMs > 0) return@forEach
@@ -1212,19 +1212,28 @@ private fun DefenseBoard(
                         plantStackOffset(1, baseAt(sourceCell)) * cellSize) * scoopWeight
                 }
             } else if (abs(shot.x - shot.launchX) < .8f) {
-                val lip = shot.peaMuzzle()
+                val lip = shot.plantMuzzle()
                 if (lip != Offset.Unspecified) {
                     val weight = 1f - abs(shot.x - shot.launchX) / .8f
                     val source = 1L shl (shot.sourceRow * 9 + shot.sourceCol)
                     val r = cellSize * BATTLE_PLANT_RADIUS
                     pointX += ((shot.sourceCol + .5f - shot.launchX) * cellW + lip.x * r * shot.direction) * weight
-                    launchY = ((shot.sourceRow - shot.row + .03f) * cellH +
+                    launchY = ((shot.sourceRow - shot.lane + .03f) * cellH +
                         lip.y * r + plantStackOffset(1, baseAt(source)) * cellSize) * weight
                 }
             }
             val point = Offset(pointX, (shot.lane + .5f - shot.arcOffsetCells) * cellH + launchY +
                 field.roofSurfaceOffset(pointX / cellW, cellH))
-            if (shot.homing || shot.sourceType == DefensePlant.CACTUS) {
+            if (shot.targetKind == PlantKind.LOB || shot.targetKind == PlantKind.LOB_SLOW) {
+                val flightRadius = cellSize * when (shot.sourceType) {
+                    DefensePlant.KERNEL -> if (shot.butter) .121f else .092f
+                    DefensePlant.CABBAGE -> .128f
+                    else -> .173f
+                }
+                val loaded = cellSize * BATTLE_PLANT_RADIUS * shot.sourceType.ammoRadius()
+                drawLobFruit(shot.sourceType, point, flightRadius + (loaded - flightRadius) * scoopWeight,
+                    shot.flightElapsedMs * .26f * shot.direction, shot.butter)
+            } else if (shot.homing || shot.sourceType == DefensePlant.CACTUS) {
                 val angle = atan2((shot.targetLane - shot.lane) * cellH, (shot.targetX - shot.x) * cellW)
                 val length = min(cellW, cellH) * if (shot.homing) .27f else .2f
                 val halfWidth = length * .35f
@@ -1255,13 +1264,7 @@ private fun DefenseBoard(
                 }
                 drawPath(star, shotColor)
             } else {
-                val flightRadius = cellSize * when (shot.sourceType) {
-                    DefensePlant.CABBAGE, DefensePlant.KERNEL -> .13f
-                    DefensePlant.MELON, DefensePlant.WINTERMELON -> .19f
-                    DefensePlant.COB -> .25f
-                    else -> .09f
-                }
-                val radius = flightRadius + (cellSize * BATTLE_PLANT_RADIUS * .24f - flightRadius) * scoopWeight
+                val radius = cellSize * if (shot.sourceType == DefensePlant.COB) .25f else .09f
                 drawCircle(shotColor.copy(alpha = .32f), radius * 1.65f, point)
                 drawCircle(shotColor, radius, point)
                 if (shot.targetKind == PlantKind.PIERCE) {
@@ -1519,57 +1522,42 @@ private fun DrawScope.drawLawnMower(
     drawCircle(Color(0xFFFFEBA5), height * .045f, Offset(center.x + width * .23f, center.y - height * .05f))
 }
 
-// Aperture in plant-radius units, before mirroring and the pot/pad offset.
-private fun DefenseShot.peaMuzzle(): Offset = when (sourceType) {
-    DefensePlant.PEA -> Offset(.46f, -.22f)
-    DefensePlant.SNOW -> Offset(.90f, -.18f)
-    DefensePlant.DOUBLE -> if (burstIndex == 0) Offset(.26f, -.57f) else Offset(.72f, -.02f)
-    DefensePlant.SPLITPEA -> Offset(.93f, -.30f)
-    DefensePlant.GATLING -> Offset(.68f + (burstIndex % 2) * .24f, -.40f + (burstIndex / 2) * .31f)
-    DefensePlant.THREEPEATER -> Offset(.33f + (row - sourceRow) * .42f, if (row == sourceRow) -.42f else -.10f)
-    else -> Offset.Unspecified
-}
-
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlant(
     plant: DefensePlantUnit, cellW: Float, cellH: Float, frame: Int, surfaceYOffset: Float,
-    showHealth: Boolean
+    showHealth: Boolean, enclosesPlant: Boolean
 ) {
-    val pulse = if (plant.attackMs > 0) .06f * sin(frame * .8f) else 0f
     val jump = if (plant.type == DefensePlant.SQUASH && plant.activated)
         .22f * (plant.attackMs / 420f).coerceIn(0f, 1f) else 0f
     val center = Offset((plant.col + .5f) * cellW, (plant.row + .53f - jump) * cellH + surfaceYOffset)
     val pop = if (plant.type == DefensePlant.CHERRY)
         .42f + .78f * (plant.elapsedMs / CHERRY_FUSE_MS.toFloat()).coerceIn(0f, 1f) else 1f
-    val growth = if (plant.type == DefensePlant.SUNSHROOM) {
-        if (plant.ageMs >= 120_000L) 1.16f else .8f
-    } else 1f
-    val baseRadius = min(cellW, cellH) * BATTLE_PLANT_RADIUS * pop * growth * (1f + pulse)
-    val radius = baseRadius
+    val radius = min(cellW, cellH) * BATTLE_PLANT_RADIUS * pop
     val biteProgress = if (plant.type == DefensePlant.CHOMPER && plant.attackMs > 0)
         1f - plant.attackMs / CHOMPER_BITE_MS.toFloat() else 0f
     val actionProgress = if (plant.attackMs <= 0) 0f else when (plant.type.kind) {
-        PlantKind.LOB, PlantKind.LOB_SLOW -> (1f - plant.attackMs / 260f).coerceIn(.001f, 1f)
+        PlantKind.GLOOM -> (plant.attackMs.toFloat() / FUME_STEP_MS).coerceIn(0f, 1f)
         PlantKind.UMBRELLA -> (plant.attackMs / 480f).coerceIn(0f, 1f)
-        else -> .5f + .5f * sin(frame * .9f)
+        else -> (plant.attackMs / 260f).coerceIn(0f, 1f)
     }
-    if (plant.frightened) {
-        scale(.9f, .42f, pivot = center + Offset(0f, radius * .87f)) {
-            drawPlantGlyph(plant.type, center, radius, phase = frame)
+    if (plant.type == DefensePlant.GLOOM && actionProgress > 0f) {
+        val reach = .27f + (1f - actionProgress) * .87f
+        for (dr in -1..1) for (dc in -1..1) {
+            if (dr == 0 && dc == 0 || plant.col+dc !in 0..8 || plant.row+dr < 0) continue
+            val point = center + Offset(dc*cellW, dr*cellH)*reach
+            if (point.y >= size.height) continue
+            drawCircle(Color(0xFFDAB9FF).copy(alpha = .54f * actionProgress), radius * .58f, point)
+            drawCircle(Color(0xFF813DAE).copy(alpha = .66f * actionProgress), radius * .51f, point,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(radius * .081f))
         }
-    } else if (plant.type == DefensePlant.PUMPKIN) {
-        scale(1.32f, .57f, pivot = center) {
-            drawPlantGlyph(plant.type, center, radius, biteProgress, actionProgress, frame)
-        }
-    } else {
-        val ready = when (plant.type) {
-            DefensePlant.MINE -> plant.armed
-            DefensePlant.COB -> plant.elapsedMs >= plant.type.intervalMs
-            else -> true
-        }
-        if (plant.facingLeft) scale(-1f, 1f, pivot = center) {
-            drawPlantGlyph(plant.type, center, radius, biteProgress, actionProgress, frame, ready = ready)
-        } else drawPlantGlyph(plant.type, center, radius, biteProgress, actionProgress, frame, ready = ready)
     }
+    val ready = when (plant.type) {
+        DefensePlant.MINE -> plant.armed
+        DefensePlant.COB -> plant.elapsedMs >= plant.type.intervalMs
+        else -> true
+    }
+    fun DrawScope.glyph() = drawPlantGlyph(plant.type, center, radius, biteProgress, actionProgress,
+        frame, ready, mature = plant.mature, scared = plant.frightened, covered = enclosesPlant)
+    if (plant.facingLeft) scale(-1f, 1f, pivot = center) { glyph() } else glyph()
     if (plant.transformingMs > 0L) {
         val progress = (1f - plant.transformingMs / 800f).coerceIn(0f, 1f)
         val reveal = radius * (.16f + .72f * progress)
@@ -1591,7 +1579,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlant(
     }
     if (showHealth) {
         val hp = (plant.health.toFloat() / plant.type.health).coerceIn(0f, 1f)
-        val hpY = center.y + radius * if (plant.stackLayer == 1) 1.2f else 1f
+        val hpY = center.y + radius * when (plant.stackLayer) {
+            0 -> .61f
+            2 -> .98f
+            else -> 1.16f
+        }
         val barHeight = maxOf(2f, radius * .085f)
         drawLine(Color(0xFF34415B), Offset(center.x - radius, hpY),
             Offset(center.x + radius, hpY), strokeWidth = barHeight)

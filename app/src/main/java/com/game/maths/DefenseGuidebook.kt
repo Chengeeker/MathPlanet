@@ -81,7 +81,7 @@ internal fun DefenseGuidebook(
                 verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (tab == 0) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                        PlantPortrait(plant, Modifier.size(72.dp))
+                        PlantPortrait(plant, Modifier.size(112.dp, 84.dp), animate = true)
                         Column {
                             Text(plant.title, color = Color(0xFF253453), fontSize = 23.sp, fontWeight = FontWeight.Black)
                             Text(plant.roleLabel(), color = Color(0xFF4D6681), fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -130,7 +130,7 @@ internal fun DefenseGuidebook(
                         battlefield.hasPool -> "陆地有草地小推车，水路有泳池清扫器。"
                         else -> "每条开放路线配有草地小推车。"
                     } + "每台只能用一次，僵尸抵达防线时会沿该行清场。")
-                    GuideSection("阳光收集", "普通阳光答对 +$STAR_REWARD；阳光菇前 120 秒每份 +${STAR_REWARD / 2}。每份普通阳光有 20% 概率变成大阳光，连续 4 份普通后第 5 份保底出现；大阳光答对 +75，必须手动答题，自动收集不会领取。大阳光题只提高一项：扩大数字范围或多算一步，并随当前题目设置变化。答错或放弃只失去当前这份阳光。")
+                    GuideSection("阳光收集", "普通阳光答对 +$STAR_REWARD；阳光菇前 120 秒每份 +$SMALL_SUN_REWARD。每份普通阳光有 20% 概率变成大阳光，连续 4 份普通后第 5 份保底出现；大阳光答对 +75，必须手动答题，自动收集不会领取。大阳光题只提高一项：扩大数字范围或多算一步，并随当前题目设置变化。答错或放弃只失去当前这份阳光。")
                     GuideSection("种植顺序", "左侧选植物，再点击空格种下。选择铲除后点击已有植物可移除。选中植物或僵尸可直接打开对应图鉴。")
                     GuideSection("主线特别挑战", "每章第 5 和第 10 关有特别玩法。传送带会自动送卡，砸罐子能收集卡片。可以提前答题解锁多张，选中后点棋盘使用。简单答题暂停，困难继续战斗，噩梦继续战斗且答错销毁当前卡。稍后再答会保留原题。")
                     GuideSection("我是僵尸", "左侧僵尸卡的位置固定。点卡答题，答对后直接点右侧蓝格派出。再点选中的卡可取消。派出才扣阳光，吃掉一株向日葵自动获得 125 阳光。")
@@ -225,7 +225,7 @@ private fun DefensePlant.guideText() = when (this) {
     DefensePlant.CHOMPER -> "大嘴花吞掉前方一只地面僵尸；吞噬后需要较长时间恢复。"
     DefensePlant.DOUBLE -> "双发射手每次连续发射两颗豌豆。"
     DefensePlant.PUFF -> "小喷菇免费，孢子射程约 3 格；白天沉睡，需用咖啡豆唤醒。"
-    DefensePlant.SUNSHROOM -> "阳光菇白天沉睡；唤醒后周期产出阳光。本模式前 120 秒每颗答题晶体价值 25，之后为 50。"
+    DefensePlant.SUNSHROOM -> "白天需要咖啡豆唤醒。小阳光菇的普通阳光每份 +$SMALL_SUN_REWARD，累计清醒 120 秒后长大，每份 +$STAR_REWARD。两个阶段都有机会产出大阳光。"
     DefensePlant.FUME -> "大喷菇白天沉睡；唤醒后向前喷射约 4 格烟雾，穿透并命中沿途僵尸，也能绕过铁门。"
     DefensePlant.GRAVE -> "夜间墓园中会出现墓碑。选墓碑吞噬者后点击墓碑，它会咬碎墓碑并消失。"
     DefensePlant.HYPNO -> "魅惑菇被僵尸吃掉时魅惑该僵尸，使其转为友军。"
@@ -258,7 +258,7 @@ private fun DefensePlant.guideText() = when (this) {
     DefensePlant.MELON -> "西瓜投手抛出西瓜，对命中点附近同一行的 3×1 范围造成溅射。"
     DefensePlant.GATLING -> "机枪豌豆每轮连续发射四颗豌豆。"
     DefensePlant.TWINSUN -> "双子向日葵每个生产周期产出两份阳光；本模式对应两颗答题晶体。"
-    DefensePlant.GLOOM -> "忧郁菇白天沉睡；唤醒后向自身及上下相邻行喷射近距离烟雾。"
+    DefensePlant.GLOOM -> "以自己为中心，向 3×3 的九宫格连续喷烟 4 次，每次造成 20 点伤害。白天需要咖啡豆唤醒。"
     DefensePlant.CATTAIL -> "香蒲必须种在荷叶上；每轮发射两枚追踪尖刺，优先攻击空中僵尸。"
     DefensePlant.WINTERMELON -> "由西瓜投手升级，日夜都能抛出冰西瓜，对同一行 3×1 范围造成伤害并减速。"
     DefensePlant.GOLDMAGNET -> "由磁力菇升级，日夜都能自动收集金盏花产出的星币并换成阳光。"
@@ -326,7 +326,7 @@ private fun ZombieKind.guideText() = when (this) {
     ZombieKind.DUCK -> "鸭子救生圈僵尸只能在水面行进，是水路的基础僵尸。"
     ZombieKind.SNORKEL -> "潜行时只露出呼吸管和面镜上沿，普通直线豌豆打不到它。停下吃植物时会浮出水面。"
     ZombieKind.ZAMBONI -> "冰车僵尸以高耐久快速碾过植物；普通地刺会与它同归于尽，地刺王能摧毁它并保留下来。"
-    ZombieKind.BOBSLED -> "雪橇僵尸小队沿冰车留下的冰道高速滑行；本模式将小队合并为一个高耐久单位，只会在冰道生成。"
+    ZombieKind.BOBSLED -> "四人乘雪橇沿冰道滑行。雪橇被打坏或滑到冰道尽头后，队员下车，各自行走和啃食。可在下车前用火爆辣椒整队清除。"
     ZombieKind.DOLPHIN -> "海豚骑士僵尸会跃过第一个植物；失去海豚后速度降至普通僵尸水平。"
     ZombieKind.JACK -> "小丑僵尸靠近植物时会引爆手中的小丑盒，对附近植物造成爆炸伤害；磁力菇吸走盒子后，它不再引爆。"
     ZombieKind.BALLOON -> "气球僵尸从空中越过地面防线；仙人掌、香蒲、三叶草和范围攻击可应对它。"
