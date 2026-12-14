@@ -100,11 +100,45 @@ class DefenseCounterTest {
         g.plants += DefensePlantUnit(WALL, 2, 5)
         g.plants += DefensePlantUnit(WALL, 1, 0)
         g.plants += DefensePlantUnit(SUN, 2, 1)
-        g.specialEnemy(CATAPULT, 2, 7f).specialMs = 2_600L
+        g.specialEnemy(CATAPULT, 2, 7f).specialMs = CATAPULT_FIRST_MS
         g.ticks()
         val ball = g.zombieShots.single()
         assertEquals(2, ball.targetRow)
         assertEquals(1, ball.targetCol)
+    }
+
+    @Test fun onlyAnUmbrellaCoveringTheLeftmostTargetStopsTheBall() {
+        for (col in listOf(1, 3)) {
+            val g = game(DefenseBattlefield.ROOFTOP)
+            // Isolate the umbrella from the winter melon's separate slow effect.
+            val melon = DefensePlantUnit(WINTERMELON, 2, 0, awake = false)
+            g.plants += melon
+            g.plants += DefensePlantUnit(UMBRELLA, 2, col)
+            val truck = g.specialEnemy(CATAPULT, 2, 8.85f)
+            g.ticks(54)
+            assertTrue(g.zombieShots.isEmpty())
+            g.ticks()
+            val stop = truck.x
+            assertEquals(19, truck.ballsLeft)
+            g.ticks(7)
+            assertEquals(stop, truck.x, 0f)
+            assertEquals(if (col == 1) 300 else 250, melon.health)
+        }
+    }
+
+    @Test fun emptyTruckResumesMovingAndSpikesStopIt() {
+        val g = game()
+        g.plants += DefensePlantUnit(WALL, 2, 0)
+        val truck = g.specialEnemy(CATAPULT, 2, 6.1f).apply {
+            ballsLeft = 1
+            specialMs = CATAPULT_INTERVAL_MS
+        }
+        g.ticks()
+        assertEquals(0, truck.ballsLeft)
+        g.plants += DefensePlantUnit(SPIKEWEED, 2, 5)
+        g.ticks(10)
+        assertTrue(truck.x < 6.1f)
+        assertFalse(truck in g.zombies)
     }
 
     @Test fun chomperBitesButCannotSwallowAGiant() {

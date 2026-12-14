@@ -8,6 +8,13 @@ internal const val IMP_FLIGHT_MS = 900L
 internal const val BALLOON_FALL_MS = 450L
 internal const val CACTUS_STRETCH_MS = 320L
 internal const val MAGNET_RECHARGE_MS = 15_000L
+internal const val CATAPULT_AMMO = 20
+internal const val CATAPULT_FIRST_MS = 5_500L
+internal const val CATAPULT_INTERVAL_MS = 2_300L
+
+internal val DefenseZombieUnit.vehicle get() = type == ZombieKind.ZAMBONI || type == ZombieKind.CATAPULT
+internal val DefenseZombieUnit.nextThrowMs get() =
+    if (ballsLeft == CATAPULT_AMMO) CATAPULT_FIRST_MS else CATAPULT_INTERVAL_MS
 
 internal val DefensePlantUnit.stretch get() = stretchMs.toFloat() / CACTUS_STRETCH_MS
 

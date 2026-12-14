@@ -103,7 +103,7 @@ class ZombieMotionTest {
             val g = DefenseEngine(Random(23), lawn).apply { start() }
             g.plants += DefensePlantUnit(DefensePlant.WALL, 2, 1)
             val u = g.specialEnemy(type, 2, 6.87f)
-            u.specialMs = 2600
+            u.specialMs = if (type == CATAPULT) CATAPULT_FIRST_MS else 2600L
             g.advance(10)
             val shot = g.zombieShots.single()
             assertEquals(type, shot.source)

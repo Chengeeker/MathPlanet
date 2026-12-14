@@ -170,8 +170,7 @@ private fun ZombieArt.vehicle(ice: Boolean) {
 }
 
 private fun ZombieArt.throwingArm() {
-    // The engine clears its 2300 ms cycle when the ball actually leaves the cup.
-    val progress = ((specialMs - 1640L) / 660f).coerceIn(0f, 1f)
+    val progress = if (hasBasketball) ((specialMs - throwIntervalMs + 660L) / 660f).coerceIn(0f, 1f) else 0f
     val release = if (actionMs > 0L && specialMs < 500L) 1f - specialMs / 500f else 0f
     val angle = .22f + .27f * progress - .91f * release * release
     val x = .83f + sin(angle)
@@ -181,7 +180,7 @@ private fun ZombieArt.throwingArm() {
     line(steel, .83f, .19f, x, y, .10f)
     dot(denim, .83f, .19f, .205f, .065f)
     dot(cream, .83f, .19f, .075f)
-    if (release == 0f) {
+    if (hasBasketball && release == 0f) {
         dot(orange, x, y - .075f, .25f, .058f)
         line(ink, x - .22f, y - .075f, x + .22f, y - .075f, .04f)
         arc(ink, x + .14f, y - .07f, .17f, .24f, 235f, -116f, .04f)

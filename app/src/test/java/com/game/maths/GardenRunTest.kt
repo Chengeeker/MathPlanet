@@ -38,8 +38,16 @@ class GardenRunTest {
             val rests = mutableListOf<Int>()
             // A fixed high-power fixture isolates the schedule from individual deck strategies.
             for (row in 0 until g.battlefield.rowCount) {
-                for (col in 0..2) g.plants += DefensePlantUnit(DefensePlant.WINTERMELON, row, col)
-                g.plants += DefensePlantUnit(if (g.battlefield.roof) DefensePlant.UMBRELLA else DefensePlant.CACTUS, row, 3)
+                // Cover the leftmost melon, which is the catapult's first target on roofs.
+                val support = if (g.battlefield.roof) 1 else 3
+                for (col in 0..3) {
+                    val type = when {
+                        col != support -> DefensePlant.WINTERMELON
+                        g.battlefield.roof -> DefensePlant.UMBRELLA
+                        else -> DefensePlant.CACTUS
+                    }
+                    g.plants += DefensePlantUnit(type, row, col)
+                }
             }
             val anchor = g.plants.first { it.type == DefensePlant.WINTERMELON }
             val flags = when { i <= 5 -> 5; i == 11 -> 12; else -> 10 }
@@ -51,7 +59,7 @@ class GardenRunTest {
                     g.waitMs(1_000)
                     assertEquals(before, g.elapsedMs)
                     run.resume(g)
-                    assertTrue(anchor in g.plants)
+                    assertTrue("field $i lost its first melon on flag ${run.completed}", g.plants.any { it === anchor })
                 }
                 g.stars.firstOrNull()?.let {
                     val q = g.tapStar(it.id, GameSettings())
