@@ -69,7 +69,7 @@ internal object GardenLevels {
         addGame(GRAFT, "植物僵尸", DAY_LAWN, "豌豆僵尸每 1.5 秒朝左射一颗豌豆。前排种坚果挡弹，后排种射手反击。")
         addGame(BOWL, DefenseRule.BOWLING.title, DAY_LAWN, "点一行发球。普通球反弹，红球炸开，击倒 12 个。", DefenseRule.BOWLING.rotation)
         addGame(REELS, "老虎机", DAY_LAWN, "解锁摇杆后点棋盘抽取补给。图案配对加分，积满 500 光点并击倒 5 个敌人。", listOf(DOUBLE, WALL, SNOW, CHERRY))
-        addGame(RAIN, "雨中种植物", DAY_POOL, "点飘落的种子存入传送带，再答题种下。水路已有荷叶。", pool)
+        addGame(RAIN, "雨中种植物", DAY_POOL, "点飘落的种子收进卡栏，再答题选卡种下。水路已有荷叶。", pool)
         addGame(SWAP, "宝石迷阵", NIGHT_LAWN, "每题两步。依次点相邻两株交换，横竖连成三个消除。累计消除 36 株。", emptyList())
         addGame(STEALTH, "隐形食脑者", DAY_POOL, "敌人隐身，观察水纹、弹着点和短暂显影。灯笼草可照亮周围。", pool + PLANTERN)
         addGame(STARS, "看星星", DAY_LAWN, "用杨桃点亮全部九个星位，保护图案并击倒 4 个敌人。", listOf(STARFRUIT, STARFRUIT, DOUBLE, STARFRUIT, WALL))

@@ -76,7 +76,7 @@ internal class SupplyCard(val plant: DefensePlant, val arrivedAt: Long,
     var mistakes by mutableIntStateOf(0)
     var uses by mutableIntStateOf(tool?.charges ?: if (plant == DefensePlant.GRAVE) HAMMER_USES else 1)
     fun label(rule: DefenseRule): String {
-        val name = tool?.title ?: attacker?.title?.removeSuffix("僵尸") ?: rule.label(plant)
+        val name = tool?.title ?: attacker?.title ?: rule.label(plant)
         return when {
             price > 0 && tool == null -> "$name · ☀ $price"
             price > 0 -> "$name · $price"
@@ -319,6 +319,14 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random, 
         }
     }
     val customSupply get() = level != null && !actionOnly && mech == null
+    // Persistent choices stay in place. Collected rewards form an inventory.
+    // Only a timed supply stream has a moving track and incoming cards.
+    val fixedDeck = when (level?.task) {
+        GardenTask.BREACH, GardenTask.RESERVE, GardenTask.AQUARIUM,
+        GardenTask.SWAP, GardenTask.TWIST, GardenTask.REELS -> true
+        else -> false
+    }
+    val conveyor = !fixedDeck && rule != DefenseRule.VASE && level?.task != GardenTask.RAIN
 
     fun start(game: DefenseEngine) {
         if (started) return
@@ -355,11 +363,16 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random, 
     }
 
     fun discard(card: SupplyCard, time: Long) {
-        cards.remove(card)
+        val index = cards.indexOf(card)
+        if (index < 0) return
         if (picked === card) picked = null
-        if (card.attacker != null || card.tool != null || card.price > 0)
-            cards += SupplyCard(card.plant, time, card.tool, card.attacker, card.price)
-        else if (customSupply && !card.unlocked && level?.task != GardenTask.RAIN)
+        if (fixedDeck && (card.tool != null || card.attacker != null || level?.task == GardenTask.RESERVE || !card.unlocked)) {
+            // Keep neighbours and their pending questions intact, even on a nightmare miss.
+            cards[index] = SupplyCard(card.plant, time, card.tool, card.attacker, card.price)
+            return
+        }
+        cards.removeAt(index)
+        if (customSupply && !card.unlocked && level?.task != GardenTask.RAIN)
             cards += SupplyCard(card.plant, time)
         if (mech != null && card.plant in listOf(DefensePlant.ICE, DefensePlant.JALAPENO))
             replaceCounterAt = time + 2_000

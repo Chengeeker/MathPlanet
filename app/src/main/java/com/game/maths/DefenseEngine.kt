@@ -1518,7 +1518,7 @@ internal class DefenseEngine(
 
     fun select(type: DefensePlant): String {
         if (finished) return "本局已结束"
-        if (special != null) return "请从传送带选择已解锁的卡"
+        if (special != null) return "请从左侧选择卡片"
         if (type == DefensePlant.LILYPAD && !battlefield.hasPool) return "当前战场没有水域"
         if (selected == type) {
             selected = null
@@ -1563,7 +1563,7 @@ internal class DefenseEngine(
     }
 
     fun tapSupply(card: SupplyCard, settings: GameSettings): String {
-        val battle = special ?: return "当前没有传送带"
+        val battle = special ?: return "请先选择植物"
         if (garden?.reserve == true && garden?.planning != true) return "等待下一次整备"
         if (finished || question != null || card !in battle.cards) return "这张卡暂不可用"
         if (battle.picked === card) {
@@ -1576,8 +1576,7 @@ internal class DefenseEngine(
         selected = null
         battle.picked = null
         if (card.unlocked) {
-            battle.picked = card
-            selected = card.plant
+            selectSupply(battle, card)
             gardenBalance?.let {
                 val verb = if (card.attacker == null) "种下" else "派出"
                 return "${verb}后还剩 ${it - card.price} 阳光"
@@ -1592,7 +1591,13 @@ internal class DefenseEngine(
             ?: return "当前范围无法出题，请调整练习设置"
         card.problem = problem
         question = DefenseQuestion(problem, -1, 0, 0, 0f, value = 0, card = card)
+        if (battle.fixedDeck) return "答对选中${card.label(battle.rule)}"
         return "答对解锁${card.label(battle.rule)}"
+    }
+
+    private fun selectSupply(battle: SpecialBattle, card: SupplyCard) {
+        battle.picked = card
+        selected = card.plant
     }
 
     internal fun spendCard(card: SupplyCard) {
@@ -1876,6 +1881,8 @@ internal class DefenseEngine(
             question = null
             answeredCorrectly++
             card.unlocked = true
+            // A correct answer readies this slot. Only a valid board tap spends it.
+            if (battle.fixedDeck) selectSupply(battle, card)
             return true
         }
         val star = stars.firstOrNull { it.id == pending.starId }

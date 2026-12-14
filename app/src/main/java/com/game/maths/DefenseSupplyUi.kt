@@ -131,16 +131,20 @@ private fun DrawScope.drawSupplyBelt(time: Long) {
 }
 
 @Composable
-internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: SupplyCard?, prompt: SupplyCard?,
+internal fun SupplyRail(battle: SpecialBattle, cards: List<SupplyCard>, picked: SupplyCard?, prompt: SupplyCard?,
                         balance: Int?, battleTime: () -> Long,
                         enabled: Boolean, onTap: (SupplyCard) -> Unit) {
+    val rule = battle.rule
+    val fixed = battle.fixedDeck
+    val conveyor = battle.conveyor
     val scroll = rememberScrollState()
     val reveal = remember { BringIntoViewRequester() }
-    LaunchedEffect(cards.firstOrNull()) { if (prompt == null) scroll.scrollTo(0) }
-    LaunchedEffect(cards.firstOrNull(), prompt) {
+    val head = if (fixed) null else cards.firstOrNull()
+    LaunchedEffect(head) { if (head != null && prompt == null) scroll.scrollTo(0) }
+    LaunchedEffect(head, prompt) {
         if (prompt != null) {
             // Wait for the belt's insertion animation before locating the actual card.
-            kotlinx.coroutines.delay(350)
+            if (conveyor) kotlinx.coroutines.delay(350)
             reveal.bringIntoView()
         }
     }
@@ -160,27 +164,42 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
     Column(Modifier.width(railWidth).fillMaxHeight().clip(RoundedCornerShape(12.dp))
         .background(Color(0xFF27385C)).padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
-        val name = if (cards.firstOrNull()?.attacker != null) "派出队员" else "传送带 · ${cards.size} 张"
+        val name = when {
+            conveyor -> "传送带 · ${cards.size} 张"
+            battle.level?.task == GardenTask.BREACH -> "僵尸 · 费用"
+            balance != null -> "植物 · 费用"
+            fixed -> if (battle.level?.task == GardenTask.REELS) "摇杆和奖品" else "工具"
+            else -> "收集栏 · ${cards.size} 张"
+        }
         Text("$name$arrow", color = gold, fontWeight = FontWeight.Black,
             fontSize = 10.sp, lineHeight = 12.sp)
         Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(8.dp))
-            .drawBehind { drawSupplyBelt(battleTime()) }.padding(horizontal = 4.dp).verticalScroll(scroll),
+            .then(if (conveyor) Modifier.drawBehind { drawSupplyBelt(battleTime()) } else Modifier)
+            .padding(horizontal = 4.dp).verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (cards.isEmpty()) Text("正在送卡…", fontSize = 11.sp, color = Color.White,
+            if (cards.isEmpty()) Text(when {
+                conveyor -> "正在送卡…"
+                battle.level?.task == GardenTask.RAIN -> "点落下的种子"
+                battle.vases.isNotEmpty() -> "砸罐收集植物"
+                else -> "暂无卡片"
+            }, fontSize = 11.sp, color = Color.White,
                 modifier = Modifier.padding(top = 10.dp).background(ink, RoundedCornerShape(6.dp)).padding(4.dp))
             cards.forEachIndexed { index, card -> key(card) {
                 // Move the existing cards with the belt. Priority cards feed in at the top.
-                val slot = remember {
-                    Animatable(when {
-                        card.arrivedAt == 0L -> index + 2f
-                        index == 0 && cards.size > 1 -> -1f
-                        else -> index + 1.35f
-                    })
-                }
-                LaunchedEffect(index) {
-                    val entering = card.arrivedAt == 0L && slot.value > index + 1f
-                    slot.animateTo(index.toFloat(), tween(if (entering) 460 else 320))
-                }
+                val motion = if (conveyor) {
+                    val slot = remember {
+                        Animatable(when {
+                            card.arrivedAt == 0L -> index + 2f
+                            index == 0 && cards.size > 1 -> -1f
+                            else -> index + 1.35f
+                        })
+                    }
+                    LaunchedEffect(index) {
+                        val entering = card.arrivedAt == 0L && slot.value > index + 1f
+                        slot.animateTo(index.toFloat(), tween(if (entering) 460 else 320))
+                    }
+                    Modifier.graphicsLayer { translationY = (slot.value - index) * (size.height + gapPx) }
+                } else Modifier
                 val isPicked = card === picked
                 val target = card === prompt
                 val shortage = if (balance == null) 0 else (card.price - balance).coerceAtLeast(0)
@@ -189,28 +208,30 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
                     shortage > 0 -> "还差 $shortage"
                     target && !card.unlocked -> "点我答题"
                     target -> "点我选卡"
+                    fixed -> if (card.unlocked) "可选用" else "点选答题"
                     !card.unlocked -> "未解锁"
                     else -> "已解锁"
                 }
                 val label = card.label(rule)
-                val title = if (balance == null) label else card.attacker?.title?.removeSuffix("僵尸") ?: card.plant.title
+                val title = if (balance == null) label else card.attacker?.title ?: card.plant.title
                 val tint = when {
                     isPicked -> gold
                     target -> Color(0xFFFFF3D0)
                     shortage > 0 -> Color(0xFFADB8CC)
                     card.unlocked -> mint
+                    fixed -> Color(0xFFE8F2E9)
                     else -> Color(0xFFD1D9E5)
                 }
                 val shape = RoundedCornerShape(9.dp)
                 Row(Modifier.fillMaxWidth().heightIn(min = if (balance == null) 48.dp else 54.dp)
-                    .then(if (target) Modifier.bringIntoViewRequester(reveal) else Modifier).graphicsLayer {
-                    translationY = (slot.value - index) * (size.height + gapPx)
-                }.clip(shape).background(tint)
+                    .then(if (target) Modifier.bringIntoViewRequester(reveal) else Modifier)
+                    .then(motion).clip(shape).background(tint)
                     .border(if (target) 3.dp else 2.dp, if (isPicked) Color.White else if (target) gold else tint, shape)
                     .clickable(enabled = enabled, role = Role.Button,
                         onClickLabel = when {
                             isPicked -> "取消选择"
                             shortage > 0 -> "查看所需阳光"
+                            fixed && !card.unlocked -> "答题选中"
                             !card.unlocked -> "答题解锁"
                             else -> "选卡"
                         }
@@ -229,7 +250,7 @@ internal fun SupplyRail(rule: DefenseRule, cards: List<SupplyCard>, picked: Supp
                         if (balance != null) Text("☀ ${card.price}", color = ink, fontSize = 11.sp,
                             fontWeight = FontWeight.Black, lineHeight = 14.sp)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            if (!card.unlocked && !target && shortage == 0) Canvas(Modifier.size(9.dp)) {
+                            if (!fixed && !card.unlocked && !target && shortage == 0) Canvas(Modifier.size(9.dp)) {
                                 val u = size.minDimension / 10
                                 drawArc(ink, 180f, 180f, false, Offset(2.5f * u, u), Size(5 * u, 6 * u), style = Stroke(1.4f * u))
                                 drawRoundRect(ink, Offset(u, 4 * u), Size(8 * u, 6 * u), CornerRadius(u))

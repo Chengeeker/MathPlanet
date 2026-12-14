@@ -285,8 +285,8 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
             stranded -> if (game.plants.any { it.type == SUN })
                 "等队员吃向日葵" else "还有队员在路上"
             selected != null -> game.sunShortage(selected) ?: "点蓝区，派出后还剩${raid.budget - selected.price}"
-            battle.cards.any { it.unlocked && it.price <= raid.budget } -> "再点已解锁的卡选队员"
-            else -> "点卡答题，解锁队员"
+            battle.cards.any { it.unlocked && it.price <= raid.budget } -> "选僵尸，点右侧蓝格派出"
+            else -> "点僵尸答题，答对后点蓝格派出"
         }
         return "夺星${raid.captured.size}/5 · $step"
     }

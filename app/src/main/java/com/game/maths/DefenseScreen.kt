@@ -339,6 +339,7 @@ internal fun DefenseScreen(
                     run?.task == GardenTask.RAIN -> "点落下的种子，再解锁卡片"
                     run?.task == GardenTask.VASES -> "先砸绿色罐子，点卡答题"
                     run?.reverse == true -> "吃掉向日葵，自动获得 125 阳光"
+                    engine.special?.fixedDeck == true -> "点卡答题，答对后直接点棋盘使用"
                     run?.survival == true && resting -> "第 ${run.nextFlag} 旗开始，阵地和阳光已保留"
                     engine.special != null -> "点卡答题解锁，再点选卡"
                     else -> "战斗开始：先布置产能，再部署火力"
@@ -364,9 +365,13 @@ internal fun DefenseScreen(
                             val position = it.positionInRoot()
                             starTarget = Offset(position.x + it.size.width / 2f, position.y + it.size.height / 2f)
                         })
-                        if (change != null) Text("${change.reason} ${change.signedAmount()}",
-                            color = if (change.amount > 0) OrbitMint else Color.White, maxLines = 1,
-                            fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
+                        if (balance != null) Text(when {
+                            change != null -> "${change.reason} ${change.signedAmount()}"
+                            run?.reverse == true -> "派出才扣阳光"
+                            run?.planning == true -> "铲除可退还"
+                            else -> "剩余阳光"
+                        }, color = if (change != null && change.amount > 0) OrbitMint else Color.White,
+                            maxLines = 1, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 if (special != null) {
@@ -422,7 +427,7 @@ internal fun DefenseScreen(
             }
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (special != null) {
-                    SupplyRail(special.rule, special.cards.toList(), special.picked, prompt, balance,
+                    SupplyRail(special, special.cards.toList(), special.picked, prompt, balance,
                         battleTime = { boardFrame.intValue.let { engine.elapsedMs } },
                         enabled = question == null && !paused && !engine.finished &&
                             (run?.reserve != true || run.planning)) { card ->
@@ -573,6 +578,7 @@ internal fun DefenseScreen(
                         DefenseQuestionPanel(question.problem, question.value, difficulty, settings.answerMode,
                             question.largeSun, question.challengeHint,
                             cardName = question.card?.let { it.label(checkNotNull(special).rule) },
+                            fixedDeck = special?.fixedDeck == true,
                             mistakes = question.card?.mistakes ?: 0,
                             onAnswer = { answer ->
                                 if (engine.question !== question) return@DefenseQuestionPanel
@@ -580,6 +586,13 @@ internal fun DefenseScreen(
                                 if (correct) audio.success() else audio.retry()
                                 val autoPickupEarned = correct && engine.lastAutoPickupAward > 0
                                 statusMessage = when {
+                                    question.card != null && correct && special?.fixedDeck == true -> when {
+                                        run?.reverse == true -> "已选${question.card.attacker?.title}，点蓝格派出"
+                                        question.card.tool == null -> "已选${question.card.plant.title}，点空格种下"
+                                        else -> "已选${question.card.tool.title}，点棋盘使用"
+                                    }
+                                    question.card != null && special?.fixedDeck == true && difficulty == DefenseDifficulty.NIGHTMARE ->
+                                        "答错了，点原来的位置重新答题"
                                     question.card != null && correct ->
                                         "${question.card.label(checkNotNull(special).rule)}已解锁，需要时再点这张卡"
                                     question.card != null && difficulty == DefenseDifficulty.NIGHTMARE -> "答错了，这张卡已销毁"
@@ -778,8 +791,11 @@ private fun DefenseSetup(
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(when (run?.task) {
                     GardenTask.VASES -> "开局和罐中的植物 · 点卡答题解锁，再选卡种植"
-                    GardenTask.BREACH -> "答题解锁僵尸 · 再点选兵 · 点右侧蓝区出发"
-                    GardenTask.REELS -> "解锁摇杆后点棋盘 · 抽到的植物卡也要答题"
+                    GardenTask.BREACH -> "点僵尸答题 · 答对后直接点右侧蓝格派出"
+                    GardenTask.REELS -> "点摇杆答题后点棋盘 · 抽到的植物卡也要答题"
+                    GardenTask.RESERVE -> "点植物答题 · 答对后直接点空格种下"
+                    GardenTask.AQUARIUM, GardenTask.SWAP, GardenTask.TWIST ->
+                        "点工具答题 · 答对后直接点棋盘使用"
                     else -> "点卡答题解锁 · 再点选卡 · 点棋盘使用"
                 }, color = OrbitMint, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 DefenseSupplyPreview(rule, deck, run)
@@ -1056,7 +1072,8 @@ private fun DefenseBoard(
             }
             if ((r to c) in engine.gravestones) drawGravestone(Offset(left + cellW * .5f, top + cellH * .63f),
                 min(cellW, cellH) * .3f)
-            if (engine.selected != null && engine.plants.none { it.row == r && it.col == c }) {
+            if (engine.selected != null && engine.garden?.sideBoard != true &&
+                engine.plants.none { it.row == r && it.col == c }) {
                 drawCircle(OrbitMint.copy(alpha = .22f), min(cellW, cellH) * .34f,
                     Offset(left + cellW / 2, top + cellH / 2))
             }
@@ -1744,11 +1761,16 @@ private fun DrawScope.drawStarFlight(
 @Composable
 private fun BoxScope.DefenseQuestionPanel(
     problem: MathProblem, reward: Int, difficulty: DefenseDifficulty, answerMode: AnswerMode,
-    largeSun: Boolean, challengeHint: String?, cardName: String?, mistakes: Int, onAnswer: (Double) -> Unit,
+    largeSun: Boolean, challengeHint: String?, cardName: String?, fixedDeck: Boolean,
+    mistakes: Int, onAnswer: (Double) -> Unit,
     onKeypadTap: () -> Unit, onAbandon: () -> Unit
 ) {
     var typed by remember(problem, mistakes) { mutableStateOf("") }
-    val heading = if (cardName == null) "答对领取 $reward 阳光" else "答对解锁 · $cardName"
+    val heading = when {
+        cardName == null -> "答对领取 $reward 阳光"
+        fixedDeck -> "答对选中 · $cardName"
+        else -> "答对解锁 · $cardName"
+    }
     val answer = AnswerExpression.evaluate(typed)
     val configuration = LocalConfiguration.current
     val phoneLayout = configuration.smallestScreenWidthDp < 600
@@ -1838,7 +1860,11 @@ private fun BoxScope.DefenseQuestionPanel(
         Text(when (difficulty) {
             DefenseDifficulty.RELAXED -> "战局已暂停"
             DefenseDifficulty.HARD -> "轨道仍在运行，尽快作答"
-            DefenseDifficulty.NIGHTMARE -> if (cardName != null) "战斗继续，答错会销毁这张卡" else "噩梦模式：轨道运行，答错扣 25 阳光"
+            DefenseDifficulty.NIGHTMARE -> when {
+                fixedDeck -> "战斗继续，答错后原位换题"
+                cardName != null -> "战斗继续，答错会销毁这张卡"
+                else -> "噩梦模式：轨道运行，答错扣 25 阳光"
+            }
         },
             color = if (difficulty.keepsRunningWhileAnswering) DangerCoral else SpaceInk,
             fontSize = if (phoneLayout) 9.sp else 11.sp,

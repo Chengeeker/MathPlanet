@@ -15,7 +15,7 @@ class GardenVisualTest {
         val settings = GameSettings()
         tapSupply(card, settings)
         assertTrue(answer(question!!.problem.answer.toDouble(), DefenseDifficulty.RELAXED))
-        tapSupply(card, settings)
+        assertTrue(special!!.fixedDeck)
         assertSame(card, special!!.picked)
         return card
     }

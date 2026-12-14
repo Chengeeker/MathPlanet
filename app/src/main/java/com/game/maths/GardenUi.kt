@@ -130,7 +130,7 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
 
 @Composable
 internal fun GardenToolIcon(tool: GardenTool, iconSize: Dp = 25.dp) {
-    // The same artwork is used on the setup screen and belt, even on older emoji fonts.
+    // Use the same artwork on the setup screen and tool cards, even on older emoji fonts.
     Canvas(Modifier.size(iconSize)) {
         val u = size.minDimension
         fun p(x: Float, y: Float) = Offset(x * u, y * u)
@@ -226,6 +226,13 @@ internal fun DrawScope.drawGardenBoard(run: GardenRun, game: DefenseEngine, w: F
             } else {
                 drawRect(Color(0x6044C5FF), start, Size(3 * w, h))
                 drawLine(aqua, start, start + Offset(0f, h), r * .05f)
+                if (game.special?.picked?.attacker != null) {
+                    for (col in 6..8) {
+                        val point = Offset((col + .5f) * w, (row + .5f) * h)
+                        drawCircle(gold.copy(alpha = .16f), r * .25f, point)
+                        drawCircle(gold, r * .25f, point, style = Stroke(.035f * r))
+                    }
+                }
                 gardenStar(c, r * .31f, gold)
             }
         }

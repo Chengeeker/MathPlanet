@@ -19,7 +19,13 @@ class GardenRunTest {
         if (!card.unlocked) {
             tapSupply(card, settings)
             assertTrue(answer(question!!.problem.answer.toDouble(), DefenseDifficulty.RELAXED))
-            assertNull(selected)
+            if (special!!.fixedDeck) {
+                assertSame(card, special!!.picked)
+                assertEquals(card.plant, selected)
+            } else {
+                assertNull(special!!.picked)
+                assertNull(selected)
+            }
         }
         if (special!!.picked !== card) tapSupply(card, settings)
         assertSame(card, special!!.picked)
@@ -287,6 +293,12 @@ class GardenRunTest {
             g.spendCard(first)
             assertNull(belt.picked)
             assertFalse(first in belt.cards)
+            if (belt.fixedDeck) {
+                assertSame(other, belt.cards[1])
+                assertEquals(first.tool, belt.cards.first().tool)
+                assertEquals(2, belt.cards.first().uses)
+                assertFalse(belt.cards.first().unlocked)
+            }
         }
     }
 
@@ -365,6 +377,12 @@ class GardenRunTest {
             assertFalse(first in cards)
             assertTrue(second in cards && second.unlocked)
             assertTrue(cards.any { it.plant == first.plant && it.attacker == first.attacker && !it.unlocked })
+            if (g.special!!.fixedDeck) {
+                assertSame(second, cards[1])
+                assertEquals(first.tool, cards[0].tool)
+                assertEquals(first.attacker, cards[0].attacker)
+                assertEquals(first.plant, cards[0].plant)
+            }
         }
     }
 

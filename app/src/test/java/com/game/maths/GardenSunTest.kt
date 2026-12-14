@@ -22,17 +22,22 @@ class GardenSunTest {
             val result = tapSupply(card, settings)
             assertNotNull(result, question)
             assertTrue(answer(question!!.problem.answer.toDouble(), RELAXED))
-            assertNull(special!!.picked)
+            assertSame(card, special!!.picked)
         }
-        tapSupply(card, settings)
+        if (special!!.picked !== card) tapSupply(card, settings)
         assertSame(card, special!!.picked)
     }
 
     private fun DefenseEngine.send(kind: ZombieKind, row: Int = 0) {
         val card = special!!.cards.single { it.attacker == kind }
+        val slot = special!!.cards.indexOf(card)
         val before = checkNotNull(gardenBalance)
         pick(card)
         tapCell(row, 6)
+        val fresh = special!!.cards[slot]
+        assertNotSame(card, fresh)
+        assertEquals(kind, fresh.attacker)
+        assertFalse(fresh.unlocked)
         assertEquals(before - card.price, gardenBalance)
         assertEquals(-card.price, lastSunChange!!.amount)
         assertEquals(gardenBalance, lastSunChange!!.balance)
@@ -67,6 +72,10 @@ class GardenSunTest {
         assertSame(problem, g.question!!.problem)
         assertFalse(g.answer(problem.answer.toDouble() + 1, RELAXED))
         assertTrue(g.answer(problem.answer.toDouble(), RELAXED))
+        assertSame(card, g.special!!.picked)
+        assertTrue(g.garden!!.hint(g).contains("225"))
+        g.tapSupply(card, settings)
+        assertNull(g.special!!.picked)
         assertTrue(g.tapSupply(card, settings).contains("225"))
         g.tapSupply(card, settings)
         assertNull(g.special!!.picked)

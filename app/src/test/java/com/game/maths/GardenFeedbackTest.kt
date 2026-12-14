@@ -43,7 +43,7 @@ class GardenFeedbackTest {
         val lever = slot.special!!.cards.first { it.tool == GardenTool.SPIN }
         slot.tapSupply(lever, GameSettings())
         assertTrue(slot.answer(slot.question!!.problem.answer.toDouble(), DefenseDifficulty.RELAXED))
-        slot.tapSupply(lever, GameSettings())
+        assertSame(lever, slot.special!!.picked)
         assertEquals(BoardCue.REWARD, slot.playCell(0, 0).cue)
         assertTrue(slot.garden!!.arcade!!.points > 0)
     }
@@ -53,8 +53,8 @@ class GardenFeedbackTest {
         raid.start()
         val cone = raid.special!!.cards.first { it.price == 75 }
         raid.tapSupply(cone, GameSettings())
-        raid.answer(raid.question!!.problem.answer.toDouble(), DefenseDifficulty.RELAXED)
-        raid.tapSupply(cone, GameSettings())
+        assertTrue(raid.answer(raid.question!!.problem.answer.toDouble(), DefenseDifficulty.RELAXED))
+        assertSame(cone, raid.special!!.picked)
         assertEquals(BoardCue.TAP, raid.playCell(0, 5).cue)
         assertNull(raid.lastSunChange)
         assertEquals(BoardCue.REWARD, raid.playCell(0, 6).cue)

@@ -196,7 +196,7 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
         if (task == RAIN && card == null) {
             val seed = seeds.firstOrNull { it.covers(time, row, col) }
             if (seed != null) {
-                if (game.special!!.cards.size >= 8) return "传送带已满，请先使用卡片"
+                if (game.special!!.cards.size >= 8) return "卡栏已满，请先使用卡片"
                 seeds.remove(seed)
                 game.special!!.cards += SupplyCard(seed.type, time)
                 return "已接住${seed.type.title}，点卡答题"
@@ -288,6 +288,7 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
         val cards = battle.cards
         val target = when {
             task == AQUARIUM -> cards.firstOrNull { it.tool == CUP && points >= it.price }
+            task == REELS && battle.picked != null -> null
             task == REELS && points < POINT_GOAL -> {
                 val full = cards.size >= 8
                 cards.filter { if (full) it.tool == null else it.tool == SPIN }.priorityCard()
@@ -331,7 +332,8 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
             }
             REELS -> when {
                 points >= POINT_GOAL -> "光点达标"
-                cards.size >= 8 -> "卡带已满，先种植物"
+                picked != null && picked.tool == null -> "点空格种下${picked.plant.title}"
+                cards.size >= 8 -> "卡栏已满，先种植物"
                 picked?.tool == SPIN -> "点棋盘抽卡"
                 cards.any { it.tool == SPIN && it.unlocked } -> "选摇杆再点棋盘"
                 else -> "点摇杆答题"
