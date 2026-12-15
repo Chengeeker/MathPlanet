@@ -211,6 +211,15 @@ class GardenSunTest {
         }
     }
 
+    @Test fun aPoleRunnerCanStillClearTheRepeaterLaneInTripleThreat() {
+        val g = game("PUZZLE_18")
+        val row = g.plants.single { it.type == DOUBLE }.row
+        g.send(VAULT, row)
+        g.ticks(400)
+        assertTrue(row in g.garden!!.puzzle!!.captured)
+        assertEquals(550 - 100 + 125, g.gardenBalance)
+    }
+
     @Test fun tenRaidBoardsCanBeWonWithTheirOwnCardsAndActualIncome() {
         val g = game("PUZZLE_20")
         val run = g.garden!!

@@ -130,8 +130,13 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
                 game.plants += DefensePlantUnit(plant, row, col, armed = true, awake = true)
             }
             place(SUN, if (index < 2) 4 else 1)
-            if (index >= 2) place(if (pattern >= 8 && index == 4) DOUBLE else PEA, 2)
-            if (index < 2) place(PEA, 1)
+            when {
+                index < 2 -> place(PEA, 1)
+                // A pole runner jumping the nut needs to reach the repeater after landing.
+                index == 4 && pattern == 8 -> place(DOUBLE, 3)
+                index == 4 && pattern == 9 -> place(DOUBLE, 2)
+                else -> place(PEA, 2)
+            }
             when (pattern) {
                 1 -> if (index == 4) place(WALL, 4)
                 2 -> place(if (index % 2 == 0) MINE else WALL, 5)

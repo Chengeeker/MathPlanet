@@ -34,6 +34,7 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
     private var previousKills = 0
     private var previousAnswers = 0
     private var nextSun = 9_000L
+    private var lastMajor: Long? = null
     private var followUp: GardenArrival? = null
     private val arrivals = ArrayDeque<GardenArrival>()
     val multiFlag get() = survival || reserve
@@ -79,22 +80,21 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
     private fun schedule(game: DefenseEngine) {
         if (puzzle != null || task == AQUARIUM || game.special?.customSupply == false) return
         val flagStart = game.elapsedMs
-        val hard = survival && level.number > 5
         val rows = (0 until level.field.rowCount).shuffled(random)
-        val land = rows.filterNot { it in level.field.waterRows }
-        if (survival && completed < 3) {
-            scheduleSurvivalOpening(flagStart, land, rows.filter { it in level.field.waterRows }, hard)
+        if (survival) {
+            arrivals.addAll(level.survivalArrivals(nextFlag, flagStart, rows, lastMajor))
             return
         }
-        val delay = if (multiFlag) 8_000L else 16_000L
+        val land = rows.filterNot { it in level.field.waterRows }
+        val delay = if (reserve) 8_000L else 16_000L
         val count = when {
-            multiFlag -> 4 + minOf(10, completed) + (if (hard) 2 else 0)
+            reserve -> 4 + completed
             task == COLUMN -> 23
             task == TINY -> 12
             else -> 10
         }
         val gap = when {
-            multiFlag -> if (hard) 4_200L else 5_400L
+            reserve -> 5_400L
             task == COLUMN -> 4_600L
             else -> 10_500L
         }
@@ -106,12 +106,8 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
             val type = when {
                 task == SLED && !water -> if (i % 3 == 0) ZAMBONI else BOBSLED
                 task == GardenTask.POGO -> ZombieKind.POGO
-                water -> when {
-                    survival && completed >= 3 && i % 2 == 1 -> DOLPHIN
-                    survival && completed >= 2 && i % 3 == 0 -> SNORKEL
-                    else -> DUCK
-                }
-                multiFlag -> flagEnemy(i, count, hard)
+                water -> DUCK
+                reserve -> reserveEnemy(i)
                 task == COLUMN && i >= 12 && i % 3 == 0 -> HEAVY
                 task == COLUMN && i > 8 && i % 4 == 0 -> LADDER
                 task == GRAFT_POOL && i % 3 == 2 -> SHELL
@@ -128,46 +124,13 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
         }
     }
 
-    private fun scheduleSurvivalOpening(start: Long, land: List<Int>, water: List<Int>, hard: Boolean) {
-        // Five sunflowers take at least 30s to plant. Allow time to collect sun and
-        // recharge a shooter between the first lanes, even while answering a question.
-        val first = start + if (completed == 0) 36_000L else 8_000L
-        val walker = if (water.isEmpty()) DRIFTER else DUCK
-        val (gap, enemies) = when (completed) {
-            0 -> 12_000L to listOf(DRIFTER, DRIFTER, DRIFTER, walker)
-            1 -> 9_000L to listOf(DRIFTER, walker, DRIFTER, walker, SHELL)
-            else -> 6_000L to buildList {
-                addAll(listOf(DRIFTER, walker, SHELL, DRIFTER, walker))
-                add(if (level.field.night) NEWSPAPER else VAULT)
-                if (hard) add(SIGNAL)
-            }
-        }
-        var dry = 0
-        var wet = 0
-        for ((index, enemy) in enemies.withIndex()) {
-            val row = if (enemy == DUCK) water[wet++] else land[dry++ % land.size]
-            arrivals.addLast(GardenArrival(first + index * gap, row, enemy))
-        }
-    }
-
-    private fun flagEnemy(i: Int, count: Int, hard: Boolean): ZombieKind {
-        val tier = completed + if (hard) 1 else 0
-        return when {
-            i == 0 -> SIGNAL
-            tier >= 6 && i == count - 1 -> GIANT
-            tier >= 5 && i == 3 -> FOOTBALL
-            tier >= 4 && i % 7 == 2 -> if (level.field.roof) CATAPULT else HEAVY
-            tier >= 3 && i % 5 == 1 -> when {
-                level.field.roof -> LADDER
-                level.field.fog -> BALLOON
-                level.field.night -> SCREEN
-                level.field.hasPool -> if (reserve) SHELL else ZAMBONI
-                else -> DANCER
-            }
-            tier >= 2 && i % 4 == 2 -> if (level.field.night) NEWSPAPER else VAULT
-            tier >= 1 && i % 3 == 2 -> SHELL
-            else -> DRIFTER
-        }
+    private fun reserveEnemy(i: Int) = when {
+        i == 0 -> SIGNAL
+        completed >= 4 && i % 7 == 2 -> HEAVY
+        completed >= 3 && i % 5 == 1 -> SHELL
+        completed >= 2 && i % 4 == 2 -> VAULT
+        completed >= 1 && i % 3 == 2 -> SHELL
+        else -> DRIFTER
     }
 
     fun launchRequirement(game: DefenseEngine): String? = when {
@@ -209,12 +172,13 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
         if (now < next.at) return
         if (followUp == null) arrivals.removeFirst() else followUp = null
         val unit = game.specialEnemy(next.arrivingType(game), next.row, 8.85f)
+        if (survival && unit.type.majorThreat) lastMajor = now
         if (task == TINY) {
             unit.health = (unit.health + 3) / 4
             unit.armor /= 4
         }
         if (level.endless && survival && completed >= 10) {
-            unit.health += (unit.health * (completed - 9).coerceAtMost(45)) / 6
+            unit.health = endlessHealth(unit.health, nextFlag)
         }
         arcade?.onArrival(unit)
         unit.spawnHealth = unit.totalHealth
