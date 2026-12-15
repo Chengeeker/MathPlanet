@@ -1173,7 +1173,8 @@ private fun DefenseBoard(
                 drawOval(if (isWater) Color(0xFF12364D) else Color(0xFF392B36),
                     center - Offset(rx * .72f, ry * .32f), Size(rx * 1.44f, ry * .9f))
                 drawArc(StarGold, -90f, 360f * remaining, false,
-                    center - Offset(rx, ry), Size(2 * rx, 2 * ry), style = Stroke(cellH * .028f))
+                    center - Offset(rx, ry), Size(2 * rx, 2 * ry),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(cellH * .028f))
             }
             if (focusedCell == (r to c)) drawRoundRect(StarGold.copy(alpha = .32f),
                 Offset(left + 2, top + 2), androidx.compose.ui.geometry.Size(cellW - 4, cellH - 4),

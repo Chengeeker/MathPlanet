@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,8 +73,9 @@ internal fun DefenseGuidebook(
                     GuideListZombie(entry, zombie == entry, inspected?.takeIf { it.type == entry }) { zombie = entry }
                 }
             }
+            val detailScroll = key(tab, plant, zombie) { rememberScrollState() }
             Column(Modifier.weight(.57f).fillMaxHeight().clip(RoundedCornerShape(15.dp))
-                .background(Color(0xFFF4F0DF)).padding(13.dp).verticalScroll(rememberScrollState()),
+                .background(Color(0xFFF4F0DF)).padding(13.dp).verticalScroll(detailScroll),
                 verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (tab == 0) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -83,7 +85,8 @@ internal fun DefenseGuidebook(
                             Text(plant.roleLabel(), color = Color(0xFF4D6681), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text("花费 ${if (plant == DefensePlant.IMITATER) "按复制对象" else "${plant.cost} 阳光"}  ·  冷却 ${if (plant == DefensePlant.IMITATER) "按复制对象" else "${plant.rechargeMs / 1_000}s"}  ·  耐久 ${plant.health}",
+                    Text(if (plant == DefensePlant.IMITATER) "阳光和冷却时间与目标卡相同，变身约需 0.8 秒。"
+                        else "花费 ${plant.cost} 阳光  ·  冷却 ${plant.rechargeMs / 1_000f} 秒  ·  耐久 ${plant.health}",
                         color = Color(0xFF253453), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     if (plant.intervalMs > 0) Text("${if (plant.kind == PlantKind.GENERATOR || plant.kind == PlantKind.TWIN_GENERATOR) "生产周期" else "攻击间隔"}：${plant.intervalMs / 1_000f} 秒",
                         color = Color(0xFF253453), fontSize = 11.sp)
@@ -166,7 +169,7 @@ private fun GuideListPlant(entry: DefensePlant, selected: Boolean, onClick: () -
         Column(Modifier.weight(1f)) {
             Text(entry.title, color = if (selected) Color(0xFF253453) else Color.White,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${entry.cost} 阳光 · ${entry.roleLabel()}",
+            Text(if (entry == DefensePlant.IMITATER) "按目标卡消耗阳光" else "${entry.cost} 阳光 · ${entry.roleLabel()}",
                 color = if (selected) Color(0xFF253453) else Color(0xFFD2DFEF), fontSize = 9.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -204,7 +207,7 @@ private fun GuideSection(title: String, body: String) {
     }
 }
 
-private fun DefensePlant.roleLabel() = when (kind) {
+private fun DefensePlant.roleLabel() = if (this == DefensePlant.IMITATER) "复制普通植物" else when (kind) {
     PlantKind.GENERATOR, PlantKind.TWIN_GENERATOR -> "资源生产"
     PlantKind.SHOT, PlantKind.SLOW_SHOT, PlantKind.DOUBLE_SHOT, PlantKind.TRIPLE_SHOT,
     PlantKind.GATLING, PlantKind.CACTUS, PlantKind.SPLIT_SHOT, PlantKind.STAR_SHOT, PlantKind.CATTAIL -> "远程攻击"
