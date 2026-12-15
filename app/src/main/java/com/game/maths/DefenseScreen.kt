@@ -11,7 +11,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,6 +63,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -832,6 +837,48 @@ private fun DefenseSupplyPreview(rule: DefenseRule, deck: List<DefensePlant>, ru
 }
 
 @Composable
+private fun SurvivalPreview(run: GardenRun) {
+    val waves = remember(run.level, run.nextFlag) {
+        run.level.survivalPreview(run.nextFlag).map { (flag, enemies) ->
+            flag to enemies.groupingBy { it }.eachCount()
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp)
+        .clip(RoundedCornerShape(10.dp)).background(SpaceInk).padding(horizontal = 10.dp, vertical = 4.dp)) {
+        // Drop the portraits before letting a narrow screen hide names or counts.
+        val scale = LocalDensity.current.fontScale
+        val portraits = waves.all { (_, counts) ->
+            val labelChars = counts.entries.sumOf { (kind, n) ->
+                kind.title.removeSuffix("僵尸").length + if (n > 1) 2 else 0
+            }
+            maxWidth.value >= (94 + labelChars * 12) * scale + counts.size * 37
+        }
+        Column(Modifier.heightIn(max = 100.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            for ((flag, counts) in waves) {
+                val total = counts.values.sum()
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("第 $flag 旗", color = StarGold, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                    Text("$total 只", color = OrbitMint, fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 6.dp, end = 12.dp))
+                    FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for ((kind, count) in counts) {
+                            Row(Modifier.clearAndSetSemantics { contentDescription = "${kind.title} $count 只" },
+                                verticalAlignment = Alignment.CenterVertically) {
+                                if (portraits) ZombiePortrait(kind, Modifier.size(24.dp))
+                                val name = kind.title.removeSuffix("僵尸")
+                                Text(if (count > 1) "$name×$count" else name,
+                                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DefenseSetup(
     difficulty: DefenseDifficulty, deck: List<DefensePlant>, battlefield: DefenseBattlefield,
     audio: AudioDirector, campaignLevel: DefenseCampaignLevel?, run: GardenRun?, engine: DefenseEngine, previousBest: Int,
@@ -860,6 +907,7 @@ private fun DefenseSetup(
             Spacer(Modifier.width(8.dp))
             if (rule == null) Text("${deck.size}/8", color = StarGold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
+        if (run?.resting == true && run.survival && run.level.number > 5) SurvivalPreview(run)
         if (rule != null) {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -889,7 +937,7 @@ private fun DefenseSetup(
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(DefensePlant.entries.filter { campaignLevel == null || it in campaignLevel.allowedPlants }) { plant ->
                 val selected = plant in deck
-                Column(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(9.dp))
+                Column(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(9.dp))
                     .border(if (selected) 2.dp else 1.dp, if (selected) StarGold else Color(0xFF485C7B), RoundedCornerShape(9.dp))
                     .background(if (selected) StarGold else Color(0xFF29395C))
                     .clickable {
@@ -926,7 +974,7 @@ private fun DefenseSetup(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             if (run?.resting == true) {
-                Text(if (run.survival) "换好卡后继续守住阵地" else "新阵型 · ${run.level.title}",
+                Text(if (run.survival) run.refitHint() else "新阵型 · ${run.level.title}",
                     color = OrbitMint, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             } else {
                 Text("答题节奏", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)

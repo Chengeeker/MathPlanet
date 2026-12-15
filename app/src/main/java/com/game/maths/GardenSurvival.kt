@@ -8,15 +8,42 @@ private const val SUN_PER_MINUTE = 300
 private fun earnMs(cost: Int) = cost * 60_000L / SUN_PER_MINUTE
 
 internal val ZombieKind.majorThreat get() = when (this) {
-    LADDER, BALLOON, SCREEN, ZAMBONI, DANCER, CATAPULT, HEAVY, FOOTBALL, GIANT -> true
+    LADDER, BALLOON, SCREEN, ZAMBONI, DANCER, CATAPULT, HEAVY, FOOTBALL, GIANT, DIGGER, POGO -> true
     else -> false
 }
 
-internal fun GardenLevel.survivalArrivals(
-    flag: Int, start: Long, rows: List<Int>, lastMajor: Long?
-): List<GardenArrival> {
-    val (water, land) = rows.partition { it in field.waterRows }
-    val walker = if (water.isEmpty()) DRIFTER else DUCK
+// One featured threat per flag. Keep miners and balloons in separate refits so
+// a single flexible card slot can cover both routes through the rotation.
+private val poolPairs = listOf(
+    LADDER to DANCER, CATAPULT to POGO, DIGGER to SCREEN, BALLOON to LADDER,
+    DANCER to CATAPULT, SCREEN to DIGGER, POGO to BALLOON, DANCER to POGO
+)
+
+private fun latePoolEnemies(flag: Int): List<ZombieKind> = buildList {
+    val pair = poolPairs[((flag - 13) / 2) % poolPairs.size]
+    val first = flag % 2 == 1
+    add(SIGNAL)
+    add(DUCK)
+    add(if (first) pair.first else ZAMBONI)
+    add(VAULT)
+    if (flag >= 17) add(SHELL)
+    add(SNORKEL)
+    add(if (first) HEAVY else pair.second)
+    add(DRIFTER)
+    add(if (first) DOLPHIN else DUCK)
+    if (flag >= 25) add(if (first) SNORKEL else DOLPHIN)
+    add(FOOTBALL)
+    add(VAULT)
+    add(DUCK)
+    if (flag >= 33) add(NEWSPAPER)
+    add(GIANT)
+}
+
+// The preview and the scheduler share this list. Looking at either flag must
+// not consume a random draw or commit a lane before the battle begins.
+internal fun GardenLevel.survivalEnemies(flag: Int): List<ZombieKind> {
+    if (endless && flag >= 13) return latePoolEnemies(flag)
+    val walker = if (field.waterRows.isEmpty()) DRIFTER else DUCK
     val jumper = if (field.night) NEWSPAPER else VAULT
     val hard = number > 5
     val specialty = when {
@@ -30,7 +57,7 @@ internal fun GardenLevel.survivalArrivals(
     val armor = if (field.roof) CATAPULT else HEAVY
     // Fix the threats before assigning lanes. A shuffled water lane must never
     // erase the giant or turn a moderate flag into several simultaneous vehicles.
-    val enemies = when (flag) {
+    return when (flag) {
         1 -> listOf(DRIFTER, DRIFTER, DRIFTER, walker)
         2 -> listOf(DRIFTER, walker, DRIFTER, walker, SHELL)
         3 -> buildList {
@@ -55,7 +82,18 @@ internal fun GardenLevel.survivalArrivals(
             if (flag >= 8) add(GIANT)
         }
     }
+}
 
+internal fun GardenLevel.survivalPreview(first: Int): List<Pair<Int, List<ZombieKind>>> {
+    val count = if (number > 5 && first < flags) 2 else 1
+    return List(count) { index -> (first + index).let { it to survivalEnemies(it) } }
+}
+
+internal fun GardenLevel.survivalArrivals(
+    flag: Int, start: Long, rows: List<Int>, lastMajor: Long?
+): List<GardenArrival> {
+    val (water, land) = rows.partition { it in field.waterRows }
+    val enemies = survivalEnemies(flag)
     // Five sunflowers take at least 30s. Then leave time for a decision after
     // each card recharge. Regular arrivals never shorten the eight-second warning.
     var at = start + if (flag == 1) 4 * DefensePlant.SUN.rechargeMs + 6_000L else 8_000L
@@ -96,6 +134,6 @@ internal fun GardenLevel.survivalArrivals(
 }
 
 internal fun endlessHealth(base: Int, flag: Int): Int {
-    val extraPercent = ((flag - 10).coerceIn(0, 34) * 3).coerceAtMost(100)
+    val extraPercent = (flag - 10).coerceIn(0, 20) * 3
     return base + base * extraPercent / 100
 }

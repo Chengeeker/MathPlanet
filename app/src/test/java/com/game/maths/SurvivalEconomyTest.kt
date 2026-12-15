@@ -14,10 +14,11 @@ class SurvivalEconomyTest {
     @Test fun hardLawn() = play(6, 10)
     // Same opening and seed. Stop at a natural loss or at flag 50, beyond the
     // health cap. Losing a game is legal, hanging on an uncleared flag isn't.
-    private enum class Strategy { HOLD, REPAIR, UPGRADE }
+    private enum class Strategy { HOLD, REPAIR, UPGRADE, ADAPT }
     @Test fun endlessPool() = play(11, 50, Strategy.REPAIR)
     @Test fun poolWithoutRepairsAfterTwelveFlags() = play(11, 50, Strategy.HOLD)
     @Test fun poolWithRefitsAfterTwelveFlags() = play(11, 50, Strategy.UPGRADE)
+    @Test fun poolCountersTheForecastWithOneFlexibleSlot() = play(11, 60, Strategy.ADAPT)
 
     // Exercise the same random stream used by the app. Continue the decoded game
     // every time, including with a live giant and during each two-flag refit.
@@ -32,7 +33,7 @@ class SurvivalEconomyTest {
             var major: Long? = null
             for (flag in 1..minOf(50, level.flags)) {
                 val wave = level.survivalArrivals(flag, time, rows, major)
-                assertTrue(wave.size <= 12)
+                assertTrue(wave.size <= if (level.endless) 15 else 12)
                 assertTrue(wave.zipWithNext().all { (a, b) -> b.at - a.at >= PEA.rechargeMs })
                 assertEquals(flag >= 8, wave.any { it.enemy == ZombieKind.GIANT })
                 for (arrival in wave) {
@@ -49,7 +50,46 @@ class SurvivalEconomyTest {
         }
         assertEquals(100, endlessHealth(100, 10))
         assertEquals(103, endlessHealth(100, 11))
-        assertEquals(200, endlessHealth(100, 1000))
+        assertEquals(106, endlessHealth(100, 12))
+        assertEquals(157, endlessHealth(100, 29))
+        assertEquals(160, endlessHealth(100, 30))
+        assertEquals(4800, endlessHealth(ZombieKind.GIANT.health, Int.MAX_VALUE))
+    }
+
+    @Test fun refitsShowBothActualWavesWithoutMixingAirAndTunnelCounters() {
+        val pool = checkNotNull(GardenLevels.get("SURVIVAL_11"))
+        val rotations = mutableSetOf<List<List<ZombieKind>>>()
+        val all = mutableSetOf<ZombieKind>()
+        for (first in 3..201 step 2) {
+            val preview = pool.survivalPreview(first)
+            assertEquals(listOf(first, first + 1), preview.map { it.first })
+            val pair = preview.map { it.second }
+            if (first >= 13) rotations.add(pair)
+            assertFalse(pair.flatten().containsAll(listOf(ZombieKind.BALLOON, ZombieKind.DIGGER)))
+            for ((flag, enemies) in preview) {
+                all.addAll(enemies)
+                assertEquals(when {
+                    flag == 3 || flag == 4 -> 7
+                    flag == 5 -> 9
+                    flag == 6 -> 10
+                    flag == 7 -> 11
+                    flag < 17 -> 12
+                    flag < 25 -> 13
+                    flag < 33 -> 14
+                    else -> 15
+                }, enemies.size)
+                for (seed in 1..4) {
+                    val lanes = (0..5).shuffled(Random(seed))
+                    assertEquals(enemies, pool.survivalArrivals(flag, 500L, lanes, 450L).map { it.enemy })
+                }
+            }
+        }
+        assertTrue(rotations.size >= 8)
+        assertTrue(all.containsAll(listOf(ZombieKind.LADDER, ZombieKind.CATAPULT, ZombieKind.DIGGER,
+            ZombieKind.BALLOON, ZombieKind.DANCER, ZombieKind.POGO, ZombieKind.SCREEN)))
+        val hard = checkNotNull(GardenLevels.get("SURVIVAL_6"))
+        assertEquals(listOf(9, 10), hard.survivalPreview(9).map { it.first })
+        assertEquals(listOf(10), hard.survivalPreview(10).map { it.first })
     }
 
     private fun play(
@@ -80,6 +120,7 @@ class SurvivalEconomyTest {
 
         // Each decision buys at most one card, including the pad under a water plant.
         fun buy(plant: DefensePlant, row: Int, col: Int): Int {
+            if (plant == PEA && PEA !in deck) return 0
             if ((row to col) in game.iceTrails) return 0
             val cell = game.plants.filter { it.row == row && it.col == col }
             if (plant == GATLING) {
@@ -97,6 +138,17 @@ class SurvivalEconomyTest {
 
         fun plantOne(): Int {
             if (strategy == Strategy.HOLD && run.completed >= 12) return 0
+            if (strategy == Strategy.ADAPT && run.completed >= 12) {
+                // A blover clears the sky. A pepper can hit the tunnelling miner in its lane.
+                val threat = game.zombies.firstOrNull { it.airborne || it.type == ZombieKind.DIGGER }
+                if (threat != null) {
+                    val counter = if (threat.airborne) BLOVER else JALAPENO
+                    if (counter in deck) for (col in 8 downTo 0) {
+                        val cost = buy(counter, threat.row, col)
+                        if (cost > 0) return cost
+                    }
+                }
+            }
             // Start with one sunflower per dry lane. React only to visible enemies and warnings.
             for (row in land) if (buy(SUN, row, 0) > 0) return SUN.cost
             val warning = run.nextEnemy?.takeIf { run.warning(game) != null }
@@ -150,12 +202,22 @@ class SurvivalEconomyTest {
         var nextAnswer = 0L
         for (flag in 1..goal) {
             if (level.endless) assertEquals(flag > 1 && flag % 2 == 1, run.resting)
-            if (strategy == Strategy.UPGRADE && flag == 13) {
+            if ((strategy == Strategy.UPGRADE || strategy == Strategy.ADAPT) && flag == 13) {
                 assertTrue(run.resting)
                 deck = deck.map { if (it == JALAPENO) GATLING else it }
                 assertEquals(8, deck.distinct().size)
             }
             if (run.resting) {
+                if (strategy == Strategy.ADAPT && flag >= 13) {
+                    val incoming = level.survivalPreview(flag).flatMap { it.second }
+                    val counter = when {
+                        ZombieKind.BALLOON in incoming -> BLOVER
+                        ZombieKind.DIGGER in incoming -> JALAPENO
+                        else -> PEA
+                    }
+                    deck = deck.map { if (it == PEA || it == BLOVER || it == JALAPENO) counter else it }
+                    assertEquals(8, deck.distinct().size)
+                }
                 if (resumeSeed != null) reload()
                 run.resume(game)
             }

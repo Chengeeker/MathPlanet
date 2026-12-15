@@ -53,6 +53,21 @@ internal fun GardenRun.setupTitle(): String = when {
     else -> "${level.label} · ${level.title}"
 }
 
+internal fun GardenRun.refitHint(): String {
+    val general = "点选已带的卡即可换下，阵地保留"
+    if (!level.endless) return general
+    val enemies = level.survivalPreview(nextFlag).flatMap { it.second }
+    return when {
+        ZombieKind.BALLOON in enemies -> "防气球，带三叶草或仙人掌"
+        ZombieKind.DIGGER in enemies -> "防矿工，带分裂豆或火爆辣椒"
+        ZombieKind.CATAPULT in enemies -> "用叶子保护伞保护后排，地刺拦车"
+        ZombieKind.POGO in enemies -> "用高坚果挡住跳跳僵尸"
+        ZombieKind.LADDER in enemies -> "留意扶梯僵尸，它能爬过高坚果"
+        ZombieKind.ZAMBONI in enemies -> "用地刺拦住冰车"
+        else -> general
+    }
+}
+
 internal fun GardenRun.setupGoal(game: DefenseEngine): String = when {
     resting && survival -> "第 $nextFlag 旗 · 保留阵地、阳光和冷却时间，可换卡。每旗手答 3 题，植物击倒 2 个。"
     reverse && puzzle != null && resting -> {
