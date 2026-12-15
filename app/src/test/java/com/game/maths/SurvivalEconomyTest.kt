@@ -8,7 +8,6 @@ import org.junit.Test
 /** Play from an empty board with one legal deck. No free plants, sun or kills. */
 class SurvivalEconomyTest {
     private val settings = GameSettings()
-    private val pace = DefenseDifficulty.HARD // The field keeps moving during each four-second answer.
 
     @Test fun dayLawn() = play(1, 5)
     @Test fun hardLawn() = play(6, 10)
@@ -19,6 +18,12 @@ class SurvivalEconomyTest {
     @Test fun poolWithoutRepairsAfterTwelveFlags() = play(11, 50, Strategy.HOLD)
     @Test fun poolWithRefitsAfterTwelveFlags() = play(11, 50, Strategy.UPGRADE)
     @Test fun poolCountersTheForecastWithOneFlexibleSlot() = play(11, 60, Strategy.ADAPT)
+
+    @Test fun forecastsSurviveRefitsAndMissedAnswersAtOtherPaces() {
+        for (pace in listOf(DefenseDifficulty.RELAXED, DefenseDifficulty.NIGHTMARE)) {
+            for (seed in listOf(7L, 91L)) play(11, 34, Strategy.ADAPT, seed, pace)
+        }
+    }
 
     // Exercise the same random stream used by the app. Continue the decoded game
     // every time, including with a live giant and during each two-flag refit.
@@ -93,7 +98,8 @@ class SurvivalEconomyTest {
     }
 
     private fun play(
-        levelNumber: Int, goal: Int, strategy: Strategy = Strategy.REPAIR, resumeSeed: Long? = null
+        levelNumber: Int, goal: Int, strategy: Strategy = Strategy.REPAIR, resumeSeed: Long? = null,
+        pace: DefenseDifficulty = DefenseDifficulty.HARD
     ) {
         val level = checkNotNull(GardenLevels.get("SURVIVAL_$levelNumber"))
         val random = resumeSeed?.let { BattleRandom(it) } ?: Random(7)
@@ -200,6 +206,7 @@ class SurvivalEconomyTest {
         }
 
         var nextAnswer = 0L
+        var preview = emptyMap<Int, List<ZombieKind>>()
         for (flag in 1..goal) {
             if (level.endless) assertEquals(flag > 1 && flag % 2 == 1, run.resting)
             if ((strategy == Strategy.UPGRADE || strategy == Strategy.ADAPT) && flag == 13) {
@@ -208,8 +215,9 @@ class SurvivalEconomyTest {
                 assertEquals(8, deck.distinct().size)
             }
             if (run.resting) {
+                preview = level.survivalPreview(flag).toMap()
                 if (strategy == Strategy.ADAPT && flag >= 13) {
-                    val incoming = level.survivalPreview(flag).flatMap { it.second }
+                    val incoming = preview.values.flatten()
                     val counter = when {
                         ZombieKind.BALLOON in incoming -> BLOVER
                         ZombieKind.DIGGER in incoming -> JALAPENO
@@ -226,8 +234,11 @@ class SurvivalEconomyTest {
             val answers = game.answeredCorrectly
             var spent = 0
             var resumedInBattle = false
+            val announced = mutableListOf<GardenArrival>()
+            var missOnce = pace != DefenseDifficulty.HARD && flag >= 13 && flag % 2 == 1
             for (decision in 1..480) {
                 if (run.completed >= flag || game.finished || game.elapsedMs - time >= 240_000L) break
+                run.nextEnemy?.let { if (it != announced.lastOrNull()) announced.add(it) }
                 if (resumeSeed != null && !resumedInBattle && game.zombies.any {
                         flag < 8 || it.type == ZombieKind.GIANT
                     }) {
@@ -241,13 +252,20 @@ class SurvivalEconomyTest {
                     nextAnswer = game.elapsedMs + 10_000L
                     val problem = checkNotNull(game.tapStar(star.id, settings))
                     repeat(40) { game.step(100L, pace) }
-                    if (!game.finished) assertTrue(game.answer(problem.answer.toDouble(), pace))
+                    if (!game.finished && missOnce) {
+                        missOnce = false
+                        val before = game.sun
+                        assertFalse(game.answer(problem.answer.toDouble() + 1, pace))
+                        val penalty = if (pace == DefenseDifficulty.NIGHTMARE) 25 else 0
+                        assertEquals((before - penalty).coerceAtLeast(0), game.sun)
+                    } else if (!game.finished) assertTrue(game.answer(problem.answer.toDouble(), pace))
                 }
                 repeat(5) { game.step(100L, pace) }
             }
             val income = game.sun + spent - start
             val solved = game.answeredCorrectly - answers
-            val label = if (resumeSeed == null) level.key else "${level.key} seed=$resumeSeed reloads=$reloads"
+            val series = if (pace == DefenseDifficulty.HARD) level.key else "REFIT_$pace"
+            val label = if (resumeSeed == null) series else "$series seed=$resumeSeed reloads=$reloads"
             println("$label flag=$flag ms=${game.elapsedMs - time} sun=$start +$income -$spent =${game.sun} " +
                 "answers=$solved plants=${game.plants.size} lives=${game.lives} mowers=${game.mowerRows.size} " +
                 "strategy=$strategy upgrades=${game.plants.count { it.type == GATLING }}")
@@ -258,6 +276,11 @@ class SurvivalEconomyTest {
                 return
             }
             assertEquals(run.hint(game), flag, run.completed)
+            if (flag in preview) {
+                val expected = preview.getValue(flag)
+                // A make-up enemy for missed kills can follow the advertised lineup.
+                assertEquals("Flag $flag", expected, announced.take(expected.size).map { it.enemy })
+            }
             if (resumeSeed != null) assertTrue("No mid-wave restore at flag $flag", resumedInBattle)
             assertTrue(solved >= 3)
             if (flag == 1) assertEquals(rows.size, game.mowerRows.size)

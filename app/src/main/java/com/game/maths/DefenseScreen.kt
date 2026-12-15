@@ -66,6 +66,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -858,8 +860,9 @@ private fun SurvivalPreview(run: GardenRun) {
             for ((flag, counts) in waves) {
                 val total = counts.values.sum()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("第 $flag 旗", color = StarGold, fontWeight = FontWeight.Black, fontSize = 13.sp)
-                    Text("$total 只", color = OrbitMint, fontSize = 12.sp,
+                    Text("第 $flag 旗", color = StarGold, fontWeight = FontWeight.Black,
+                        fontSize = 13.sp, lineHeight = 17.sp)
+                    Text("$total 只", color = OrbitMint, fontSize = 12.sp, lineHeight = 17.sp,
                         modifier = Modifier.padding(start = 6.dp, end = 12.dp))
                     FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         for ((kind, count) in counts) {
@@ -868,7 +871,7 @@ private fun SurvivalPreview(run: GardenRun) {
                                 if (portraits) ZombiePortrait(kind, Modifier.size(24.dp))
                                 val name = kind.title.removeSuffix("僵尸")
                                 Text(if (count > 1) "$name×$count" else name,
-                                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    color = Color.White, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -936,22 +939,23 @@ private fun DefenseSetup(
             .padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(DefensePlant.entries.filter { campaignLevel == null || it in campaignLevel.allowedPlants }) { plant ->
-                val selected = plant in deck
+                val inDeck = plant in deck
                 Column(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(9.dp))
-                    .border(if (selected) 2.dp else 1.dp, if (selected) StarGold else Color(0xFF485C7B), RoundedCornerShape(9.dp))
-                    .background(if (selected) StarGold else Color(0xFF29395C))
+                    .semantics { selected = inDeck }
+                    .border(if (inDeck) 2.dp else 1.dp, if (inDeck) StarGold else Color(0xFF485C7B), RoundedCornerShape(9.dp))
+                    .background(if (inDeck) StarGold else Color(0xFF29395C))
                     .clickable {
                         when {
-                            selected && deck.size > 1 -> { onDeckChange(deck - plant); audio.tap() }
-                            !selected && deck.size < 8 -> { onDeckChange(deck + plant); audio.tap() }
+                            inDeck && deck.size > 1 -> { onDeckChange(deck - plant); audio.tap() }
+                            !inDeck && deck.size < 8 -> { onDeckChange(deck + plant); audio.tap() }
                         }
                     }.padding(horizontal = 3.dp, vertical = 2.dp), verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    PlantPortrait(plant, Modifier.size(31.dp))
-                    Text(plant.title, color = if (selected) SpaceInk else Color.White,
-                        fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1)
-                    Text(if (plant == DefensePlant.IMITATER) "按复制对象收费" else "☀ ${plant.cost}",
-                        color = if (selected) SpaceInk else Color(0xFFD5E3F4), fontSize = 8.sp, maxLines = 1)
+                    PlantPortrait(plant, Modifier.size(29.dp))
+                    Text(plant.title, color = if (inDeck) SpaceInk else Color.White,
+                        fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 11.sp)
+                    Text(if (plant == DefensePlant.IMITATER) "按复制对象收费" else "${plant.cost} 阳光",
+                        color = if (inDeck) SpaceInk else Color(0xFFD5E3F4), fontSize = 8.sp, lineHeight = 10.sp)
                 }
             }
         }
