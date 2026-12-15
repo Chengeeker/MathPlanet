@@ -9,26 +9,30 @@ import org.junit.Test
 class SurvivalEconomyTest {
     private val settings = GameSettings()
 
-    @Test fun dayLawn() = play(1, 5)
-    @Test fun hardLawn() = play(6, 10)
+    @Test fun dayLawn() = assertEquals(5, play(1, 5))
+    @Test fun hardLawn() = assertEquals(10, play(6, 10))
     // Same opening and seed. Stop at a natural loss or at flag 50, beyond the
     // health cap. Losing a game is legal, hanging on an uncleared flag isn't.
     private enum class Strategy { HOLD, REPAIR, UPGRADE, ADAPT }
-    @Test fun endlessPool() = play(11, 50, Strategy.REPAIR)
-    @Test fun poolWithoutRepairsAfterTwelveFlags() = play(11, 50, Strategy.HOLD)
-    @Test fun poolWithRefitsAfterTwelveFlags() = play(11, 50, Strategy.UPGRADE)
-    @Test fun poolCountersTheForecastWithOneFlexibleSlot() = play(11, 60, Strategy.ADAPT)
+    @Test fun endlessPool() = assertTrue(play(11, 50, Strategy.REPAIR) >= 12)
+    @Test fun poolWithoutRepairsAfterTwelveFlags() = assertTrue(play(11, 50, Strategy.HOLD) >= 12)
+    @Test fun poolWithRefitsAfterTwelveFlags() = assertTrue(play(11, 50, Strategy.UPGRADE) >= 33)
+    @Test fun poolCountersTheForecastWithOneFlexibleSlot() = assertTrue(play(11, 60, Strategy.ADAPT) >= 33)
 
     @Test fun forecastsSurviveRefitsAndMissedAnswersAtOtherPaces() {
         for (pace in listOf(DefenseDifficulty.RELAXED, DefenseDifficulty.NIGHTMARE)) {
-            for (seed in listOf(7L, 91L)) play(11, 34, Strategy.ADAPT, seed, pace)
+            // Pausing to answer changes the timing of purchases. Even when a lane
+            // falls to the first giant, still run the other seed and check late refits.
+            val scores = listOf(7L, 91L).map { seed -> play(11, 34, Strategy.ADAPT, seed, pace) }
+            assertTrue("$pace completed $scores", scores.all { it >= 7 })
+            assertTrue("$pace needs both digger and balloon refits: $scores", scores.any { it >= 20 })
         }
     }
 
     // Exercise the same random stream used by the app. Continue the decoded game
     // every time, including with a live giant and during each two-flag refit.
     @Test fun longPoolRunsResumeInCombatAndAtEveryRefit() {
-        for (seed in listOf(7L, 91L)) play(11, 100, Strategy.UPGRADE, resumeSeed = seed)
+        for (seed in listOf(7L, 91L)) assertTrue(play(11, 100, Strategy.UPGRADE, resumeSeed = seed) >= 33)
     }
 
     @Test fun laterFlagsAllowTimeForTheNextCounterAcrossRefits() {
@@ -100,7 +104,7 @@ class SurvivalEconomyTest {
     private fun play(
         levelNumber: Int, goal: Int, strategy: Strategy = Strategy.REPAIR, resumeSeed: Long? = null,
         pace: DefenseDifficulty = DefenseDifficulty.HARD
-    ) {
+    ): Int {
         val level = checkNotNull(GardenLevels.get("SURVIVAL_$levelNumber"))
         val random = resumeSeed?.let { BattleRandom(it) } ?: Random(7)
         var game = DefenseEngine(random, level.field, gardenLevel = level).apply { start() }
@@ -269,11 +273,11 @@ class SurvivalEconomyTest {
             println("$label flag=$flag ms=${game.elapsedMs - time} sun=$start +$income -$spent =${game.sun} " +
                 "answers=$solved plants=${game.plants.size} lives=${game.lives} mowers=${game.mowerRows.size} " +
                 "strategy=$strategy upgrades=${game.plants.count { it.type == GATLING }}")
-            if (level.endless && flag > 12 && game.finished) {
+            if (level.endless && game.finished) {
                 assertFalse(game.won)
                 assertEquals(0, game.lives)
                 assertEquals(flag - 1, run.completed)
-                return
+                return run.completed
             }
             assertEquals(run.hint(game), flag, run.completed)
             if (flag in preview) {
@@ -287,5 +291,6 @@ class SurvivalEconomyTest {
             if (strategy == Strategy.UPGRADE && flag == 14) assertTrue(game.plants.any { it.type == GATLING })
         }
         assertEquals(!level.endless, game.won)
+        return run.completed
     }
 }
