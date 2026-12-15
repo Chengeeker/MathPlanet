@@ -49,7 +49,7 @@ class MushroomInteractionTest {
         val hypno = g.plantHypno(false)
         g.select(IMITATER)
         assertFalse(g.showsPlantingHint(2, 4))
-        g.chooseImitaterTarget(COFFEE)
+        assertTrue(g.chooseImitaterTarget(COFFEE).contains("点沉睡的蘑菇唤醒"))
         assertTrue(g.showsPlantingHint(2, 3))
         assertFalse(g.showsPlantingHint(2, 4))
         assertFalse(hypno.awake)
@@ -59,6 +59,8 @@ class MushroomInteractionTest {
         g.select(IMITATER)
         assertFalse(g.showsPlantingHint(2, 4))
         assertNull(g.imitaterTarget)
+        assertTrue(g.select(COFFEE).contains("点沉睡的蘑菇唤醒"))
+        assertTrue(g.showsPlantingHint(2, 3))
     }
 
     @Test fun sleepingHypnoIsEatenWithoutChangingSides() {

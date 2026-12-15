@@ -145,7 +145,7 @@ internal fun DefenseScreen(
     var guideOpen by remember { mutableStateOf(false) }
     var guideZombieName by rememberSaveable { mutableStateOf<String?>(null) }
     var guidePlantName by rememberSaveable { mutableStateOf<String?>(null) }
-    var statusMessage by rememberSaveable { mutableStateOf("先选左侧植物，再点空格种下") }
+    var statusMessage by rememberSaveable { mutableStateOf("先选左侧植物，再点高亮格种下") }
     var statusTone by remember { mutableStateOf(Color.White) }
     var focusedCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var actionRevision by remember { mutableIntStateOf(0) }
@@ -673,7 +673,7 @@ internal fun DefenseScreen(
                                 statusMessage = when {
                                     question.card != null && correct && special?.fixedDeck == true -> when {
                                         run?.reverse == true -> "已选${question.card.attacker?.title}，点蓝格派出"
-                                        question.card.tool == null -> "已选${question.card.plant.title}，点空格种下"
+                                        question.card.tool == null -> "已选${question.card.plant.title}，${question.card.plant.plantingHint()}"
                                         else -> "已选${question.card.tool.title}，点棋盘使用"
                                     }
                                     question.card != null && special?.fixedDeck == true && difficulty == DefenseDifficulty.NIGHTMARE ->
@@ -898,7 +898,7 @@ private fun DefenseSetup(
                     GardenTask.VASES -> "开局和罐中的植物 · 点卡答题解锁，再选卡种植"
                     GardenTask.BREACH -> "点僵尸答题 · 答对后直接点右侧蓝格派出"
                     GardenTask.REELS -> "点摇杆答题后点棋盘 · 抽到的植物卡也要答题"
-                    GardenTask.RESERVE -> "点植物答题 · 答对后直接点空格种下"
+                    GardenTask.RESERVE -> "点植物答题 · 答对后点高亮格种下"
                     GardenTask.AQUARIUM, GardenTask.SWAP, GardenTask.TWIST ->
                         "点工具答题 · 答对后直接点棋盘使用"
                     else -> "点卡答题解锁 · 再点选卡 · 点棋盘使用"

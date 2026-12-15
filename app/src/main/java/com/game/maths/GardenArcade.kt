@@ -389,7 +389,7 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
             }
             REELS -> when {
                 points >= POINT_GOAL -> "光点达标"
-                picked != null && picked.tool == null -> "点空格种下${picked.plant.title}"
+                picked != null && picked.tool == null -> picked.plant.plantingHint()
                 cards.size >= 8 -> "卡栏已满，先种植物"
                 picked?.tool == SPIN -> "点棋盘抽卡"
                 cards.any { it.tool == SPIN && it.unlocked } -> "选摇杆再点棋盘"
@@ -408,7 +408,7 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
                 }
             }
             RAIN -> return when {
-                picked != null -> "点空格种下"
+                picked != null -> picked.plant.plantingHint()
                 cards.size >= 8 && cards.all { it.unlocked } -> "先用一张卡腾位置"
                 cards.any { !it.unlocked } -> "点卡答题"
                 seeds.isEmpty() -> "等种子落下"

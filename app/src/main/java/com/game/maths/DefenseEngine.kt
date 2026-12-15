@@ -220,6 +220,14 @@ internal val DefensePlant.upgradeBase: DefensePlant?
         else -> null
     }
 
+internal fun DefensePlant.plantingHint(): String = when (this) {
+    DefensePlant.COFFEE -> "点沉睡的蘑菇唤醒"
+    DefensePlant.GRAVE -> "点墓碑清除"
+    DefensePlant.COB -> "点两株相邻玉米投手中的一株"
+    DefensePlant.PUMPKIN -> "点高亮格套上南瓜头"
+    else -> upgradeBase?.let { "点${it.title}升级" } ?: "点高亮格种下"
+}
+
 internal val DefensePlantUnit.stackLayer: Int
     get() = (disguiseType ?: type).stackLayer
 
@@ -1819,7 +1827,7 @@ internal class DefenseEngine(
         shovelMode = false
         cobTargeting = null
         selected = type
-        return "已选：${type.title} · $cost 阳光；点击空格部署"
+        return "已选${type.title} · $cost 阳光，${type.plantingHint()}"
     }
 
     fun chooseImitaterTarget(type: DefensePlant): String {
@@ -1830,7 +1838,7 @@ internal class DefenseEngine(
         if (sun < type.cost) return "阳光不足：复制${type.title}需要 ${type.cost} 点"
         if ((readyAt[DefensePlant.IMITATER] ?: 0L) > elapsedMs) return "模仿者还在冷却"
         imitaterTarget = type
-        return "复制目标已选：${type.title}；点击空格部署"
+        return "复制${type.title} · ${type.cost} 阳光，${type.plantingHint()}"
     }
 
     fun toggleShovel() {
