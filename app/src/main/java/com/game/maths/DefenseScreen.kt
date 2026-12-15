@@ -554,7 +554,7 @@ internal fun DefenseScreen(
                         val cooldownFraction = if (remaining > 0) (remaining.toFloat() /
                             engine.rechargeMs(plant).coerceAtLeast(1L)).coerceIn(0f, 1f) else 0f
                         val cardShape = RoundedCornerShape(9.dp)
-                        Box(Modifier.fillMaxWidth().height(62.dp).clip(cardShape)
+                        Box(Modifier.fillMaxWidth().heightIn(min = 62.dp).clip(cardShape)
                             .background(if (selected) StarGold else if (copyTarget) Color(0xFFC3E8D5) else Color(0xFFE8F2E9))
                             .border(if (selected || copyTarget) 2.dp else 1.dp,
                                 if (selected) StarGold else if (copyTarget) OrbitMint else Color(0xFFD8E8D8), cardShape)
@@ -568,30 +568,29 @@ internal fun DefenseScreen(
                                 actionRevision++
                             }
                             .padding(horizontal = 2.dp, vertical = 1.dp)) {
-                            Column(Modifier.align(Alignment.Center), verticalArrangement = Arrangement.Center,
+                            Column(Modifier.fillMaxWidth().align(Alignment.Center),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                PlantPortrait(plant, Modifier.size(30.dp))
-                                Text(plant.title, color = SpaceInk, fontSize = 8.sp,
-                                    fontWeight = FontWeight.Bold, maxLines = 1)
+                                Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.Center) {
+                                    PlantPortrait(plant, Modifier.size(30.dp))
+                                    if (remaining > 0) {
+                                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                            .fillMaxHeight(cooldownFraction).background(Color(0xC8334159)))
+                                        Text("${(remaining + 999) / 1_000}s", color = Color.White, fontSize = 15.sp,
+                                            lineHeight = 18.sp, fontWeight = FontWeight.Black,
+                                            modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0xCC1B2944)).padding(horizontal = 4.dp, vertical = 1.dp))
+                                    }
+                                }
+                                Text(plant.title, color = SpaceInk, fontSize = 8.sp, lineHeight = 11.sp,
+                                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                                Text(cost?.let { "☀ $it" } ?: "复制", color = Color(0xFF23314D),
+                                    fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Black,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .background(if (selected) Color(0xFFFFE2A1) else Color(0xFFE5EAD8))
+                                        .padding(horizontal = 1.dp, vertical = 2.dp), textAlign = TextAlign.Center)
                             }
-                            if (remaining > 0) {
-                                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                    .fillMaxHeight(cooldownFraction)
-                                    .clip(RoundedCornerShape(bottomStart = 9.dp, bottomEnd = 9.dp))
-                                    .background(Color(0xC8334159)))
-                                Text("${(remaining + 999) / 1_000}s", color = Color.White, fontSize = 15.sp,
-                                    fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.Center)
-                                        .clip(RoundedCornerShape(6.dp)).background(Color(0xCC1B2944))
-                                        .padding(horizontal = 4.dp, vertical = 1.dp))
-                            }
-                            Text(cost?.let { "☀ $it" } ?: "复制",
-                                color = if (cooldownFraction > .2f) Color.White else Color(0xFF23314D), fontSize = 9.sp, maxLines = 1,
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                    .background(if (remaining > 0) Color.Transparent else if (selected) Color(0xFFFFE2A1) else Color(0xFFE5EAD8))
-                                    .padding(horizontal = 1.dp, vertical = 2.dp), textAlign = TextAlign.Center)
                             if (remaining == 0L && unaffordable) {
-                                Box(Modifier.fillMaxSize().background(Color(0x80334159)))
+                                Box(Modifier.matchParentSize().background(Color(0x80334159)))
                             }
                         }
                     }
