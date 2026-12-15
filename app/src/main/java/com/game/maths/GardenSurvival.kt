@@ -5,6 +5,7 @@ import com.game.maths.ZombieKind.*
 // Six answers and four automatic pickups per minute yield about 340 sun
 // with ordinary generators. Budget 300 so missing a pickup is recoverable.
 private const val SUN_PER_MINUTE = 300
+private fun earnMs(cost: Int) = cost * 60_000L / SUN_PER_MINUTE
 
 internal val ZombieKind.majorThreat get() = when (this) {
     LADDER, BALLOON, SCREEN, ZAMBONI, DANCER, CATAPULT, HEAVY, FOOTBALL, GIANT -> true
@@ -22,7 +23,8 @@ internal fun GardenLevel.survivalArrivals(
         field.roof -> LADDER
         field.fog -> BALLOON
         field.night -> SCREEN
-        field.hasPool -> ZAMBONI
+        // Alternate ice and dolphin pressure while the two water lanes are being built.
+        field.hasPool -> if (flag % 2 == 0) ZAMBONI else SHELL
         else -> DANCER
     }
     val armor = if (field.roof) CATAPULT else HEAVY
@@ -41,7 +43,11 @@ internal fun GardenLevel.survivalArrivals(
             add(if (flag >= 7) armor else SHELL)
             add(DRIFTER)
             if (flag >= 5) {
-                add(if (field.hasPool) DOLPHIN else SHELL)
+                add(when {
+                    !field.hasPool -> SHELL
+                    flag % 2 == 1 -> DOLPHIN
+                    else -> DUCK
+                })
                 add(if (flag == 5) armor else FOOTBALL)
             }
             if (flag >= 6) add(jumper)
@@ -53,15 +59,23 @@ internal fun GardenLevel.survivalArrivals(
     // Five sunflowers take at least 30s. Then leave time for a decision after
     // each card recharge. Regular arrivals never shorten the eight-second warning.
     var at = start + if (flag == 1) 4 * DefensePlant.SUN.rechargeMs + 6_000L else 8_000L
-    val gap = when (flag) {
+    val baseGap = when (flag) {
         1 -> 12_000L
         2 -> 9_000L
         else -> maxOf(8_000L, DefensePlant.PEA.rechargeMs)
     }
+    // A sixth shooter plus two pads cost 150 more than a lawn. Spread the
+    // 30s needed to fund them over the ten intervals of pool flags two and three.
+    val gap = baseGap + when {
+        !field.hasPool || flag == 1 -> 0L
+        flag <= 3 -> earnMs(DefensePlant.PEA.cost + 2 * DefensePlant.LILYPAD.cost) / 10
+        flag <= 6 -> earnMs(DefensePlant.LILYPAD.cost) / 2
+        else -> 0L
+    }
     // Until flag seven one emergency card can recharge between major threats.
     // Later the player can rotate counters, but still needs time to pay for one.
     val counter = DefensePlant.JALAPENO
-    val recovery = if (flag < 7) counter.rechargeMs else counter.cost * 60_000L / SUN_PER_MINUTE
+    val recovery = if (flag < 7) counter.rechargeMs else earnMs(counter.cost)
     var nextMajor = lastMajor?.plus(recovery) ?: start
     var dry = 0
     var wet = 0

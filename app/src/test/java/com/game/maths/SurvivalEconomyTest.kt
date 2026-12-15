@@ -48,8 +48,7 @@ class SurvivalEconomyTest {
         val water = level.field.waterRows
         val rows = (0 until level.field.rowCount).toList()
         val land = rows.filterNot { it in water }
-        val deck = listOf(SUN, PEA, SNOW, TALLNUT, SPIKEWEED, MELON, DOUBLE) +
-            if (water.isEmpty()) emptyList() else listOf(LILYPAD)
+        val deck = if (water.isEmpty()) listOf(SUN, PEA, SNOW, TALLNUT, MELON, DOUBLE) else level.deck
         assertTrue(deck.size <= 8)
         assertEquals(350, game.sun)
         assertTrue(game.plants.isEmpty())
@@ -84,14 +83,30 @@ class SurvivalEconomyTest {
                 val cost = buy(PEA, row, 1)
                 if (cost > 0) return cost
             }
-            // Block dolphin jumps and puncture vehicles before they reach the shooters.
-            if (run.completed >= 2 && water.isNotEmpty()) {
-                for (row in priority) {
-                    val cost = if (row in water) buy(TALLNUT, row, 5) else buy(SPIKEWEED, row, 7)
+            // Fill the second column with affordable shooters before buying upgrades.
+            if (water.isNotEmpty()) {
+                if (warning?.enemy == ZombieKind.ZAMBONI) {
+                    val cost = buy(SPIKEWEED, warning.row, 7)
                     if (cost > 0) return cost
                 }
+                for (row in priority) {
+                    val cost = buy(PEA, row, 2)
+                    if (cost > 0) return cost
+                }
+                if (run.completed >= 2) {
+                    for (row in water) {
+                        val cost = buy(TALLNUT, row, 5)
+                        if (cost > 0) return cost
+                    }
+                    for (row in land) {
+                        val cost = buy(SPIKEWEED, row, 7)
+                        if (cost > 0) return cost
+                    }
+                }
             }
-            for ((type, col) in listOf(SNOW to 2, TALLNUT to 5, DOUBLE to 3, MELON to 4)) {
+            val layers = if (water.isEmpty()) listOf(SNOW to 2, TALLNUT to 5, DOUBLE to 3, MELON to 4)
+                else listOf(SNOW to 3, TALLNUT to 5, DOUBLE to 4)
+            for ((type, col) in layers) {
                 for (row in priority) {
                     val cost = buy(type, row, col)
                     if (cost > 0) return cost

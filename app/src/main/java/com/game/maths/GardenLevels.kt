@@ -132,11 +132,15 @@ internal object GardenLevels {
             ROOFTOP -> listOf(SUN, CABBAGE, KERNEL, MELON, TALLNUT, CHERRY, UMBRELLA, FLOWERPOT)
             NIGHT_LAWN -> listOf(SUNSHROOM, PUFF, FUME, DOUBLE, WALL, MINE, CHERRY, GRAVE)
             FOG_POOL -> listOf(SUNSHROOM, FUME, SEASHROOM, CACTUS, PLANTERN, JALAPENO, PUFF, LILYPAD)
-            DAY_POOL -> listOf(SUN, PEA, DOUBLE, THREEPEATER, CACTUS, WALL, JALAPENO, LILYPAD)
+            DAY_POOL -> listOf(SUN, PEA, DOUBLE, SNOW, TALLNUT, SPIKEWEED, JALAPENO, LILYPAD)
             else -> listOf(SUN, PEA, DOUBLE, SNOW, WALL, MINE, CHERRY, SQUASH)
         }
         GardenLevel(SURVIVAL, n, HOLD, name, field, "$opening。$goal。每旗答对 3 题、植物击倒 2 个，整备保留阵地和阳光。" +
-            if (field.roof) "后期用保护伞拦截投篮。" else "", deck)
+            when (field) {
+                ROOFTOP -> "后期用保护伞拦截投篮。"
+                DAY_POOL -> "地刺拦冰车，水上高坚果挡海豚。"
+                else -> ""
+            }, deck)
     }
     fun get(key: String) = all.firstOrNull { it.key == key }
     fun unlocked(level: GardenLevel, cleared: Set<String>, developer: Boolean): Boolean {

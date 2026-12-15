@@ -313,7 +313,7 @@ class GardenEndlessRoundsTest {
             assertFalse(g.finished)
             assertEquals(flag, run.completed)
             assertEquals(listOf(4, 5, 7)[flag - 1], arrivals.size)
-            val gap = listOf(12_000L, 9_000L, 8_000L)[flag - 1]
+            val gap = listOf(12_000L, 12_000L, 11_000L)[flag - 1]
             assertTrue(arrivals.zipWithNext().all { (a, b) -> b.at - a.at == gap })
             assertEquals(flag >= 2, arrivals.any { it.enemy == ZombieKind.SHELL })
             assertEquals(flag == 3, arrivals.any { it.enemy == ZombieKind.VAULT })
