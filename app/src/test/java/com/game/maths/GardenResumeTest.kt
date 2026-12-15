@@ -14,26 +14,29 @@ class GardenResumeTest {
     }
 
     private fun DefenseEngine.tick(count: Int = 1) = repeat(count) { step(100L, RELAXED) }
-    private fun DefenseEngine.snapshot() = BattleCheckpoint(this, gardenLevel!!.deck.distinct(), RELAXED, 0).encode()
+    private fun DefenseEngine.snapshot(cards: List<DefensePlant>) = BattleCheckpoint(this, cards, RELAXED, 0).encode()
 
-    private fun DefenseEngine.reload(): DefenseEngine {
-        val bytes = snapshot()
-        val copy = BattleCheckpoint.decode(slot, bytes).game
-        assertArrayEquals(bytes, copy.snapshot())
-        return copy
+    private fun DefenseEngine.reload(cards: List<DefensePlant> = gardenLevel!!.deck.distinct()): DefenseEngine {
+        val bytes = snapshot(cards)
+        val restored = BattleCheckpoint.decode(slot, bytes)
+        assertEquals(cards, restored.deck)
+        assertArrayEquals(bytes, restored.encode())
+        return restored.game
     }
 
     // Compare continuing in memory with closing at the break and reopening.
     // Future shuffles, supplies and the next flag's schedule must agree.
-    private fun DefenseEngine.reopenBreak(completed: Int): DefenseEngine {
-        val copy = reload()
+    private fun DefenseEngine.reopenBreak(
+        completed: Int, cards: List<DefensePlant> = gardenLevel!!.deck.distinct()
+    ): DefenseEngine {
+        val copy = reload(cards)
         assertTrue(copy.garden!!.resting)
         assertEquals(completed, copy.garden!!.completed)
         copy.tick(50)
         garden!!.resume(this)
         copy.garden!!.resume(copy)
         assertFalse(copy.garden!!.resting)
-        assertArrayEquals(snapshot(), copy.snapshot())
+        assertArrayEquals(snapshot(cards), copy.snapshot(cards))
         return copy
     }
 
@@ -103,15 +106,17 @@ class GardenResumeTest {
         }
     }
 
-    @Test fun poolKeepsTheActiveWaveAndPlaysThroughTheFirstRefit() {
+    @Test fun poolKeepsTheActiveWaveAndChangedDeckAcrossTwoRefits() {
         var g = start("SURVIVAL_11")
+        var deck = g.gardenLevel!!.deck
         fun buy(type: DefensePlant, row: Int, col: Int) {
+            assertTrue(type in deck)
             if (g.sun < type.cost || (g.readyAt[type] ?: 0L) > g.elapsedMs ||
-                g.plants.any { it.row == row && it.col == col && it.type == type }) return
+                (row to col) in g.iceTrails || g.plants.any { it.row == row && it.col == col && it.type == type }) return
             g.select(type)
             assertEquals(BoardCue.REWARD, g.playCell(row, col).cue)
         }
-        for (flag in 1..3) {
+        for (flag in 1..5) {
             assertEquals(3, g.garden!!.answersLeft(g))
             assertEquals(2, g.garden!!.killsLeft())
             var resumedInCombat = false
@@ -130,16 +135,26 @@ class GardenResumeTest {
                     if (g.plants.any { it.row == row && it.type == LILYPAD }) buy(PEA, row, 1)
                 }
                 if (g.plants.count { it.type == PEA } >= 6) for (row in listOf(1, 0, 5, 4)) buy(PEA, row, 2)
+                if (flag == 3) buy(WALL, 0, 5)
+                if (flag >= 4) for (row in listOf(1, 0, 5, 4)) buy(SPIKEWEED, row, 7)
+                if (flag == 5) buy(MELON, 1, 3)
                 g.tick()
                 if (!resumedInCombat && g.zombies.isNotEmpty()) {
-                    g = g.reload()
+                    g = g.reload(deck)
                     resumedInCombat = true
                 }
             }
             assertTrue(resumedInCombat)
             assertEquals(flag, g.garden!!.completed)
-            assertEquals(flag == 2, g.garden!!.resting)
-            g = if (flag == 2) g.reopenBreak(flag) else g.reload()
+            if (flag == 3) assertTrue(g.plants.any { it.type == WALL })
+            if (flag == 5) assertTrue(g.plants.any { it.type == MELON })
+            assertEquals(flag % 2 == 0, g.garden!!.resting)
+            if (flag % 2 == 0) {
+                val old = if (flag == 2) JALAPENO else WALL
+                val replacement = if (flag == 2) WALL else MELON
+                deck = deck.map { if (it == old) replacement else it }
+                g = g.reopenBreak(flag, deck)
+            } else g = g.reload(deck)
             assertNotNull(g.garden!!.nextEnemy)
         }
     }

@@ -12,7 +12,12 @@ class SurvivalEconomyTest {
 
     @Test fun dayLawn() = play(1, 5)
     @Test fun hardLawn() = play(6, 10)
-    @Test fun endlessPool() = play(11, 12)
+    // Same opening and seed. Stop at a natural loss or at flag 50, beyond the
+    // health cap. Losing a game is legal, hanging on an uncleared flag isn't.
+    private enum class Strategy { HOLD, REPAIR, UPGRADE }
+    @Test fun endlessPool() = play(11, 50, Strategy.REPAIR)
+    @Test fun poolWithoutRepairsAfterTwelveFlags() = play(11, 50, Strategy.HOLD)
+    @Test fun poolWithRefitsAfterTwelveFlags() = play(11, 50, Strategy.UPGRADE)
 
     @Test fun laterFlagsAllowTimeForTheNextCounterAcrossRefits() {
         for (level in GardenLevels.all.filter { it.mode == GardenMode.SURVIVAL }) {
@@ -41,14 +46,14 @@ class SurvivalEconomyTest {
         assertEquals(200, endlessHealth(100, 1000))
     }
 
-    private fun play(levelNumber: Int, goal: Int) {
+    private fun play(levelNumber: Int, goal: Int, strategy: Strategy = Strategy.REPAIR) {
         val level = checkNotNull(GardenLevels.get("SURVIVAL_$levelNumber"))
         val game = DefenseEngine(Random(7), level.field, gardenLevel = level).apply { start() }
         val run = checkNotNull(game.garden)
         val water = level.field.waterRows
         val rows = (0 until level.field.rowCount).toList()
         val land = rows.filterNot { it in water }
-        val deck = if (water.isEmpty()) listOf(SUN, PEA, SNOW, TALLNUT, MELON, DOUBLE) else level.deck
+        var deck = if (water.isEmpty()) listOf(SUN, PEA, SNOW, TALLNUT, MELON, DOUBLE) else level.deck
         assertTrue(deck.size <= 8)
         assertEquals(350, game.sun)
         assertTrue(game.plants.isEmpty())
@@ -57,7 +62,9 @@ class SurvivalEconomyTest {
         fun buy(plant: DefensePlant, row: Int, col: Int): Int {
             if ((row to col) in game.iceTrails) return 0
             val cell = game.plants.filter { it.row == row && it.col == col }
-            if (cell.any { it.type != LILYPAD }) return 0
+            if (plant == GATLING) {
+                if (cell.none { it.type == DOUBLE }) return 0
+            } else if (cell.any { it.type != LILYPAD }) return 0
             val card = if (row in water && cell.isEmpty()) LILYPAD else plant
             if (game.sun < card.cost || (game.readyAt[card] ?: 0L) > game.elapsedMs) return 0
             assertTrue(card in deck)
@@ -69,6 +76,7 @@ class SurvivalEconomyTest {
         }
 
         fun plantOne(): Int {
+            if (strategy == Strategy.HOLD && run.completed >= 12) return 0
             // Start with one sunflower per dry lane. React only to visible enemies and warnings.
             for (row in land) if (buy(SUN, row, 0) > 0) return SUN.cost
             val warning = run.nextEnemy?.takeIf { run.warning(game) != null }
@@ -112,11 +120,21 @@ class SurvivalEconomyTest {
                     if (cost > 0) return cost
                 }
             }
+            if (GATLING in deck) for (row in priority) {
+                val cost = buy(GATLING, row, 4)
+                if (cost > 0) return cost
+            }
             return 0
         }
 
         var nextAnswer = 0L
         for (flag in 1..goal) {
+            if (level.endless) assertEquals(flag > 1 && flag % 2 == 1, run.resting)
+            if (strategy == Strategy.UPGRADE && flag == 13) {
+                assertTrue(run.resting)
+                deck = deck.map { if (it == JALAPENO) GATLING else it }
+                assertEquals(8, deck.distinct().size)
+            }
             if (run.resting) run.resume(game)
             val start = game.sun
             val time = game.elapsedMs
@@ -138,10 +156,18 @@ class SurvivalEconomyTest {
             val income = game.sun + spent - start
             val solved = game.answeredCorrectly - answers
             println("${level.key} flag=$flag ms=${game.elapsedMs - time} sun=$start +$income -$spent =${game.sun} " +
-                "answers=$solved plants=${game.plants.size} lives=${game.lives} mowers=${game.mowerRows.size}")
+                "answers=$solved plants=${game.plants.size} lives=${game.lives} mowers=${game.mowerRows.size} " +
+                "strategy=$strategy upgrades=${game.plants.count { it.type == GATLING }}")
+            if (level.endless && flag > 12 && game.finished) {
+                assertFalse(game.won)
+                assertEquals(0, game.lives)
+                assertEquals(flag - 1, run.completed)
+                return
+            }
             assertEquals(run.hint(game), flag, run.completed)
             assertTrue(solved >= 3)
             if (flag == 1) assertEquals(rows.size, game.mowerRows.size)
+            if (strategy == Strategy.UPGRADE && flag == 14) assertTrue(game.plants.any { it.type == GATLING })
         }
         assertEquals(!level.endless, game.won)
     }
