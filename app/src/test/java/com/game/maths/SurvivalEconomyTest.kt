@@ -19,6 +19,12 @@ class SurvivalEconomyTest {
     @Test fun poolWithoutRepairsAfterTwelveFlags() = play(11, 50, Strategy.HOLD)
     @Test fun poolWithRefitsAfterTwelveFlags() = play(11, 50, Strategy.UPGRADE)
 
+    // Exercise the same random stream used by the app. Continue the decoded game
+    // every time, including with a live giant and during each two-flag refit.
+    @Test fun longPoolRunsResumeInCombatAndAtEveryRefit() {
+        for (seed in listOf(7L, 91L)) play(11, 100, Strategy.UPGRADE, resumeSeed = seed)
+    }
+
     @Test fun laterFlagsAllowTimeForTheNextCounterAcrossRefits() {
         for (level in GardenLevels.all.filter { it.mode == GardenMode.SURVIVAL }) {
             val rows = (0 until level.field.rowCount).toList()
@@ -46,10 +52,13 @@ class SurvivalEconomyTest {
         assertEquals(200, endlessHealth(100, 1000))
     }
 
-    private fun play(levelNumber: Int, goal: Int, strategy: Strategy = Strategy.REPAIR) {
+    private fun play(
+        levelNumber: Int, goal: Int, strategy: Strategy = Strategy.REPAIR, resumeSeed: Long? = null
+    ) {
         val level = checkNotNull(GardenLevels.get("SURVIVAL_$levelNumber"))
-        val game = DefenseEngine(Random(7), level.field, gardenLevel = level).apply { start() }
-        val run = checkNotNull(game.garden)
+        val random = resumeSeed?.let { BattleRandom(it) } ?: Random(7)
+        var game = DefenseEngine(random, level.field, gardenLevel = level).apply { start() }
+        var run = checkNotNull(game.garden)
         val water = level.field.waterRows
         val rows = (0 until level.field.rowCount).toList()
         val land = rows.filterNot { it in water }
@@ -57,6 +66,17 @@ class SurvivalEconomyTest {
         assertTrue(deck.size <= 8)
         assertEquals(350, game.sun)
         assertTrue(game.plants.isEmpty())
+
+        var reloads = 0
+        fun reload() {
+            val bytes = BattleCheckpoint(game, deck, pace, run.completed).encode()
+            val copy = BattleCheckpoint.decode(game.slot, bytes)
+            assertArrayEquals(bytes, copy.encode())
+            game = copy.game
+            run = checkNotNull(game.garden)
+            deck = copy.deck
+            reloads++
+        }
 
         // Each decision buys at most one card, including the pad under a water plant.
         fun buy(plant: DefensePlant, row: Int, col: Int): Int {
@@ -135,13 +155,23 @@ class SurvivalEconomyTest {
                 deck = deck.map { if (it == JALAPENO) GATLING else it }
                 assertEquals(8, deck.distinct().size)
             }
-            if (run.resting) run.resume(game)
+            if (run.resting) {
+                if (resumeSeed != null) reload()
+                run.resume(game)
+            }
             val start = game.sun
             val time = game.elapsedMs
             val answers = game.answeredCorrectly
             var spent = 0
+            var resumedInBattle = false
             for (decision in 1..480) {
                 if (run.completed >= flag || game.finished || game.elapsedMs - time >= 240_000L) break
+                if (resumeSeed != null && !resumedInBattle && game.zombies.any {
+                        flag < 8 || it.type == ZombieKind.GIANT
+                    }) {
+                    reload()
+                    resumedInBattle = true
+                }
                 val cost = plantOne()
                 spent += cost
                 val star = game.stars.firstOrNull()
@@ -155,7 +185,8 @@ class SurvivalEconomyTest {
             }
             val income = game.sun + spent - start
             val solved = game.answeredCorrectly - answers
-            println("${level.key} flag=$flag ms=${game.elapsedMs - time} sun=$start +$income -$spent =${game.sun} " +
+            val label = if (resumeSeed == null) level.key else "${level.key} seed=$resumeSeed reloads=$reloads"
+            println("$label flag=$flag ms=${game.elapsedMs - time} sun=$start +$income -$spent =${game.sun} " +
                 "answers=$solved plants=${game.plants.size} lives=${game.lives} mowers=${game.mowerRows.size} " +
                 "strategy=$strategy upgrades=${game.plants.count { it.type == GATLING }}")
             if (level.endless && flag > 12 && game.finished) {
@@ -165,6 +196,7 @@ class SurvivalEconomyTest {
                 return
             }
             assertEquals(run.hint(game), flag, run.completed)
+            if (resumeSeed != null) assertTrue("No mid-wave restore at flag $flag", resumedInBattle)
             assertTrue(solved >= 3)
             if (flag == 1) assertEquals(rows.size, game.mowerRows.size)
             if (strategy == Strategy.UPGRADE && flag == 14) assertTrue(game.plants.any { it.type == GATLING })
