@@ -69,7 +69,7 @@ internal fun GardenRun.refitHint(): String {
 }
 
 internal fun GardenRun.setupGoal(game: DefenseEngine): String = when {
-    resting && survival -> "第 $nextFlag 旗 · 保留阵地、阳光和冷却时间，可换卡。每旗手答 3 题，植物击倒 2 个。"
+    resting && survival -> "保留阵地、阳光和冷却。每旗答对 3 题，植物击倒 2 个。"
     reverse && puzzle != null && resting -> {
         val carry = puzzle.carry(completed)
         "剩 ${puzzle.budget} 阳光，最多带入 200。带入 $carry ＋ 补给 ${puzzle.allowance(completed)} ＝ 下盘 ${puzzle.nextBudget(completed)} 阳光"
