@@ -90,7 +90,7 @@ private fun ZombieArt.sprinter() {
     val vault = type == ZombieKind.VAULT
     val jumping = vault && jumpingMs > 0L
     val held = vault && (!jumped || jumping)
-    val t = if (jumping) (1f - jumpingMs / 560f).coerceIn(0f, 1f) else 0f
+    val t = if (jumping) (1f - jumpingMs.toFloat() / POLE_JUMP_MS).coerceIn(0f, 1f) else 0f
     val tuck = if (jumping) lift else 0f
     val reach = if (jumping) .23f else if (vault && jumped) .55f else 1f
     val step = if (biting) .34f else sin(phase + 1.03f) * reach

@@ -214,18 +214,88 @@ class GardenEndlessRoundsTest {
         assertTrue(answer(problem.answer.toDouble(), pace))
     }
 
+    @Test fun everySurvivalFieldOpensOneLaneAtATimeAndLeavesWaterUntilLast() {
+        for (level in 1..11) for (difficulty in DefenseDifficulty.entries) for (seed in 0..3) {
+            val g = game("SURVIVAL_$level", seed)
+            val run = g.garden!!
+            assertTrue(run.hint(g).contains("下一只36秒后到"))
+            for (index in 0..3) {
+                val next = checkNotNull(run.nextEnemy)
+                val water = index == 3 && g.battlefield.hasPool
+                assertEquals(36_000L + 12_000L * index, next.at)
+                assertEquals(water, next.row in g.battlefield.waterRows)
+                assertEquals(if (water) ZombieKind.DUCK else ZombieKind.DRIFTER, next.enemy)
+                repeat(if (index == 0) 280 else 40) { g.step(100L, difficulty) }
+                assertTrue(run.warning(g)!!.contains("第${next.row + 1}行8秒后"))
+                repeat(79) { g.step(100L, difficulty) }
+                assertEquals(index, g.zombies.size)
+                g.step(100L, difficulty)
+                assertEquals(index + 1, g.zombies.size)
+                assertEquals(next.row, g.zombies.last().row)
+                assertEquals(next.enemy, g.zombies.last().type)
+            }
+            assertNull(run.nextEnemy)
+            assertEquals(4, g.zombies.map { it.row }.distinct().size)
+        }
+    }
+
+    @Test fun fiveSunflowersFirstStillLeavesTimeToCoverTheLawnWithSingleShooters() {
+        for (level in listOf(1, 6)) for (difficulty in DefenseDifficulty.entries) for (seed in 0..5) {
+            val g = game("SURVIVAL_$level", seed)
+            val run = g.garden!!
+            // Allow half a second for tapping after each recharge. No income until all five are in.
+            for (row in 0..4) {
+                if (row > 0) repeat(80) { g.step(100L, difficulty) }
+                g.buy(SUN, row, 0)
+            }
+            assertEquals(100, g.sun)
+            assertTrue(g.zombies.isEmpty())
+            for (turn in 0..1000) {
+                if (run.completed > 0) break
+                val arrival = run.nextEnemy
+                if (arrival != null && run.warning(g) != null) g.buy(PEA, arrival.row, 1)
+                for (z in g.zombies) g.buy(PEA, z.row, 1)
+                val star = g.stars.firstOrNull()
+                if (star != null && g.answeredCorrectly < 8) {
+                    val problem = checkNotNull(g.tapStar(star.id, settings))
+                    repeat(40) { g.step(100L, difficulty) }
+                    assertTrue(g.answer(problem.answer.toDouble(), difficulty))
+                }
+                g.step(100L, difficulty)
+            }
+            assertEquals(1, run.completed)
+            assertEquals(4, run.kills)
+            assertEquals(4, g.plants.count { it.type == PEA })
+            assertEquals(5, g.plants.count { it.type == SUN })
+            assertEquals(5, g.mowerRows.size)
+            assertEquals(5, g.lives)
+        }
+    }
+
+    @Test fun endlessPuzzlesWaitForThePlayerToReleaseEnemies() {
+        for (key in listOf("PUZZLE_10", "PUZZLE_20")) {
+            val g = game(key, 7)
+            g.ticks(900)
+            assertNull(g.garden!!.nextEnemy)
+            assertTrue(g.zombies.isEmpty())
+            assertFalse(g.finished)
+        }
+    }
+
     @Test fun poolSurvivalBuildsFromStartingSunAndKeepsTheDefenseIntoTheThirdFlag() {
         val g = game("SURVIVAL_11", 7)
         val run = g.garden!!
         assertEquals(350, g.sun)
         assertTrue(g.plants.isEmpty())
         for (flag in 1..3) {
+            val arrivals = mutableListOf<GardenArrival>()
             val answers = g.answeredCorrectly
             val kills = run.kills
             assertEquals(3, run.answersLeft(g))
             assertEquals(2, run.killsLeft())
             g.until(2000) {
                 if (run.completed == flag || g.finished) return@until true
+                run.nextEnemy?.let { if (it != arrivals.lastOrNull()) arrivals += it }
                 g.collect()
                 for (row in listOf(1, 0, 5, 4)) {
                     g.buy(SUN, row, 0)
@@ -242,6 +312,11 @@ class GardenEndlessRoundsTest {
             }
             assertFalse(g.finished)
             assertEquals(flag, run.completed)
+            assertEquals(listOf(4, 5, 7)[flag - 1], arrivals.size)
+            val gap = listOf(12_000L, 9_000L, 6_000L)[flag - 1]
+            assertTrue(arrivals.zipWithNext().all { (a, b) -> b.at - a.at == gap })
+            assertEquals(flag >= 2, arrivals.any { it.enemy == ZombieKind.SHELL })
+            assertEquals(flag == 3, arrivals.any { it.enemy == ZombieKind.VAULT })
             assertTrue(g.answeredCorrectly - answers >= 3 && run.kills - kills >= 2)
             assertEquals(flag == 2, run.resting)
             if (run.resting) {

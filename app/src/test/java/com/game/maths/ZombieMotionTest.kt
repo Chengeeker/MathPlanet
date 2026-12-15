@@ -62,6 +62,47 @@ class ZombieMotionTest {
         assertEquals(first, pogo.pose().center.y, .01f)
     }
 
+    @Test fun poleRunnerSlowsAfterLandingEvenWhenCharmed() {
+        val g = DefenseEngine(Random(7), lawn).apply { start() }
+        val u = g.specialEnemy(VAULT, 2, 8f)
+        g.advance(10_000)
+        assertEquals(5f, u.x, .001f)
+        g.plants += DefensePlantUnit(DefensePlant.WALL, 2, 4)
+        g.advance(10)
+        assertEquals(800L, u.jumpingMs)
+        g.advance(800)
+        assertEquals(3.4f, u.x, .001f)
+        g.advance(1_000)
+        assertEquals(3.4f - DRIFTER.speed, u.x, .001f)
+        u.slowedMs = 1_500L
+        val beforeSlow = u.x
+        g.advance(1_000)
+        assertEquals(beforeSlow - DRIFTER.speed / 2, u.x, .001f)
+        u.slowedMs = 0L
+        u.friendly = true
+        val beforeTurn = u.x
+        g.advance(1_000)
+        assertEquals(beforeTurn + DRIFTER.speed, u.x, .001f)
+    }
+
+    @Test fun jumpersCannotChewTheNextPlantBeforeTheyLand() {
+        for (type in listOf(VAULT, DOLPHIN, POGO)) {
+            val g = DefenseEngine(Random(7), if (type == DOLPHIN) pool else lawn).apply { start() }
+            g.plants += DefensePlantUnit(DefensePlant.WALL, 2, 4)
+            val behind = DefensePlantUnit(DefensePlant.TALLNUT, 2, 3)
+            g.plants += behind
+            val u = g.specialEnemy(type, 2, 5f)
+            g.advance(10)
+            assertTrue(u.jumpingMs > 0L)
+            g.advance(u.jumpingMs.toInt())
+            assertFalse(u.biting)
+            assertEquals(0L, u.biteElapsedMs)
+            assertEquals(DefensePlant.TALLNUT.health, behind.health)
+            g.advance(200)
+            assertEquals(DefensePlant.TALLNUT.health - 20, behind.health)
+        }
+    }
+
     @Test fun realLeapsStartAtTakeOffAndArriveAtTheActualLandingPoint() {
         for (type in listOf(VAULT, POGO, DOLPHIN)) {
             val field = if (type == DOLPHIN) pool else lawn
@@ -69,7 +110,7 @@ class ZombieMotionTest {
             g.plants += DefensePlantUnit(DefensePlant.WALL, 2, 4)
             val u = g.specialEnemy(type, 2, 5f)
             g.advance(10)
-            val duration = if (type == POGO) 700 else 560
+            val duration = when (type) { VAULT -> 800; POGO -> 700; else -> 560 }
             assertEquals(duration.toLong(), u.jumpingMs)
             assertEquals(5f, u.pose().center.x/136f, .001f)
             g.advance(duration/2)

@@ -142,7 +142,7 @@ internal enum class ZombieKind(
     DRIFTER("普通僵尸", 190, 0, .22f, 1_000, ZombieBehavior.WALK),
     SIGNAL("旗帜僵尸", 190, 0, .22f, 1_000, ZombieBehavior.WALK),
     SHELL("路障僵尸", 190, 370, .22f, 1_000, ZombieBehavior.ARMOR),
-    VAULT("撑杆僵尸", 335, 0, .36f, 1_000, ZombieBehavior.VAULT),
+    VAULT("撑杆僵尸", 335, 0, .30f, 1_000, ZombieBehavior.VAULT),
     HEAVY("铁桶僵尸", 190, 1_100, .18f, 1_000, ZombieBehavior.ARMOR),
     DASHER("高速僵尸", 190, 0, .48f, 1_000, ZombieBehavior.FAST),
     NEWSPAPER("读报僵尸", 190, 150, .22f, 1_000, ZombieBehavior.RAGE),
@@ -1283,9 +1283,9 @@ internal class DefenseEngine(
             return
         }
         zombie.actionMs = (zombie.actionMs - dt).coerceAtLeast(0L)
-        val wasFlying = zombie.inFlight
+        // A leap reserves its landing tile at takeoff. Never walk or bite there mid-arc.
+        val wasJumping = zombie.jumpingMs > 0L
         zombie.jumpingMs = (zombie.jumpingMs - dt).coerceAtLeast(0L)
-        if (wasFlying) return
         if (zombie.fallingMs > 0L) {
             zombie.fallingMs = (zombie.fallingMs - dt).coerceAtLeast(0L)
             if (zombie.fallingMs == 0L && zombie.row in battlefield.waterRows) {
@@ -1298,7 +1298,7 @@ internal class DefenseEngine(
         val frozen = zombie.stunnedMs > 0
         zombie.stunnedMs = (zombie.stunnedMs - dt).coerceAtLeast(0L)
         zombie.slowedMs = (zombie.slowedMs - dt).coerceAtLeast(0L)
-        if (frozen) return
+        if (frozen || wasJumping) return
         zombie.animationMs += if (zombie.slowedMs > 0) dt / 2 else dt
         zombie.biting = false
         zombie.specialMs += if (zombie.type == ZombieKind.CATAPULT && zombie.slowedMs > 0) dt / 2 else dt
@@ -1313,7 +1313,7 @@ internal class DefenseEngine(
                     zombie.biteElapsedMs %= 200L
                     damage(target, 20)
                 }
-            } else zombie.x += zombie.type.speed * dt / 1_000f
+            } else zombie.x += zombie.baseMoveSpeed * dt / 1_000f
             if (zombie.x > 10f) { zombie.health = 0; zombie.armor = 0 }
             return
         }
@@ -1455,9 +1455,7 @@ internal class DefenseEngine(
             zombie.jumped = true
             zombie.equipmentRemoved = true
         }
-        val waitingToJump = canJump && frontPlant != null && !blockedJump &&
-            (zombie.type.behavior == ZombieBehavior.POGO && zombie.jumpingMs == 0L ||
-                zombie.type.behavior != ZombieBehavior.POGO && !zombie.jumped)
+        val waitingToJump = canJump && frontPlant != null && !blockedJump
         if (frontPlant != null && !waitingToJump) {
             zombie.biting = true
             // Split coarse damage into five smaller chew ticks while keeping roughly the same DPS.
@@ -1509,7 +1507,11 @@ internal class DefenseEngine(
         } else if (waitingToJump) {
             zombie.jumpStartX = zombie.x
             zombie.x = frontPlant.col - .6f
-            zombie.jumpingMs = if (zombie.type.behavior == ZombieBehavior.POGO) 700L else 560L
+            zombie.jumpingMs = when (zombie.type) {
+                ZombieKind.VAULT -> POLE_JUMP_MS
+                ZombieKind.POGO -> 700L
+                else -> 560L
+            }
             zombie.jumpDurationMs = zombie.jumpingMs
             zombie.actionMs = zombie.jumpingMs
             if (zombie.type.behavior != ZombieBehavior.POGO) zombie.jumped = true
@@ -1517,15 +1519,7 @@ internal class DefenseEngine(
         } else {
             val slow = if (zombie.slowedMs > 0) .5f else 1f
             val rage = if (zombie.angry) 2f else 1f
-            val baseSpeed = when {
-                zombie.type == ZombieKind.BALLOON && !zombie.airborne -> ZombieKind.DRIFTER.speed
-                zombie.type == ZombieKind.DIGGER && !zombie.returning -> ZombieKind.DRIFTER.speed
-                zombie.type.behavior == ZombieBehavior.VAULT && zombie.jumped -> ZombieKind.DRIFTER.speed
-                zombie.type == ZombieKind.DOLPHIN && zombie.jumped -> ZombieKind.DRIFTER.speed
-                zombie.type.behavior == ZombieBehavior.POGO && zombie.equipmentRemoved -> ZombieKind.DRIFTER.speed
-                else -> zombie.type.speed
-            }
-            val movement = baseSpeed * dt / 1_000f * slow * rage *
+            val movement = zombie.baseMoveSpeed * dt / 1_000f * slow * rage *
                 (if (special?.rule == DefenseRule.MINI) 1.45f else 1f)
             when {
                 zombie.returning -> {

@@ -102,7 +102,7 @@ internal fun DefenseGuidebook(
                             Text(if (graft != null) "植物僵尸 · ${zombie.title}" else zombie.roleLabel(), color = Color(0xFF4D6681), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text("${if (active == null) "生命" else "当前生命"} ${active?.health ?: zombie.health}  ·  护甲 ${active?.armor ?: zombie.armor}  ·  速度 ${zombie.speed} 格/秒  ·  啃食间隔 ${zombie.biteMs / 1_000f}s",
+                    Text("${if (active == null) "生命" else "当前生命"} ${active?.health ?: zombie.health}  ·  护甲 ${active?.armor ?: zombie.armor}  ·  基础速度 ${active?.baseMoveSpeed ?: zombie.speed} 格/秒  ·  啃食间隔 ${zombie.biteMs / 1_000f}s",
                         color = Color(0xFF253453), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     GuideSection("它会做什么", when (graft) {
                         DefensePlant.PEA -> "每 1.5 秒向左直射一颗豌豆，每颗造成 20 点伤害。"

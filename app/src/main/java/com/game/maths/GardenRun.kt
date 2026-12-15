@@ -36,7 +36,6 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
     private var nextSun = 9_000L
     private var followUp: GardenArrival? = null
     private val arrivals = ArrayDeque<GardenArrival>()
-    private var flagStart = 0L
     val multiFlag get() = survival || reserve
     // The battlefield header remains visible behind the result dialog.
     val nextFlag get() = (completed + 1).coerceAtMost(level.flags)
@@ -78,11 +77,16 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
     }
 
     private fun schedule(game: DefenseEngine) {
-        flagStart = game.elapsedMs
         if (puzzle != null || task == AQUARIUM || game.special?.customSupply == false) return
+        val flagStart = game.elapsedMs
         val hard = survival && level.number > 5
         val rows = (0 until level.field.rowCount).shuffled(random)
         val land = rows.filterNot { it in level.field.waterRows }
+        if (survival && completed < 3) {
+            scheduleSurvivalOpening(flagStart, land, rows.filter { it in level.field.waterRows }, hard)
+            return
+        }
+        val delay = if (multiFlag) 8_000L else 16_000L
         val count = when {
             multiFlag -> 4 + minOf(10, completed) + (if (hard) 2 else 0)
             task == COLUMN -> 23
@@ -93,11 +97,6 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
             multiFlag -> if (hard) 4_200L else 5_400L
             task == COLUMN -> 4_600L
             else -> 10_500L
-        }
-        val delay = when {
-            survival && completed == 0 -> 24_000L
-            multiFlag -> 8_000L
-            else -> 16_000L
         }
         for (i in 0 until count) {
             var row = rows[i % rows.size]
@@ -126,6 +125,28 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
                 val other = rows[(i + 1) % rows.size]
                 arrivals.addLast(GardenArrival(at + 900L, other, if (other in level.field.waterRows) DUCK else DRIFTER))
             }
+        }
+    }
+
+    private fun scheduleSurvivalOpening(start: Long, land: List<Int>, water: List<Int>, hard: Boolean) {
+        // Five sunflowers take at least 30s to plant. Allow time to collect sun and
+        // recharge a shooter between the first lanes, even while answering a question.
+        val first = start + if (completed == 0) 36_000L else 8_000L
+        val walker = if (water.isEmpty()) DRIFTER else DUCK
+        val (gap, enemies) = when (completed) {
+            0 -> 12_000L to listOf(DRIFTER, DRIFTER, DRIFTER, walker)
+            1 -> 9_000L to listOf(DRIFTER, walker, DRIFTER, walker, SHELL)
+            else -> 6_000L to buildList {
+                addAll(listOf(DRIFTER, walker, SHELL, DRIFTER, walker))
+                add(if (level.field.night) NEWSPAPER else VAULT)
+                if (hard) add(SIGNAL)
+            }
+        }
+        var dry = 0
+        var wet = 0
+        for ((index, enemy) in enemies.withIndex()) {
+            val row = if (enemy == DUCK) water[wet++] else land[dry++ % land.size]
+            arrivals.addLast(GardenArrival(first + index * gap, row, enemy))
         }
     }
 
@@ -303,8 +324,9 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
         val needPoints = task == REELS && arcade!!.points < GardenArcade.POINT_GOAL
         val next = nextEnemy
         if (next != null || game.zombies.isNotEmpty()) {
+            val incoming = if (survival) "下一只" else "下一波"
             val danger = if (next == null) "还剩 ${game.zombies.size} 个敌人"
-                else warning(game) ?: "下一波${secondsUntil(next.at, game.elapsedMs)}秒后到"
+                else warning(game) ?: "$incoming${secondsUntil(next.at, game.elapsedMs)}秒后到"
             val progress = when {
                 reserve -> "守住阵地"
                 needStars || needPoints || task == RAIN && answers > 0 -> arcade!!.status(game)

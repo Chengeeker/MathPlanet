@@ -5,6 +5,7 @@ import kotlin.math.abs
 internal const val DIGGER_EMERGE_MS = 900L
 internal const val GIANT_WINDUP_MS = 600L
 internal const val IMP_FLIGHT_MS = 900L
+internal const val POLE_JUMP_MS = 800L
 internal const val BALLOON_FALL_MS = 450L
 internal const val CACTUS_STRETCH_MS = 320L
 internal const val MAGNET_RECHARGE_MS = 15_000L
@@ -21,6 +22,14 @@ internal val DefensePlantUnit.stretch get() = stretchMs.toFloat() / CACTUS_STRET
 
 internal val DefenseZombieUnit.canJump get() =
     type.behavior == ZombieBehavior.VAULT && !jumped || type == ZombieKind.POGO && !equipmentRemoved
+
+internal val DefenseZombieUnit.baseMoveSpeed get() = when {
+    type == ZombieKind.BALLOON && !airborne -> ZombieKind.DRIFTER.speed
+    type == ZombieKind.DIGGER && !underground && !returning -> ZombieKind.DRIFTER.speed
+    type.behavior == ZombieBehavior.VAULT && jumped -> ZombieKind.DRIFTER.speed
+    type == ZombieKind.POGO && equipmentRemoved -> ZombieKind.DRIFTER.speed
+    else -> type.speed
+}
 
 internal val DefenseZombieUnit.inFlight get() = type == ZombieKind.IMP && jumpingMs > 0L
 

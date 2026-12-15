@@ -126,7 +126,8 @@ internal object GardenLevels {
             ROOFTOP -> "屋顶"
             else -> field.title
         }
-        val goal = when { n == 11 -> "每两旗换卡，看你能连守几旗"; n > 5 -> "每两旗整备，守过十旗"; else -> "每旗整备，守过五旗" }
+        val opening = if (field.hasPool) "首旗先守草地，再守水路" else "首旗按提示逐行布防"
+        val goal = when { n == 11 -> "每两旗换卡"; n > 5 -> "每两旗整备，守过十旗"; else -> "每旗整备，守过五旗" }
         val deck = when (field) {
             ROOFTOP -> listOf(SUN, CABBAGE, KERNEL, MELON, TALLNUT, CHERRY, UMBRELLA, FLOWERPOT)
             NIGHT_LAWN -> listOf(SUNSHROOM, PUFF, FUME, DOUBLE, WALL, MINE, CHERRY, GRAVE)
@@ -134,7 +135,7 @@ internal object GardenLevels {
             DAY_POOL -> listOf(SUN, PEA, DOUBLE, THREEPEATER, CACTUS, WALL, JALAPENO, LILYPAD)
             else -> listOf(SUN, PEA, DOUBLE, SNOW, WALL, MINE, CHERRY, SQUASH)
         }
-        GardenLevel(SURVIVAL, n, HOLD, name, field, "$goal。每旗至少答对 3 题、植物击倒 2 个，整备可换卡，保留阵地和阳光。" +
+        GardenLevel(SURVIVAL, n, HOLD, name, field, "$opening。$goal。每旗答对 3 题、植物击倒 2 个，整备保留阵地和阳光。" +
             if (field.roof) "后期用保护伞拦截投篮。" else "", deck)
     }
     fun get(key: String) = all.firstOrNull { it.key == key }
