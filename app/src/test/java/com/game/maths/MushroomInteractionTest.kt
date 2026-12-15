@@ -44,6 +44,23 @@ class MushroomInteractionTest {
         return plants.single().also { assertEquals(HYPNO, it.type) }
     }
 
+    @Test fun copyOnlyHighlightsTargetsAfterChoosingThePlant() {
+        val g = game()
+        val hypno = g.plantHypno(false)
+        g.select(IMITATER)
+        assertFalse(g.showsPlantingHint(2, 4))
+        g.chooseImitaterTarget(COFFEE)
+        assertTrue(g.showsPlantingHint(2, 3))
+        assertFalse(g.showsPlantingHint(2, 4))
+        assertFalse(hypno.awake)
+        g.chooseImitaterTarget(SUN)
+        assertFalse(g.showsPlantingHint(2, 3))
+        assertTrue(g.showsPlantingHint(2, 4))
+        g.select(IMITATER)
+        assertFalse(g.showsPlantingHint(2, 4))
+        assertNull(g.imitaterTarget)
+    }
+
     @Test fun sleepingHypnoIsEatenWithoutChangingSides() {
         for (copy in listOf(false, true)) {
             val g = game()

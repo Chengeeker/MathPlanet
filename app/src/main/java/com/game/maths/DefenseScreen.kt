@@ -1188,9 +1188,13 @@ private fun DefenseBoard(
             }
             if ((r to c) in engine.gravestones) drawGravestone(Offset(left + cellW * .5f, top + cellH * .63f),
                 min(cellW, cellH) * .3f)
-            if (engine.selected != null && engine.garden?.sideBoard != true &&
-                engine.plants.none { it.row == r && it.col == c }) {
-                drawCircle(OrbitMint.copy(alpha = .22f), min(cellW, cellH) * .34f,
+            if (engine.showsPlantingHint(r, c)) {
+                if ((r to c) in engine.gravestones || engine.plants.any { it.row == r && it.col == c }) {
+                    // A support, upgrade target or sleeping mushroom would hide a central dot.
+                    drawRoundRect(OrbitMint, Offset(left + 4, top + 4), Size(cellW - 8, cellH - 8),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(min(cellW, cellH) * .04f))
+                } else drawCircle(OrbitMint.copy(alpha = .22f), min(cellW, cellH) * .34f,
                     Offset(left + cellW / 2, top + cellH / 2))
             }
         }

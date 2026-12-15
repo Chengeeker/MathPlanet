@@ -42,6 +42,8 @@ class DoomCraterTest {
         assertTrue(g.explosions.any { it.radiusCells == 3.5f })
         g.select(SUN)
         val sun = g.sun
+        assertFalse(g.showsPlantingHint(2, 4))
+        assertTrue(g.showsPlantingHint(2, 5))
         assertTrue(g.tapCell(2, 4).contains("180 秒"))
         assertEquals(sun, g.sun)
         assertFalse(SUN in g.readyAt)
@@ -95,9 +97,13 @@ class DoomCraterTest {
             g.tick(if (second == 179) 999 else 1_000)
         }
         assertEquals(1L, g.craters.getValue(2 to 4) - g.elapsedMs)
+        g.select(SUN)
+        assertFalse(g.showsPlantingHint(2, 4))
         g.tick(1)
         assertTrue(g.craters.isEmpty())
-        g.place(SUN)
+        assertTrue(g.showsPlantingHint(2, 4))
+        g.tapCell(2, 4)
+        assertTrue(g.plants.any { it.row == 2 && it.col == 4 && it.type == SUN })
     }
 
     @Test fun oldSaveReleasesTheInvalidBlastFootprintWithoutLosingPlants() {

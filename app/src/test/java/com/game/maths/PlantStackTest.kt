@@ -3,6 +3,7 @@ package com.game.maths
 import com.game.maths.DefensePlant.*
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,9 +19,44 @@ class PlantStackTest {
         }
         grantSun(COB.cost)
         select(COB)
+        assertTrue(showsPlantingHint(2, 3))
+        assertTrue(showsPlantingHint(2, 4))
+        assertFalse(showsPlantingHint(2, 5))
         tapCell(2, 4)
         assertEquals(3, plants.single { it.type == COB }.col)
         assertTrue(plants.none { it.type == KERNEL })
+    }
+
+    @Test fun plantingHintsFollowTerrainAndDoNotSpendCards() {
+        for (field in fields) {
+            val g = DefenseEngine(BattleRandom(9), field).apply { start() }
+            val base = if (field.hasPool) LILYPAD else FLOWERPOT
+            g.plants.clear()
+            g.select(base)
+            assertTrue(g.showsPlantingHint(2, 3))
+            g.tapCell(2, 3)
+            g.select(PEA)
+            val before = g.sun
+            assertFalse(g.showsPlantingHint(2, 4))
+            assertTrue(g.showsPlantingHint(2, 3))
+            assertEquals(before, g.sun)
+            assertEquals(PEA, g.selected)
+            g.tapCell(2, 3)
+            assertEquals(before - PEA.cost, g.sun)
+        }
+    }
+
+    @Test fun graveAndIceDoNotAdvertisePlainSoil() {
+        val g = DefenseEngine(BattleRandom(9), DefenseBattlefield.NIGHT_LAWN).apply { start() }
+        g.iceTrails[0 to 1] = 1_000L
+        g.select(PUFF)
+        assertTrue(g.showsPlantingHint(0, 0))
+        assertFalse(g.showsPlantingHint(0, 1))
+        assertFalse(g.showsPlantingHint(0, 2))
+        g.select(GRAVE)
+        assertFalse(g.showsPlantingHint(0, 0))
+        assertTrue(g.showsPlantingHint(0, 2))
+        assertTrue(g.plants.isEmpty())
     }
 
     private fun DefenseEngine.assertBasesIntact() {
@@ -33,6 +69,8 @@ class PlantStackTest {
     @Test fun shovelingEitherHalfRemovesOnlyTheCannon() {
         for (field in fields) for (col in 3..4) {
             val game = cannon(field)
+            game.select(PEA)
+            assertFalse(game.showsPlantingHint(2, col))
             game.toggleShovel()
             game.tapCell(2, col)
             assertTrue("$field col=$col", game.plants.none { it.type == COB })

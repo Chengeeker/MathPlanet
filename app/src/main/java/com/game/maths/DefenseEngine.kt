@@ -25,6 +25,8 @@ private val TOOL_GEAR = setOf(ZombieKind.DIGGER, ZombieKind.JACK, ZombieKind.POG
 private val POOL_ZOMBIES = setOf(ZombieKind.DUCK, ZombieKind.SNORKEL, ZombieKind.DOLPHIN)
 internal val FLOAT_VARIANT_ZOMBIES = setOf(ZombieKind.DRIFTER, ZombieKind.SIGNAL, ZombieKind.SHELL, ZombieKind.HEAVY)
 private val POOL_ROWS = setOf(2, 3)
+private val WATER_PLANTS = setOf(DefensePlant.LILYPAD, DefensePlant.TANGLE,
+    DefensePlant.SEASHROOM, DefensePlant.CATTAIL)
 private val WATER_LANE_ZOMBIES = POOL_ZOMBIES + ZombieKind.ZAMBONI + ZombieKind.BOBSLED
 private val MAGNETIZABLE_ZOMBIES = setOf(ZombieKind.HEAVY, ZombieKind.SCREEN, ZombieKind.FOOTBALL,
     ZombieKind.DIGGER, ZombieKind.JACK, ZombieKind.POGO, ZombieKind.LADDER)
@@ -1934,6 +1936,86 @@ internal class DefenseEngine(
         return null
     }
 
+    /** A planting hint must never spend a card or trigger a non-plant action. */
+    internal fun showsPlantingHint(row: Int, col: Int): Boolean {
+        val packet = selected ?: return false
+        if (garden?.sideBoard == true || finished || question != null || shovelMode) return false
+        if (campaignLevel != null && row !in campaignLevel.activeRows) return false
+        val type = if (packet == DefensePlant.IMITATER) imitaterTarget ?: return false else packet
+        special?.let { battle ->
+            if (battle.rule == DefenseRule.BOWLING || battle.rule == DefenseRule.TAP) return false
+            if (battle.vases.any { it.row == row && it.col == col }) return false
+            if (battle.mech != null && (col >= 7 || type == DefensePlant.ICE || type == DefensePlant.JALAPENO))
+                return false
+        }
+        return plantingProblem(type, row, col) == null
+    }
+
+    private fun kernelPartner(row: Int, col: Int): DefensePlantUnit? {
+        val inPot = plants.any { it.row == row && it.col == col && it.type == DefensePlant.FLOWERPOT }
+        return plants.firstOrNull { candidate ->
+            candidate.row == row && candidate.type == DefensePlant.KERNEL &&
+                kotlin.math.abs(candidate.col - col) == 1 &&
+                plants.none { it.row == row && it.col == candidate.col && it.stackLayer == 2 } &&
+                inPot == plants.any {
+                    it.row == row && it.col == candidate.col && it.type == DefensePlant.FLOWERPOT
+                }
+        }
+    }
+
+    private fun plantingProblem(type: DefensePlant, row: Int, col: Int): String? {
+        val cell = row to col
+        craters[cell]?.let { return "弹坑还需 ${(it - elapsedMs + 999) / 1_000} 秒恢复" }
+        if (cell in iceTrails) return "冰道融化后才能种植"
+        val isWater = row in battlefield.waterRows
+        val aquaticPlant = type in WATER_PLANTS
+        if (aquaticPlant && !isWater) return "${type.title}只能放在水域"
+        var base: DefensePlantUnit? = null
+        var body: DefensePlantUnit? = null
+        var pumpkin = false
+        for (plant in plants) {
+            if (plant.row != row || !plant.occupiesColumn(col)) continue
+            if (plant.type == DefensePlant.COB) return "玉米加农炮占用两格"
+            when (plant.stackLayer) {
+                0 -> base = plant
+                1 -> body = plant
+                2 -> pumpkin = true
+            }
+        }
+        if (type == DefensePlant.FLOWERPOT && isWater) return "花盆只能放在陆地或屋顶"
+        if (type.kind == PlantKind.SPIKE && (isWater || battlefield.roof || base != null))
+            return "${type.title}只能种在没有底座的陆地上"
+        if (type == DefensePlant.MINE && isWater) return "土豆地雷不能种在水路"
+        if (aquaticPlant && type != DefensePlant.CATTAIL && (base != null || body != null))
+            return "${type.title}需要空水格"
+        if (type == DefensePlant.COFFEE)
+            return if (body != null && body.type in MUSHROOMS && !body.awake) null else "咖啡豆需要种在沉睡的蘑菇上"
+        if (type == DefensePlant.GRAVE && cell !in gravestones) return "墓碑吞噬者只能种在墓碑上"
+        if (type != DefensePlant.GRAVE && cell in gravestones) return "先用墓碑吞噬者清理这里的墓碑"
+        if (isWater && !aquaticPlant && base?.type != DefensePlant.LILYPAD &&
+            !(type == DefensePlant.PUMPKIN && body?.type == DefensePlant.CATTAIL))
+            return "水域需要先种荷叶"
+        if (battlefield.roof && type != DefensePlant.FLOWERPOT && base?.type != DefensePlant.FLOWERPOT)
+            return "屋顶需要先种花盆，再种其他植物"
+        if (type == DefensePlant.COB) {
+            if (body?.type == DefensePlant.KERNEL && pumpkin) return "套着南瓜头的玉米投手不能合成巨炮"
+            if (body?.type != DefensePlant.KERNEL || kernelPartner(row, col) == null)
+                return "玉米加农炮需要由同一行相邻的两株玉米投手合成"
+            return null
+        }
+        val upgradeBase = type.upgradeBase
+        val upgradeFrom = if (upgradeBase == DefensePlant.LILYPAD) base else body
+        if (upgradeBase != null && (upgradeFrom?.type != upgradeBase ||
+                type == DefensePlant.CATTAIL && body != null))
+            return "${type.title}需要在${upgradeBase.title}上升级"
+        when (type.stackLayer) {
+            0 -> if (base != null || body != null || pumpkin) return "这个格子已经种了植物"
+            1 -> if (upgradeBase == null && body != null) return "这个格子已经种了植物"
+            2 -> if (pumpkin) return "这个格子已经套了南瓜头"
+        }
+        return null
+    }
+
     fun tapCell(row: Int, col: Int): String {
         if (row !in 0 until battlefield.rowCount || col !in 0..8) return "请点击轨道格子"
         if (campaignLevel != null && row !in campaignLevel.activeRows) return "本关尚未开放这条路线"
@@ -1982,31 +2064,9 @@ internal class DefenseEngine(
         val type = if (packet == DefensePlant.IMITATER)
             imitaterTarget ?: return "先点一张植物卡选择模仿者的复制对象"
         else packet
-        if (tappedCob != null) return "玉米加农炮占用两格"
-        val cell = row to col
-        craters[cell]?.let { return "弹坑还需 ${(it - elapsedMs + 999) / 1_000} 秒恢复" }
-        if (cell in iceTrails) return "冰道融化后才能种植"
-        val isWater = row in battlefield.waterRows
-        val aquaticPlant = type in setOf(DefensePlant.LILYPAD, DefensePlant.TANGLE,
-            DefensePlant.SEASHROOM, DefensePlant.CATTAIL)
-        if (aquaticPlant && !isWater) return "${type.title}只能放在水域"
-        val onCell = plants.filter { it.row == row && it.col == col }
-        val base = onCell.firstOrNull { it.stackLayer == 0 }
-        val hasPad = base?.type == DefensePlant.LILYPAD
-        val body = onCell.firstOrNull { it.stackLayer == 1 }
-        val pumpkin = onCell.firstOrNull { it.stackLayer == 2 }
-        if (type == DefensePlant.FLOWERPOT && isWater) return "花盆只能放在陆地或屋顶"
-        if (type.kind == PlantKind.SPIKE && (isWater || battlefield.roof || base != null))
-            return "${type.title}只能种在没有底座的陆地上"
-        if (type == DefensePlant.MINE && isWater) return "土豆地雷不能种在水路"
-        if (aquaticPlant && type != DefensePlant.CATTAIL && (base != null || body != null))
-            return "${type.title}需要空水格"
-        if (type == DefensePlant.GRAVE && cell !in gravestones) return "墓碑吞噬者只能种在墓碑上"
-        if (type != DefensePlant.GRAVE && type != DefensePlant.COFFEE && cell in gravestones)
-            return "先用墓碑吞噬者清理这里的墓碑"
+        plantingProblem(type, row, col)?.let { return it }
         if (type == DefensePlant.COFFEE) {
-            val target = onCell.firstOrNull { it.type in MUSHROOMS && !it.awake }
-                ?: return "咖啡豆需要种在沉睡的蘑菇上"
+            val target = plants.first { it.row == row && it.col == col && it.type in MUSHROOMS && !it.awake }
             val cost = if (packet == DefensePlant.IMITATER) type.cost else packet.cost
             if (sun < cost) return "阳光不足：需要 $cost 点"
             if ((readyAt[packet] ?: 0L) > elapsedMs) return "${packet.title}还在冷却"
@@ -2021,24 +2081,9 @@ internal class DefenseEngine(
             selected = null
             return "已唤醒：${target.type.title}"
         }
-        if (isWater && !aquaticPlant && !hasPad &&
-            !(type == DefensePlant.PUMPKIN && body?.type == DefensePlant.CATTAIL))
-            return "水域需要先种荷叶"
-        if (battlefield.roof && type != DefensePlant.FLOWERPOT && base?.type != DefensePlant.FLOWERPOT)
-            return "屋顶需要先种花盆，再种其他植物"
         if (packet == DefensePlant.COB) {
-            val kernel = onCell.firstOrNull { it.type == DefensePlant.KERNEL }
-                ?: return "玉米加农炮需要由同一行相邻的两株玉米投手合成"
-            if (pumpkin != null) return "套着南瓜头的玉米投手不能合成巨炮"
-            val partner = plants.firstOrNull { candidate ->
-                candidate.row == row && candidate.type == DefensePlant.KERNEL &&
-                    kotlin.math.abs(candidate.col - kernel.col) == 1 &&
-                    plants.none { it.row == row && it.col == candidate.col && it.stackLayer == 2 } &&
-                    (base?.type == DefensePlant.FLOWERPOT) == plants.any {
-                        it.row == row && it.col == candidate.col && it.type == DefensePlant.FLOWERPOT
-                    }
-            }
-                ?: return "玉米加农炮需要由同一行相邻的两株玉米投手合成"
+            val kernel = plants.first { it.row == row && it.col == col && it.type == DefensePlant.KERNEL }
+            val partner = checkNotNull(kernelPartner(row, col))
             if (sun < type.cost) return "阳光不足：需要 ${type.cost} 点"
             if ((readyAt[type] ?: 0L) > elapsedMs) return "${type.title}还在冷却"
             val anchorCol = minOf(kernel.col, partner.col)
@@ -2049,15 +2094,8 @@ internal class DefenseEngine(
             selected = null
             return "两株玉米投手已合成为玉米加农炮；初次装填需 35 秒"
         }
-        val upgradeBase = type.upgradeBase
-        val upgradeFrom = if (upgradeBase == DefensePlant.LILYPAD) base else body
-        if (upgradeBase != null && (upgradeFrom?.type != upgradeBase ||
-                type == DefensePlant.CATTAIL && body != null))
-            return "${type.title}需要在${upgradeBase.title}上升级"
-        when (type.stackLayer) {
-            0 -> if (onCell.isNotEmpty()) return "这个格子已经种了植物"
-            1 -> if (upgradeBase == null && body != null) return "这个格子已经种了植物"
-            2 -> if (pumpkin != null) return "这个格子已经套了南瓜头"
+        val upgradeFrom = type.upgradeBase?.let { required ->
+            plants.first { it.row == row && it.col == col && it.type == required }
         }
         val card = special?.picked
         if (card == null) {
@@ -2076,7 +2114,7 @@ internal class DefenseEngine(
         }
         if (battlefield.night && type in MUSHROOMS) unit.awake = true
         if (type == DefensePlant.GLOOM && upgradeFrom?.awake == true) unit.awake = true
-        if (upgradeBase != null && upgradeFrom != null) plants.remove(upgradeFrom)
+        if (upgradeFrom != null) plants.remove(upgradeFrom)
         plants += unit
         if (card != null) {
             garden?.arcade?.planted(this, unit, card)
