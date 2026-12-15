@@ -15,7 +15,7 @@ android {
         applicationId = "com.game.maths"
         minSdk = 26
         targetSdk = 35
-        versionCode = 95
+        versionCode = 96
         versionName = "2.3.0"
         buildConfigField("boolean", "UNLOCK_DEFENSE_CAMPAIGN", "false")
         ndk { abiFilters += "arm64-v8a" }

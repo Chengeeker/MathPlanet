@@ -315,7 +315,7 @@ internal data class DefenseQuestion(
     val problem: MathProblem, val starId: Long, val row: Int, val col: Int,
     val dropProgress: Float, val value: Int = STAR_REWARD,
     val largeSun: Boolean = false, val challengeHint: String? = null,
-    val card: SupplyCard? = null
+    val card: SupplyCard? = null, var draft: String = ""
 )
 
 internal class DefenseEngine(
@@ -2112,6 +2112,7 @@ internal class DefenseEngine(
             if (finished || card !in battle.cards) return false
             if (!value.isFinite() || kotlin.math.abs(value - pending.problem.answer) > 1e-9) {
                 answeredIncorrectly++
+                pending.draft = ""
                 card.mistakes++
                 if (difficulty == DefenseDifficulty.NIGHTMARE) {
                     battle.discard(card, elapsedMs)

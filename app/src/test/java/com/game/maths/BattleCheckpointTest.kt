@@ -2,6 +2,8 @@ package com.game.maths
 
 import com.game.maths.DefensePlant.*
 import com.game.maths.DefenseDifficulty.HARD
+import java.nio.ByteBuffer
+import java.util.zip.CRC32
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -71,13 +73,27 @@ class BattleCheckpointTest {
         game.playCell(1, 0)
         val star = game.stars.first()
         val problem = checkNotNull(game.tapStar(star.id, GameSettings()))
+        game.question!!.draft = "7×"
         val copy = game.reopen()
+        assertEquals("7×", copy.question!!.draft)
         assertEquals(game.readyAt, copy.readyAt)
         assertTrue(copy.readyAt.getValue(SUN) > copy.elapsedMs)
         assertEquals(problem, copy.question!!.problem)
         assertTrue(copy.answer(problem.answer.toDouble(), HARD))
         assertEquals(game.sun + star.value, copy.sun)
         assertFalse(copy.reopen().answer(problem.answer.toDouble(), HARD))
+    }
+
+    @Test fun v1QuestionWithoutDraftUpgradesWithoutChangingTheBoard() {
+        val game = garden("MINI_5")
+        game.tapSupply(game.special!!.cards.first(), GameSettings())
+        // v1 ended at the question. v2 appends the UTF draft (empty = two bytes).
+        val current = game.snapshot()
+        val v1 = current.copyOf(current.size - 2)
+        val buffer = ByteBuffer.wrap(v1)
+        buffer.putInt(4, 1)
+        buffer.putInt(v1.size - 4, CRC32().apply { update(v1, 0, v1.size - 4) }.value.toInt())
+        assertArrayEquals(current, BattleCheckpoint.decode(game.slot, v1).encode())
     }
 
     @Test fun aDamagedSledAndProjectilesKeepTheirTargets() {
@@ -118,6 +134,11 @@ class BattleCheckpointTest {
             dir.resolve(a.slot + ".tmp").writeBytes(byteArrayOf(42))
             val reopened = BattleStore(dir)
             assertEquals(setOf(a.slot, b.slot), reopened.slots().await().getOrThrow().toSet())
+            assertArrayEquals(a.snapshot(), reopened.read(a.slot).await().getOrThrow())
+            repeat(20) {
+                a.step(100, HARD)
+                reopened.write(a.slot, a.snapshot(), automatic = true)
+            }
             assertArrayEquals(a.snapshot(), reopened.read(a.slot).await().getOrThrow())
             reopened.write(a.slot, a.snapshot())
             reopened.remove(a.slot)

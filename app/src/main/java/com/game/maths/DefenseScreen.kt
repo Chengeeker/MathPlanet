@@ -129,6 +129,7 @@ internal fun DefenseScreen(
     var pending by remember { mutableStateOf<PendingBattle?>(null) }
     var busy by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf(false) }
+    var cleanupError by remember { mutableStateOf<String?>(null) }
     val mapPage = if (gardenLevel != null) "GARDEN" else if (campaignLevelId > 0) "CAMPAIGN" else "MODES"
     val deck = remember(deckNames) {
         deckNames.split(',').mapNotNull { name -> DefensePlant.entries.firstOrNull { it.name == name } }
@@ -186,7 +187,7 @@ internal fun DefenseScreen(
             return
         }
         if (exit) busy = true
-        val write = store.write(engine.slot, snapshot)
+        val write = store.write(engine.slot, snapshot, automatic = !exit)
         scope.launch {
             val result = write.await()
             if (exit) busy = false
@@ -200,8 +201,15 @@ internal fun DefenseScreen(
         BattleAutosave(engine, deck, actionRevision, paused,
             onBackground = { if (!resting) paused = true }, save = { if (!saveError) saveBattle(false) })
     }
+    fun removeFinished(slot: String) {
+        val removal = store.remove(slot)
+        scope.launch {
+            if (removal.await().isFailure) cleanupError = slot
+            else saves = saves - slot
+        }
+    }
     LaunchedEffect(engine, engine.finished) {
-        if (engine.finished) store.remove(engine.slot)
+        if (engine.finished) removeFinished(engine.slot)
     }
     fun askToLeave() {
         if (engine.finished) leaveRun() else saveBattle(true)
@@ -231,6 +239,15 @@ internal fun DefenseScreen(
         }
         paused = !paused
         statusMessage = if (paused) "已暂停，可继续、查看图鉴或保存退出" else "战局继续"
+    }
+    cleanupError?.let { slot ->
+        AlertDialog(
+            onDismissRequest = { cleanupError = null },
+            title = { Text("旧存档未能清除") },
+            text = { Text("本局已结束，但选关页可能仍显示之前的进度。") },
+            confirmButton = { Button(onClick = { cleanupError = null; removeFinished(slot) }) { Text("重试清除") } },
+            dismissButton = { TextButton(onClick = { cleanupError = null }) { Text("关闭") } }
+        )
     }
     if (saveError) {
         AlertDialog(
@@ -645,6 +662,7 @@ internal fun DefenseScreen(
                     if (question != null && !paused) {
                         DefenseQuestionPanel(question.problem, question.value, difficulty, settings.answerMode,
                             question.largeSun, question.challengeHint,
+                            draft = question.draft, onDraft = { question.draft = it; actionRevision++ },
                             cardName = question.card?.let { it.label(checkNotNull(special).rule) },
                             fixedDeck = special?.fixedDeck == true,
                             mistakes = question.card?.mistakes ?: 0,
@@ -1823,10 +1841,10 @@ private fun DrawScope.drawStarFlight(
 private fun BoxScope.DefenseQuestionPanel(
     problem: MathProblem, reward: Int, difficulty: DefenseDifficulty, answerMode: AnswerMode,
     largeSun: Boolean, challengeHint: String?, cardName: String?, fixedDeck: Boolean,
-    mistakes: Int, onAnswer: (Double) -> Unit,
+    mistakes: Int, draft: String, onDraft: (String) -> Unit, onAnswer: (Double) -> Unit,
     onKeypadTap: () -> Unit, onAbandon: () -> Unit
 ) {
-    var typed by remember(problem, mistakes) { mutableStateOf("") }
+    val typed = draft
     val heading = when {
         cardName == null -> "答对领取 $reward 阳光"
         fixedDeck -> "答对选中 · $cardName"
@@ -1899,8 +1917,8 @@ private fun BoxScope.DefenseQuestionPanel(
                             if (operator) OrbitMint else Color(0xFFD8C9A7),
                             Modifier.weight(1f).height(if (phoneLayout) 36.dp else 44.dp)) {
                             onKeypadTap()
-                            typed = if (key == "⌫") typed.dropLast(1)
-                                else if (typed.length < AnswerExpression.MAX_LENGTH) typed + key else typed
+                            onDraft(if (key == "⌫") typed.dropLast(1)
+                                else if (typed.length < AnswerExpression.MAX_LENGTH) typed + key else typed)
                         }
                     }
                 }
@@ -1910,7 +1928,7 @@ private fun BoxScope.DefenseQuestionPanel(
                 DefenseAnswerKey("清空", Color(0xFFFFE8DF), Color(0xFFE9B29B),
                     Modifier.weight(1f).height(if (phoneLayout) 36.dp else 44.dp)) {
                     onKeypadTap()
-                    typed = ""
+                    onDraft("")
                 }
                 DefenseAnswerKey("提交答案", StarGold, Color(0xFFE6AD3B),
                     Modifier.weight(2f).height(if (phoneLayout) 36.dp else 44.dp), enabled = answer != null) {

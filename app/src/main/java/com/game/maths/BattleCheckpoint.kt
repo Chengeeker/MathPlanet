@@ -76,6 +76,7 @@ internal data class BattleCheckpoint(
             items(deck) { enum(it) }
             writeInt(previousBest)
             game.save(this)
+            game.question?.let { writeUTF(it.draft) }
             writeInt(CRC32().apply { update(buffer.toByteArray()) }.value.toInt())
         }
         return buffer.toByteArray().also { require(it.size <= MAX_BYTES) }
@@ -84,7 +85,7 @@ internal data class BattleCheckpoint(
     companion object {
         private const val MAGIC = 0x4D504253
         // Independent of versionCode. Preserve this reader when adding a new layout.
-        private const val FORMAT = 1
+        private const val FORMAT = 2
         const val MAX_BYTES = 2 * 1024 * 1024
 
         fun decode(slot: String, bytes: ByteArray): BattleCheckpoint {
@@ -93,7 +94,9 @@ internal data class BattleCheckpoint(
             val crc = CRC32().apply { update(bytes, 0, body) }.value.toInt()
             require(DataInputStream(ByteArrayInputStream(bytes, body, 4)).readInt() == crc)
             return with(BattleReader(ByteArrayInputStream(bytes, 0, body))) {
-                require(readInt() == MAGIC && readInt() == FORMAT && readUTF() == slot)
+                require(readInt() == MAGIC)
+                val format = readInt()
+                require(format in 1..FORMAT && readUTF() == slot)
                 val field = enum<DefenseBattlefield>()
                 val level = GardenLevels.get(slot)
                 val campaign = slot.removePrefix("CAMPAIGN_").toIntOrNull()?.let(DefenseCampaign::level)
@@ -106,6 +109,10 @@ internal data class BattleCheckpoint(
                 val best = readInt()
                 require(best >= 0)
                 game.restore(this)
+                if (format >= 2) game.question?.let {
+                    it.draft = readUTF()
+                    require(it.draft.length <= AnswerExpression.MAX_LENGTH)
+                }
                 require(available() == 0)
                 BattleCheckpoint(game, deck, difficulty, best)
             }
