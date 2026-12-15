@@ -38,11 +38,12 @@ internal val DefenseZombieUnit.isEnemy get() =
 
 // Contact attacks need a body on the tile. A mine also has a buried trigger.
 internal val DefenseZombieUnit.onSurface get() =
-    !underground && !airborne && fallingMs == 0L && type != ZombieKind.BUNGEE &&
+    !underground && !airborne && fallingMs == 0L && jumpingMs == 0L && type != ZombieKind.BUNGEE &&
         !(type == ZombieKind.SNORKEL && diveUnderwater)
 
 internal fun DefenseZombieUnit.behaviorCanBeHitBy(kind: PlantKind): Boolean {
     if (!isEnemy || fallingMs > 0L || underground) return false
+    if (jumpingMs > 0L && (kind == PlantKind.EAT || kind == PlantKind.KELP)) return false
     if (airborne) return kind == PlantKind.CACTUS || kind == PlantKind.CATTAIL
     if (type == ZombieKind.BUNGEE) return kind == PlantKind.CATTAIL || kind == PlantKind.STAR_SHOT
     if (type == ZombieKind.SNORKEL && diveUnderwater)

@@ -103,6 +103,27 @@ class ZombieMotionTest {
         }
     }
 
+    @Test fun landingTilePlantsWaitForTouchdownButRangedShotsStillWork() {
+        for (plant in listOf(DefensePlant.CHOMPER, DefensePlant.SQUASH, DefensePlant.TANGLE)) {
+            val water = plant == DefensePlant.TANGLE
+            val g = DefenseEngine(Random(7), if (water) pool else lawn).apply { start() }
+            val trap = DefensePlantUnit(plant, 2, if (water) 3 else 2)
+            g.plants += trap
+            g.plants += DefensePlantUnit(DefensePlant.WALL, 2, 4)
+            val u = g.specialEnemy(if (water) DOLPHIN else VAULT, 2, 5f)
+            g.advance(10)
+            assertTrue(u.jumpingMs > 0L)
+            assertTrue(u.behaviorCanBeHitBy(PlantKind.SHOT))
+            g.advance(u.jumpingMs.toInt())
+            assertEquals(0L, u.swallowedMs)
+            assertFalse(trap.activated)
+            assertTrue(trap in g.plants)
+            g.advance(10)
+            if (plant == DefensePlant.SQUASH) assertTrue(trap.activated)
+            else assertTrue(u.swallowedMs > 0L)
+        }
+    }
+
     @Test fun realLeapsStartAtTakeOffAndArriveAtTheActualLandingPoint() {
         for (type in listOf(VAULT, POGO, DOLPHIN)) {
             val field = if (type == DOLPHIN) pool else lawn
