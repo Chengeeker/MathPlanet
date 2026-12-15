@@ -94,7 +94,7 @@ internal fun DefenseModeMenu(
                     .background(Color(0xA9243453)).clickable { audio.tap(); onBack() }
                         .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp))
             }
-            Column(Modifier.weight(1f).fillMaxHeight(),
+            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 ModeStoneButton("冒险模式", "50 个逐步解锁的关卡", CampaignGold, onAdventure)
                 Spacer(Modifier.height(4.dp))

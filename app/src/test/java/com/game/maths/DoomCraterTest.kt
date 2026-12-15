@@ -67,7 +67,12 @@ class DoomCraterTest {
     }
 
     @Test fun onlyAwakeDoomExplodesAndTheTimerSurvivesRepeatedReloads() {
-        var g = game(DAY_LAWN)
+        // An empty free battle ends at 150 s. Use daytime survival for the full 180 s.
+        val level = checkNotNull(GardenLevels.get("SURVIVAL_1"))
+        var g = DefenseEngine(BattleRandom(11), level.field, gardenLevel = level).apply {
+            start()
+            grantSun(1_000)
+        }
         g.place(DOOM)
         g.tick(1_500)
         assertTrue(g.craters.isEmpty())
@@ -75,6 +80,12 @@ class DoomCraterTest {
         g.tick(650)
         assertEquals(180_000L, g.craters.getValue(2 to 4) - g.elapsedMs)
         repeat(180) { second ->
+            if (second == 10) {
+                val question = checkNotNull(g.tapStar(g.stars.first().id, GameSettings()))
+                g.tick(10_000)
+                assertEquals(170_000L, g.craters.getValue(2 to 4) - g.elapsedMs)
+                assertTrue(g.answer(question.answer.toDouble(), RELAXED))
+            }
             if (second in listOf(1, 90, 179)) {
                 val bytes = g.snapshot()
                 g = BattleCheckpoint.decode(g.slot, bytes).game
