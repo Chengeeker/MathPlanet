@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -38,7 +39,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 private val DialogInk = Color(0xFF294369)
-private val DialogMuted = Color(0xFF627897)
+private val DialogMuted = Color(0xFF485E7E)
 private val StayOrange = Color(0xFFFFB64C)
 private val QuitPink = Color(0xFFFFE1DF)
 
@@ -54,16 +55,31 @@ fun PlanetExitDialog(
     onStay: () -> Unit,
     onConfirm: () -> Unit
 ) {
+    PlanetPrompt(
+        title = if (isExitApp) "今天先玩到这里吗？" else "小恐龙还想和你闯关！",
+        message = if (isExitApp)
+            "已经收集的星星和完成的关卡都会保留。下次再来，继续和小恐龙玩数学吧！"
+        else "现在回到首页，会结束这轮练习，未完成的闯关成绩不会保存哦。",
+        primary = "🌈 继续冒险", secondary = if (isExitApp) "👋 退出应用" else "🏠 返回首页",
+        onPrimary = onStay, onSecondary = onConfirm, onDismiss = onDismiss
+    )
+}
+
+@Composable
+internal fun PlanetPrompt(
+    title: String, message: String, primary: String, secondary: String,
+    onPrimary: () -> Unit, onSecondary: () -> Unit, onDismiss: () -> Unit,
+    dismissOutside: Boolean = true, secondaryColor: Color = QuitPink
+) {
     val availableHeight = LocalConfiguration.current.screenHeightDp.dp
     val compact = availableHeight < 530.dp
     val cardShape = RoundedCornerShape(if (compact) 26.dp else 32.dp)
 
     Dialog(
-        // Back gesture and outside tap dismiss silently; only on-screen buttons trigger a tap.
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             dismissOnBackPress = true,
-            dismissOnClickOutside = true
+            dismissOnClickOutside = dismissOutside
         )
     ) {
         Box(
@@ -95,7 +111,7 @@ fun PlanetExitDialog(
             ) {
                 PinyinText(
                     "✨ 数学星球 ✨",
-                    color = Color(0xFFB47543), fontWeight = FontWeight.Black, fontSize = 14.sp
+                    color = Color(0xFF875221), fontWeight = FontWeight.Black, fontSize = 14.sp
                 )
                 Spacer(Modifier.height(if (compact) 6.dp else 12.dp))
                 Box(
@@ -116,7 +132,7 @@ fun PlanetExitDialog(
                 }
                 Spacer(Modifier.height(if (compact) 8.dp else 16.dp))
                 PinyinText(
-                    if (isExitApp) "今天先玩到这里吗？" else "小恐龙还想和你闯关！",
+                    title, modifier = Modifier.semantics { heading() },
                     color = DialogInk,
                     fontWeight = FontWeight.Black,
                     fontSize = if (compact) 21.sp else 24.sp,
@@ -125,10 +141,7 @@ fun PlanetExitDialog(
                 )
                 Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
                 PinyinText(
-                    if (isExitApp)
-                        "已经收集的星星和完成的关卡都会保留。下次再来，继续和小恐龙玩数学吧！"
-                    else
-                        "现在回到首页，会结束这轮练习，未完成的闯关成绩不会保存哦。",
+                    message,
                     color = DialogMuted,
                     fontSize = if (compact) 13.sp else 15.sp,
                     lineHeight = if (compact) 19.sp else 23.sp,
@@ -136,20 +149,20 @@ fun PlanetExitDialog(
                 )
                 Spacer(Modifier.height(if (compact) 13.dp else 21.dp))
                 KidMainButton(
-                    "🌈 继续冒险",
-                    onStay,
+                    primary,
+                    onPrimary,
                     StayOrange,
                     height = if (compact) 50.dp else 57.dp
                 )
                 Spacer(Modifier.height(9.dp))
                 Button(
-                    onClick = onConfirm,
-                    modifier = Modifier.fillMaxWidth().height(if (compact) 48.dp else 53.dp),
+                    onClick = onSecondary,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 53.dp),
                     shape = RoundedCornerShape(20.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = QuitPink)
+                    colors = ButtonDefaults.buttonColors(containerColor = secondaryColor)
                 ) {
                     PinyinText(
-                        if (isExitApp) "👋 退出应用" else "🏠 返回首页",
+                        secondary,
                         color = DialogInk,
                         fontSize = if (compact) 16.sp else 18.sp,
                         fontWeight = FontWeight.Black

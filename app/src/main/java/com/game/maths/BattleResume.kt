@@ -1,19 +1,22 @@
 package com.game.maths
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -34,42 +37,43 @@ internal data class PendingBattle(val slot: String, val saved: BattleCheckpoint?
 
 @Composable
 internal fun ResumeDialog(
-    pending: PendingBattle, onResume: (BattleCheckpoint) -> Unit,
+    pending: PendingBattle, audio: AudioDirector, onResume: (BattleCheckpoint) -> Unit,
     onRestart: () -> Unit, onDismiss: () -> Unit
 ) {
     val saved = pending.saved
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(battleTitle(pending.slot)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (saved == null) {
-                    Text("暂时无法读取这份进度。可以返回重试，或重新开始。")
-                } else {
-                    val game = saved.game
-                    val run = game.garden
-                    val phase = when {
-                        run?.resting == true -> "已完成 ${run.completed} ${run.unitLabel} · 整备中"
-                        run != null && (run.multiFlag || run.level.endless) -> "第 ${run.nextFlag} ${run.unitLabel}"
-                        else -> game.battlefield.title
-                    }
-                    Text("$phase · ${saved.difficulty.title} · 已玩 ${game.elapsedMs / 60_000} 分 ${game.elapsedMs / 1000 % 60} 秒")
-                    val balance = game.gardenBalance ?: game.sun.takeIf { game.special == null }
-                    Text(listOfNotNull(balance?.let { "阳光 $it" }, "答对 ${game.answeredCorrectly} 题",
-                        if (game.question != null) "有题待答" else null).joinToString(" · "))
-                }
-                Text("重新开始后，只有正式开局才会覆盖这份进度。")
-            }
-        },
-        confirmButton = {
-            if (saved != null) Button(onClick = { onResume(saved) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (saved.game.garden?.resting == true) "继续整备" else "继续游戏")
-            } else Button(onClick = onDismiss) { Text("返回") }
-        },
-        dismissButton = {
-            TextButton(onClick = onRestart, modifier = Modifier.heightIn(min = 48.dp)) { Text("重新开始") }
+    val title = battleTitle(pending.slot)
+    val notice = "只有正式开局才会覆盖上次进度。"
+    if (saved == null) {
+        BattleDialog(title, "暂时无法读取这份进度。可以返回重试，或重新开始。\n$notice",
+            "返回", "重新开始", onDismiss, onRestart, onDismiss, audio)
+        return
+    }
+    val game = saved.game
+    val run = game.garden
+    val phase = when {
+        run?.resting == true -> "已完成 ${run.completed} ${run.unitLabel} · 整备中"
+        run != null && (run.multiFlag || run.level.endless) -> "第 ${run.nextFlag} ${run.unitLabel}"
+        else -> game.battlefield.title
+    }
+    val balance = game.gardenBalance ?: game.sun.takeIf { game.special == null }
+    BattleDialog(
+        title, notice, if (run?.resting == true) "继续整备" else "继续游戏", "重新开始",
+        onConfirm = { onResume(saved) }, onOther = onRestart, onDismiss = onDismiss, audio = audio,
+        phase = listOfNotNull(phase, saved.difficulty.title, "有题待答".takeIf { game.question != null })
+            .joinToString(" · ")
+    ) {
+        FlowRow(Modifier.fillMaxWidth().background(SpaceInk, RoundedCornerShape(13.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (balance != null) Text("阳光 $balance", color = StarGold, fontSize = 14.sp,
+                lineHeight = 20.sp, fontWeight = FontWeight.Black)
+            Text("答对 ${game.answeredCorrectly} 题", color = Color.White, fontSize = 14.sp,
+                lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+            Text("已玩 ${game.elapsedMs / 60_000} 分 ${game.elapsedMs / 1000 % 60} 秒",
+                color = Color.White, fontSize = 14.sp, lineHeight = 20.sp)
         }
-    )
+    }
 }
 
 // An action or transition resets the 3-second timer. Capturing on pause also covers

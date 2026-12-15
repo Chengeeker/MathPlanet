@@ -10,8 +10,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,9 +37,9 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.*
 
 private val night = Color(0xFF17223F)
-private val ink = Color(0xFF253453)
+private val ink = SpaceInk
 private val panel = Color(0xFF304569)
-private val gold = Color(0xFFFFC65A)
+private val gold = StarGold
 private val aqua = Color(0xFF8BF0DB)
 
 @Composable
@@ -77,9 +75,7 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
             Text("   已通过 ${levels.count { !it.endless && it.key in cleared }}/${levels.count { !it.endless }} 关" +
                 if (BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) " · 开发版" else "",
                 color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Button(onClick = { audio.tap(); onBack() }, colors = ButtonDefaults.buttonColors(containerColor = panel)) {
-                Text("返回模式", color = Color.White)
-            }
+            GardenButton("返回模式", primary = false) { audio.tap(); onBack() }
         }
         val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         LaunchedEffect(mode) { grid.scrollToItem(levels.indexOf(start)) }
@@ -123,15 +119,11 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
                 Text(heading, color = gold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Text(if (canPlay) preview.objective else condition, color = Color.White, fontSize = 12.sp, lineHeight = 16.sp)
             }
-            Button(enabled = canPlay, onClick = { audio.tap(); onOpen(preview) },
-                colors = ButtonDefaults.buttonColors(containerColor = gold, disabledContainerColor = panel)) {
-                Text(when {
-                    !canPlay -> "未解锁"
-                    preview.key in saves -> "继续游戏"
-                    else -> "准备挑战"
-                }, color = if (canPlay) ink else Color.White,
-                    fontWeight = FontWeight.Black)
-            }
+            GardenButton(when {
+                !canPlay -> "未解锁"
+                preview.key in saves -> "继续游戏"
+                else -> "准备挑战"
+            }, enabled = canPlay) { audio.tap(); onOpen(preview) }
         }
     }
 }

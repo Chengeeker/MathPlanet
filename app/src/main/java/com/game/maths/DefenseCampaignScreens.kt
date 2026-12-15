@@ -22,8 +22,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,8 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val CampaignInk = Color(0xFF253453)
-private val CampaignGold = Color(0xFFFFC65A)
+private val CampaignInk = SpaceInk
+private val CampaignGold = StarGold
 private val CampaignCream = Color(0xFFFFF4D8)
 
 @Composable
@@ -85,14 +83,9 @@ internal fun DefenseModeMenu(
                     color = CampaignInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 if (recent != null) {
                     Spacer(Modifier.height(10.dp))
-                    Button(onClick = { audio.tap(); onResume(recent) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CampaignInk)) {
-                        Column {
-                            Text("继续上次游戏", color = CampaignGold, fontWeight = FontWeight.Black)
-                            Text(battleTitle(recent), color = Color.White, fontSize = 12.sp,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
+                    GardenButton("继续上次游戏", primary = false, subtitle = battleTitle(recent)) {
+                        audio.tap()
+                        onResume(recent)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -111,12 +104,9 @@ internal fun DefenseModeMenu(
                 Spacer(Modifier.height(4.dp))
                 ModeStoneButton("生存模式", "五片战场 · 11 关", Color(0xFFE9C990)) { audio.tap(); onGarden(GardenMode.SURVIVAL) }
                 Spacer(Modifier.height(6.dp))
-                Button(onClick = { audio.tap(); onFreeBattle() },
-                    modifier = Modifier.fillMaxWidth(.92f).heightIn(min = 48.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF344B68))) {
-                    Text("自由战斗", color = Color.White, fontWeight = FontWeight.Bold,
-                        maxLines = 1, softWrap = false)
+                GardenButton("自由战斗", Modifier.fillMaxWidth(.92f), primary = false) {
+                    audio.tap()
+                    onFreeBattle()
                 }
             }
         }
@@ -228,18 +218,13 @@ internal fun DefenseCampaignMap(
                         color = Color(0xFFB9DDF0), fontSize = 9.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
-                Button(onClick = { audio.tap(); onStartLevel(preview) }, enabled = preview.id <= unlocked.intValue,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CampaignGold,
-                        disabledContainerColor = Color(0xFF68758B))) {
-                    Text(when {
-                        preview.id > unlocked.intValue -> "尚未解锁"
-                        campaignSlot(preview.id) in saves -> "继续游戏"
-                        else -> "开始关卡"
-                    },
-                        color = if (preview.id <= unlocked.intValue) CampaignInk else Color.White,
-                        fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
+                GardenButton(when {
+                    preview.id > unlocked.intValue -> "尚未解锁"
+                    campaignSlot(preview.id) in saves -> "继续游戏"
+                    else -> "开始关卡"
+                }, enabled = preview.id <= unlocked.intValue) {
+                    audio.tap()
+                    onStartLevel(preview)
                 }
             }
         }

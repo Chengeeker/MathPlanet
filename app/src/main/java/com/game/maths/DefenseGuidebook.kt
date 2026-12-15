@@ -19,8 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -63,9 +61,7 @@ internal fun DefenseGuidebook(
             Spacer(Modifier.width(6.dp))
             GuideTab("地形规则", tab == 2) { tab = 2 }
             Spacer(Modifier.width(8.dp))
-            Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFC65A))) {
-                Text("返回", color = Color(0xFF253453))
-            }
+            GardenButton("返回", onClick = onBack)
         }
         Row(Modifier.fillMaxSize().weight(1f), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             LazyColumn(Modifier.weight(.43f).fillMaxHeight().clip(RoundedCornerShape(15.dp))
@@ -91,9 +87,15 @@ internal fun DefenseGuidebook(
                         color = Color(0xFF253453), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     if (plant.intervalMs > 0) Text("${if (plant.kind == PlantKind.GENERATOR || plant.kind == PlantKind.TWIN_GENERATOR) "生产周期" else "攻击间隔"}：${plant.intervalMs / 1_000f} 秒",
                         color = Color(0xFF253453), fontSize = 11.sp)
-                    GuideSection("它会做什么", plant.guideText())
-                    GuideSection("怎么使用", plant.useText())
-                    GuideSection("克制与限制", plant.counterText())
+                    if (plant == DefensePlant.IMITATER) {
+                        GuideSection("战斗中怎么用", plant.useText())
+                        GuideSection("可以连续种两株吗？", plant.guideText())
+                        GuideSection("换目标或取消", "落地前点另一张普通植物卡就能换目标，再点模仿者可取消。不能复制升级植物或模仿者自己。")
+                    } else {
+                        GuideSection("它会做什么", plant.guideText())
+                        GuideSection("怎么使用", plant.useText())
+                        GuideSection("克制与限制", plant.counterText())
+                    }
                 } else if (tab == 1) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                         GuideEnemy(zombie, active, Modifier.size(112.dp, 84.dp), animate = true)
@@ -228,10 +230,10 @@ private fun DefensePlant.guideText() = when (this) {
     DefensePlant.SUNSHROOM -> "白天需要咖啡豆唤醒。小阳光菇的普通阳光每份 +$SMALL_SUN_REWARD，累计清醒 120 秒后长大，每份 +$STAR_REWARD。两个阶段都有机会产出大阳光。"
     DefensePlant.FUME -> "大喷菇白天沉睡；唤醒后向前喷射约 4 格烟雾，穿透并命中沿途僵尸，也能绕过铁门。"
     DefensePlant.GRAVE -> "夜间墓园中会出现墓碑。选墓碑吞噬者后点击墓碑，它会咬碎墓碑并消失。"
-    DefensePlant.HYPNO -> "魅惑菇被僵尸吃掉时魅惑该僵尸，使其转为友军。"
+    DefensePlant.HYPNO -> "魅惑菇白天需要咖啡豆唤醒。吃下清醒魅惑菇的普通僵尸会转为友军。"
     DefensePlant.SCAREDY -> "胆小菇是低花费长程射手；白天沉睡，唤醒后若周围 3×3 格出现僵尸会躲藏并停火。"
     DefensePlant.ICE -> "寒冰菇白天沉睡。唤醒后让敌人减速 5 秒，前 4 秒冻结地面敌人。飞行中的气球只减速。"
-    DefensePlant.DOOM -> "毁灭菇白天沉睡；唤醒后延迟 ${CHERRY_FUSE_MS / 1_000f} 秒，以约 3.5 格半径爆炸并留下不可种植的弹坑。"
+    DefensePlant.DOOM -> "白天要用咖啡豆唤醒。爆炸半径约 3.5 格，只有种下的那一格会留下弹坑，${DOOM_CRATER_MS / 60_000} 分钟后可再种。同格的荷叶、花盆和南瓜头会被炸掉。"
     DefensePlant.LILYPAD -> "荷叶铺在水面后，可在同一格种植普通植物。上方植物被吃掉后，僵尸会继续啃咬荷叶。"
     DefensePlant.SQUASH -> "窝瓜压扁前方近距离的僵尸，攻击后消失。"
     DefensePlant.THREEPEATER -> "三线射手同时向本行及上下相邻行发射豌豆。"
@@ -264,7 +266,7 @@ private fun DefensePlant.guideText() = when (this) {
     DefensePlant.GOLDMAGNET -> "由磁力菇升级，日夜都能自动收集金盏花产出的星币并换成阳光。"
     DefensePlant.SPIKEROCK -> "地刺王比地刺耐久和伤害更高；撞上冰车时摧毁车辆并保留下来。"
     DefensePlant.COB -> "两台同一行相邻的玉米投手可合成玉米加农炮；装填 34.75 秒后点选炮台和落点，造成 3×3 爆炸。"
-    DefensePlant.IMITATER -> "选中模仿者后再选一张植物卡，模仿者会复制该卡并播放约 0.8 秒的面具变身动画。"
+    DefensePlant.IMITATER -> "可以。刚种下向日葵，原卡还在冷却时，也能用模仿者再种一株。种下时再花 ${DefensePlant.SUN.cost} 阳光，两张卡分别冷却。"
 }
 
 private fun DefensePlant.useText() = when (this) {
@@ -273,7 +275,7 @@ private fun DefensePlant.useText() = when (this) {
     DefensePlant.PUMPKIN -> "陆地可直接种，屋顶先放花盆。水路在荷叶或香蒲上使用。玉米加农炮不能套南瓜头。"
     DefensePlant.COFFEE -> "先种任一沉睡蘑菇，再选咖啡豆并点蘑菇所在格。"
     DefensePlant.COB -> "先在同一行相邻种两株玉米投手，再选玉米加农炮卡并点其中一株升级。"
-    DefensePlant.IMITATER -> "先选模仿者，再选卡组中的普通植物。费用和冷却按复制对象计算。"
+    DefensePlant.IMITATER -> "选卡时带上模仿者和想复制的普通植物。\n① 点模仿者 → ② 点目标卡（如向日葵）→ ③ 点可种植的格子。\n每次使用都要重新选目标。"
     DefensePlant.GRAVE -> "点击有墓碑的格子部署。"
     DefensePlant.PLANTERN -> "可在无雾战场种植。战场有雾时照亮周围 5×7 格。"
     DefensePlant.FLOWERPOT -> "放在屋顶或陆地空格，之后可在盆内种植物。水面使用荷叶。"

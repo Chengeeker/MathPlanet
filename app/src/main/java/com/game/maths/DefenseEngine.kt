@@ -10,6 +10,8 @@ private const val LARGE_SUN_REWARD = 75
 private const val MARIGOLD_COIN_REWARD = 50
 internal const val CHOMPER_BITE_MS = 720L
 internal const val CHERRY_FUSE_MS = 650L
+internal const val DOOM_CRATER_MS = 180_000L
+private const val DOOM_RADIUS = 3.5f
 internal const val STAR_FLIGHT_MS = 620L
 internal const val SUN_CHANGE_MS = 1_500L
 internal const val MOWER_START_X = .20f
@@ -27,7 +29,7 @@ private val WATER_LANE_ZOMBIES = POOL_ZOMBIES + ZombieKind.ZAMBONI + ZombieKind.
 private val MAGNETIZABLE_ZOMBIES = setOf(ZombieKind.HEAVY, ZombieKind.SCREEN, ZombieKind.FOOTBALL,
     ZombieKind.DIGGER, ZombieKind.JACK, ZombieKind.POGO, ZombieKind.LADDER)
 private val MUSHROOMS = setOf(DefensePlant.PUFF, DefensePlant.SUNSHROOM, DefensePlant.FUME,
-    DefensePlant.SCAREDY, DefensePlant.ICE, DefensePlant.DOOM, DefensePlant.SEASHROOM,
+    DefensePlant.SCAREDY, DefensePlant.ICE, DefensePlant.DOOM, DefensePlant.SEASHROOM, DefensePlant.HYPNO,
     DefensePlant.GLOOM, DefensePlant.MAGNET)
 
 internal enum class DefenseDifficulty(
@@ -194,6 +196,7 @@ internal fun DefensePlantUnit.inNineCells(zombie: DefenseZombieUnit) =
     zombie.row in row-1..row+1 && zombie.x >= col - 1f && zombie.x < col + 2f
 
 internal const val FUME_STEP_MS = 240L
+private const val FUME_END_FROM_COLUMN = .5f + 4f
 
 internal val DefensePlant.stackLayer: Int
     get() = when (this) {
@@ -221,7 +224,12 @@ internal val DefensePlantUnit.stackLayer: Int
 internal fun DefensePlantUnit.occupiesColumn(column: Int) =
     column == col || type == DefensePlant.COB && column == col + 1
 
-private val FRONT_PLANT_ORDER = compareBy<DefensePlantUnit> { it.col }.thenBy { it.stackLayer }
+internal val DefensePlantUnit.centerColumn: Float
+    get() = col + if (type == DefensePlant.COB) 1f else .5f
+
+private val FRONT_PLANT_ORDER = compareBy<DefensePlantUnit> {
+    if (it.type == DefensePlant.COB) it.col + 1 else it.col
+}.thenBy { it.stackLayer }
 private val REAR_PLANT_ORDER = compareByDescending<DefensePlantUnit> { it.col }.thenBy { it.stackLayer }
 
 private fun DefenseZombieUnit.hasMetalGear() = !equipmentRemoved && type in MAGNETIZABLE_ZOMBIES &&
@@ -351,7 +359,8 @@ internal class DefenseEngine(
     val explosions = mutableListOf<DefenseExplosion>()
     val zombieShots = mutableListOf<DefenseZombieShot>()
     val graftPeas = mutableListOf<GraftPea>()
-    val craters = mutableSetOf<Pair<Int, Int>>()
+    // Expiry uses battle time. Pausing, leaving the app and changing cards do not age a crater.
+    val craters = mutableMapOf<Pair<Int, Int>, Long>()
     val gravestones = mutableSetOf<Pair<Int, Int>>()
     val iceTrails = mutableMapOf<Pair<Int, Int>, Long>()
     val mowerRows = initialMowerRows().toMutableSet()
@@ -442,7 +451,7 @@ internal class DefenseEngine(
         items(triggeredCampaignEvents) { writeInt(it) }
         items(mowerRows) { writeInt(it) }
         items(mowerSpawnBlockedUntilMs.entries) { writeInt(it.key); writeLong(it.value) }
-        items(craters) { writeInt(it.first); writeInt(it.second) }
+        items(craters.entries) { writeInt(it.key.first); writeInt(it.key.second); writeLong(it.value) }
         items(gravestones) { writeInt(it.first); writeInt(it.second) }
         items(iceTrails.entries) { writeInt(it.key.first); writeInt(it.key.second); writeLong(it.value) }
         items(readyAt.entries) { enum(it.key); writeLong(it.value) }
@@ -472,7 +481,7 @@ internal class DefenseEngine(
     }
 
     // Restore a newly constructed engine directly. start() would issue the opening supplies twice.
-    fun restore(input: BattleReader) = with(input) {
+    fun restore(input: BattleReader, format: Int) = with(input) {
         (random as BattleRandom).state = readLong()
         elapsedMs = readLong()
         nextId = readLong()
@@ -501,7 +510,19 @@ internal class DefenseEngine(
         mowerRows.clear()
         mowerRows.addAll(items { readInt() })
         mowerSpawnBlockedUntilMs.putAll(items { readInt() to readLong() })
-        craters.addAll(items { readInt() to readInt() })
+        if (format >= 3) {
+            craters.putAll(items {
+                val cell = readInt() to readInt()
+                val expires = readLong()
+                require(cell.first in 0 until battlefield.rowCount && cell.second in 0..8)
+                require(expires - elapsedMs in 1L..DOOM_CRATER_MS)
+                cell to expires
+            })
+        } else {
+            // v1/v2 saved the whole blast disc without a centre or timestamp. Release only those
+            // obsolete placement locks rather than guessing a new permanent obstruction.
+            items { readInt() to readInt() }
+        }
         gravestones.addAll(items { readInt() to readInt() })
         iceTrails.putAll(items { (readInt() to readInt()) to readLong() })
         readyAt.putAll(items { enum<DefensePlant>() to readLong() })
@@ -626,11 +647,11 @@ internal class DefenseEngine(
     }
 
     private fun resolveZombieShot(shot: DefenseZombieShot) {
-        val target = plants.asSequence().filter { it.row == shot.targetRow && it.col == shot.targetCol }
-            .maxWithOrNull(FRONT_PLANT_ORDER)
+        val target = plants.asSequence().filter { it.row == shot.targetRow && it.occupiesColumn(shot.targetCol) }
+            .maxByOrNull { it.stackLayer }
         if (target == null) return
-        if (blockWithUmbrella(target.row, target.col)) {
-            explosions += DefenseExplosion(target.row, target.col + .5f, 500L, 500L, .8f,
+        if (blockWithUmbrella(shot.targetRow, shot.targetCol)) {
+            explosions += DefenseExplosion(shot.targetRow, shot.targetCol + .5f, 500L, 500L, .8f,
                 DefenseEffectKind.SHIELD)
         } else {
             target.health -= shot.damage
@@ -767,6 +788,8 @@ internal class DefenseEngine(
         if (run?.planning == true) return
         currentDifficulty = difficulty
         elapsedMs += dt
+        if (imitaterTarget != null && selected != DefensePlant.IMITATER &&
+            (readyAt[DefensePlant.IMITATER] ?: 0L) <= elapsedMs) imitaterTarget = null
         stars.forEach {
             it.ageMs += dt
             it.progress = (it.progress + dt / 2_000f).coerceAtMost(1f)
@@ -780,6 +803,7 @@ internal class DefenseEngine(
         zombieShots.removeAll { it.remainingMs <= 0 }
         if (fogClearedUntilMs < elapsedMs) fogClearedUntilMs = 0L
         iceTrails.entries.removeAll { it.value <= elapsedMs }
+        if (craters.isNotEmpty()) craters.entries.removeAll { it.value <= elapsedMs }
         val challenge = special
         challenge?.step(this, dt)
         if (run != null) run.beforeCombat(this)
@@ -998,14 +1022,14 @@ internal class DefenseEngine(
                             PlantKind.STAR_SHOT, PlantKind.CATTAIL -> true
                             else -> zombie.row == plant.row
                         }
-                        val heldByWall = zombie.x <= plant.col &&
+                        val heldByWall = plant.type != DefensePlant.FUME && zombie.x <= plant.col &&
                             plants.any { barrier -> barrier.row == zombie.row && barrier.type.kind == PlantKind.WALL &&
                                 zombie.x in (barrier.col - .2f)..(barrier.col + 1.05f) }
                         val directionTarget = plant.type.kind in setOf(PlantKind.SPLIT_SHOT, PlantKind.STAR_SHOT) ||
                             zombie.x > plant.col || heldByWall
                         val maxRange = when (plant.type) {
                             DefensePlant.PUFF, DefensePlant.SEASHROOM -> 3.5f
-                            DefensePlant.FUME -> 4.5f
+                            DefensePlant.FUME -> FUME_END_FROM_COLUMN
                             else -> Float.MAX_VALUE
                         }
                         laneTarget && directionTarget && zombie.x <= plant.col + maxRange &&
@@ -1075,16 +1099,12 @@ internal class DefenseEngine(
                         val targets = zombies.filter {
                             val dx = it.x - centerX
                             val dy = (it.row - plant.row).toFloat()
-                            dx * dx + dy * dy <= 3.5f * 3.5f
+                            dx * dx + dy * dy <= DOOM_RADIUS * DOOM_RADIUS
                         }
-                        explosions += DefenseExplosion(plant.row, centerX, radiusCells = 3.5f)
+                        explosions += DefenseExplosion(plant.row, centerX, radiusCells = DOOM_RADIUS)
                         targets.forEach { damage(it, plant.type.damage) }
-                        for (r in 0 until battlefield.rowCount) for (c in 0..8) {
-                            val dx = c + .5f - centerX
-                            val dy = (r - plant.row).toFloat()
-                            if (dx * dx + dy * dy <= 3.5f * 3.5f) craters += r to c
-                        }
-                        plants.remove(plant)
+                        craters[plant.row to plant.col] = elapsedMs + DOOM_CRATER_MS
+                        plants.removeAll { it.row == plant.row && it.col == plant.col }
                     }
                 }
                 PlantKind.MINE -> {
@@ -1298,6 +1318,20 @@ internal class DefenseEngine(
                     .forEach { damage(it, DefensePlant.COB.damage) }
                 shot.spent = true
             }
+            if (!shot.spent && !shot.impactAtEnd && shot.pierces) {
+                // A single step can cross several stacked enemies. Keep the range anchored
+                // to the source column even if the plant has gone or the shot was reloaded.
+                val limit = if (shot.sourceType == DefensePlant.FUME)
+                    shot.sourceCol + FUME_END_FROM_COLUMN else Float.POSITIVE_INFINITY
+                val from = minOf(previousX, shot.x) - .35f
+                val to = minOf(limit, maxOf(previousX, shot.x) + .35f)
+                for (enemy in zombies) {
+                    if (enemy.row == shot.row && enemy.x in from..to && enemy.id !in shot.hitIds &&
+                        enemy.behaviorCanBeHitBy(shot.targetKind)) applyShotHit(shot, enemy)
+                }
+                if (shot.x >= limit || roofImpact) shot.spent = true
+                return@forEach
+            }
             val hit = if (shot.spent || shot.impactAtEnd) null else if (shot.homing) homingTarget?.takeIf {
                 kotlin.math.sqrt((it.x - shot.x) * (it.x - shot.x) +
                     (shot.targetLane - shot.lane) * (shot.targetLane - shot.lane)) <= .35f
@@ -1319,21 +1353,7 @@ internal class DefenseEngine(
                 it.x in (minOf(previousX, shot.x) - .35f)..(maxOf(previousX, shot.x) + .35f) &&
                 it.behaviorCanBeHitBy(shot.targetKind) &&
                 (shot.targetKind != PlantKind.CACTUS || it.airborne == shot.highSpike) }
-            if (hit != null) {
-                shot.hitIds += hit.id
-                damage(hit, shot.damage, shot.targetKind)
-                if (shot.burning) hit.slowedMs = 0L
-                if (shot.slows) hit.slowedMs = 3_000
-                if (shot.stuns) hit.stunnedMs = 5_000
-                if (shot.splash > 0) zombies.filter { kotlin.math.abs(it.row - hit.row) <= shot.splashRows &&
-                    kotlin.math.abs(it.x - hit.x) <= shot.splash }
-                    .filter { it.id != hit.id && it.behaviorCanBeHitBy(shot.targetKind) }.forEach {
-                        damage(it, shot.damage / 2, shot.targetKind)
-                        if (shot.burning) it.slowedMs = 0L
-                        if (shot.slows) it.slowedMs = 3_000
-                    }
-                if (!shot.pierces) shot.spent = true
-            }
+            if (hit != null) applyShotHit(shot, hit)
             if (roofImpact) {
                 explosions += DefenseExplosion(shot.row, shot.x, 220L, 220L, .22f,
                     DefenseEffectKind.ROOF_IMPACT)
@@ -1353,6 +1373,22 @@ internal class DefenseEngine(
             // Never rush the next wave just because the player cleared one enemy.
         }
         if (garden == null && special == null && elapsedMs >= 150_000 && zombies.isEmpty()) { finished = true; won = lives > 0 }
+    }
+
+    private fun applyShotHit(shot: DefenseShot, hit: DefenseZombieUnit) {
+        shot.hitIds += hit.id
+        damage(hit, shot.damage, shot.targetKind)
+        if (shot.burning) hit.slowedMs = 0L
+        if (shot.slows) hit.slowedMs = 3_000
+        if (shot.stuns) hit.stunnedMs = 5_000
+        if (shot.splash > 0) zombies.filter { kotlin.math.abs(it.row - hit.row) <= shot.splashRows &&
+            kotlin.math.abs(it.x - hit.x) <= shot.splash }
+            .filter { it.id != hit.id && it.behaviorCanBeHitBy(shot.targetKind) }.forEach {
+                damage(it, shot.damage / 2, shot.targetKind)
+                if (shot.burning) it.slowedMs = 0L
+                if (shot.slows) it.slowedMs = 3_000
+            }
+        if (!shot.pierces) shot.spent = true
     }
 
     private fun callDancers(leader: DefenseZombieUnit) {
@@ -1763,11 +1799,12 @@ internal class DefenseEngine(
         if (type == DefensePlant.LILYPAD && !battlefield.hasPool) return "当前战场没有水域"
         if (selected == type) {
             selected = null
-            imitaterTarget = null
+            if (type == DefensePlant.IMITATER) imitaterTarget = null
             return "已取消选择：${type.title}"
         }
         if (question != null) return "请先完成当前题目"
         if (type == DefensePlant.IMITATER) {
+            if ((readyAt[type] ?: 0L) > elapsedMs) return "模仿者还在冷却"
             shovelMode = false
             cobTargeting = null
             selected = type
@@ -1798,8 +1835,8 @@ internal class DefenseEngine(
         if (special?.actionOnly == true || garden?.canShovel == false || question != null || finished) return
         special?.picked = null
         shovelMode = !shovelMode
+        if (selected == DefensePlant.IMITATER) imitaterTarget = null
         selected = null
-        imitaterTarget = null
         cobTargeting = null
     }
 
@@ -1904,7 +1941,7 @@ internal class DefenseEngine(
         if (question != null) return "请先完成当前题目"
         if (shovelMode) {
             val target = plants.asSequence().filter { it.row == row && it.occupiesColumn(col) }
-                .maxWithOrNull(FRONT_PLANT_ORDER)
+                .maxByOrNull { it.stackLayer }
             shovelMode = false
             if (target == null) return "这里没有可铲除的植物"
             plants.remove(target)
@@ -1920,7 +1957,7 @@ internal class DefenseEngine(
             if (cob.elapsedMs < cob.type.intervalMs) {
                 return "巨炮装填中：${((cob.type.intervalMs - cob.elapsedMs + 999) / 1_000)}秒后可发射"
             }
-            val launchX = cob.col + .5f
+            val launchX = cob.centerColumn
             val impactX = col + .5f
             shots += DefenseShot(row = cob.row, x = launchX, damage = 0, slows = false,
                 targetKind = PlantKind.COB, speed = .0025f, launchX = launchX, landingX = impactX,
@@ -1947,7 +1984,7 @@ internal class DefenseEngine(
         else packet
         if (tappedCob != null) return "玉米加农炮占用两格"
         val cell = row to col
-        if (cell in craters) return "爆炸留下的坑洼无法种植"
+        craters[cell]?.let { return "弹坑还需 ${(it - elapsedMs + 999) / 1_000} 秒恢复" }
         if (cell in iceTrails) return "冰道融化后才能种植"
         val isWater = row in battlefield.waterRows
         val aquaticPlant = type in setOf(DefensePlant.LILYPAD, DefensePlant.TANGLE,
@@ -1982,7 +2019,6 @@ internal class DefenseEngine(
             if (packet == DefensePlant.IMITATER)
                 explosions += DefenseExplosion(row, col + .5f, 800L, 800L, .9f, DefenseEffectKind.TRANSFORM)
             selected = null
-            imitaterTarget = null
             return "已唤醒：${target.type.title}"
         }
         if (isWater && !aquaticPlant && !hasPad &&
@@ -2047,8 +2083,8 @@ internal class DefenseEngine(
             spendCard(card)
         }
         else readyAt[packet] = elapsedMs + if (packet == DefensePlant.IMITATER) type.rechargeMs else packet.rechargeMs
+        // Retain the copied price and cooldown for the card until it recharges.
         selected = null
-        imitaterTarget = null
         return "已种下：${type.title}"
     }
 
@@ -2348,6 +2384,8 @@ internal class DefenseEngine(
         }
         if (zombie.type == ZombieKind.SCREEN && source in SHIELD_BYPASS_SHOTS) {
             zombie.health -= amount
+            // An intact door cannot keep a defeated carrier alive.
+            if (zombie.health <= 0) zombie.armor = 0
         } else if (zombie.type == ZombieKind.NEWSPAPER && source in SHIELD_BYPASS_SHOTS) {
             zombie.armor = (zombie.armor - amount).coerceAtLeast(0)
             zombie.health -= amount

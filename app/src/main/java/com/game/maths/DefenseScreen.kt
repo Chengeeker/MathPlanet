@@ -33,8 +33,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,10 +79,8 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val SpaceInk = Color(0xFF253453)
 private val SpaceNight = Color(0xFF17223F)
 private val OrbitMint = Color(0xFF8BD9B4)
-private val StarGold = Color(0xFFFFC65A)
 private val DangerCoral = Color(0xFFF47C78)
 
 internal fun DefenseBattlefield.roofSurfaceOffset(column: Float, cellH: Float) =
@@ -248,22 +244,16 @@ internal fun DefenseScreen(
         statusMessage = if (paused) "已暂停，可继续、查看图鉴或保存退出" else "战局继续"
     }
     cleanupError?.let { slot ->
-        AlertDialog(
-            onDismissRequest = { cleanupError = null },
-            title = { Text("旧存档未能清除") },
-            text = { Text("本局已结束，但选关页可能仍显示之前的进度。") },
-            confirmButton = { Button(onClick = { cleanupError = null; removeFinished(slot) }) { Text("重试清除") } },
-            dismissButton = { TextButton(onClick = { cleanupError = null }) { Text("关闭") } }
-        )
+        BattleDialog("旧存档未能清除", "本局已结束，但选关页可能仍显示之前的进度。",
+            "重试清除", "关闭",
+            onConfirm = { cleanupError = null; removeFinished(slot) },
+            onOther = { cleanupError = null }, onDismiss = { cleanupError = null }, audio = audio)
     }
     if (saveError) {
-        AlertDialog(
-            onDismissRequest = { saveError = false },
-            title = { Text("这次进度未保存") },
-            text = { Text("战局仍在。请检查手机剩余空间，稍后再试。") },
-            confirmButton = { Button(onClick = { saveError = false; saveBattle(false) }) { Text("重试保存") } },
-            dismissButton = { TextButton(onClick = { saveError = false }) { Text("返回战局") } }
-        )
+        BattleDialog("这次进度未保存", "战局仍在。请检查手机剩余空间，稍后再试。",
+            "重试保存", if (resting) "返回整备" else "返回战局",
+            onConfirm = { saveError = false; saveBattle(false) },
+            onOther = { saveError = false }, onDismiss = { saveError = false }, audio = audio)
     }
     LaunchedEffect(milestone) {
         if (milestone.isNotEmpty()) { delay(2_000); milestone = "" }
@@ -369,7 +359,7 @@ internal fun DefenseScreen(
         }
     }
     pending?.let { choice ->
-        ResumeDialog(choice, onResume = { enter(choice.slot, it) },
+        ResumeDialog(choice, audio, onResume = { enter(choice.slot, it) },
             onRestart = { enter(choice.slot) }, onDismiss = { pending = null })
     }
 
@@ -409,7 +399,7 @@ internal fun DefenseScreen(
     }
 
     if (!started || resting) {
-        DefenseSetup(difficulty, deck, activeBattlefield, audio, campaignLevel, run, engine, previousBest,
+        DefenseSetup(difficulty, deck, activeBattlefield, audio, campaignLevel, run, engine, previousBest, busy,
             onDeckChange = { updated ->
                 val required = when {
                     activeBattlefield.hasPool -> DefensePlant.LILYPAD
@@ -496,11 +486,11 @@ internal fun DefenseScreen(
                     HudPill(engine.battlefield.title, Color(0xFF34486B), Color.White)
                     HudPill("波 ${engine.attackWaveCount} · ${engine.elapsedMs / 60_000}:${(engine.elapsedMs / 1_000 % 60).toString().padStart(2, '0')}", Color(0xFF34486B), Color.White)
                 }
-                if (run?.planning == true) Button(onClick = {
+                if (run?.planning == true) GardenButton("出击", onClick = {
                     statusMessage = run.launchRequirement(engine) ?: if (run.launch(engine)) "已出击" else "请先完成当前题目"
                     statusTone = StarGold
                     actionRevision++
-                }, enabled = !paused && question == null) { Text("出击") }
+                }, enabled = !paused && question == null)
                 if (special?.actionOnly != true && run?.canShovel != false) Box(Modifier.width(64.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(9.dp))
                     .background(if (engine.shovelMode) StarGold else Color(0xFFE8F2E9))
                     .clickable(enabled = question == null && !paused) {
@@ -515,12 +505,9 @@ internal fun DefenseScreen(
                         maxLines = 1, softWrap = false,
                         modifier = Modifier.align(Alignment.Center))
                 }
-                Button(onClick = { paused = true }, enabled = !engine.finished && !paused,
-                    modifier = Modifier.heightIn(min = 44.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFC65A),
-                        disabledContainerColor = Color(0xFF68758B)), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 7.dp)) {
-                    Text("暂停", color = SpaceInk, fontWeight = FontWeight.Black,
-                        maxLines = 1, softWrap = false)
+                GardenButton("暂停", enabled = !engine.finished && !paused) {
+                    audio.tap()
+                    paused = true
                 }
             }
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -645,22 +632,28 @@ internal fun DefenseScreen(
                             actionRevision++
                         })
                     if (paused && !engine.finished) {
-                        Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(23.dp))
-                            .background(Color(0xFFF7F0D9)).border(3.dp, StarGold, RoundedCornerShape(23.dp))
-                            .verticalScroll(rememberScrollState()).padding(18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Ⅱ 战局已暂停", color = SpaceInk, fontSize = 24.sp, fontWeight = FontWeight.Black)
-                            Text("轨道、敌人和冷却均已停止", color = SpaceInk, fontSize = 13.sp)
-                            Button(enabled = !busy, onClick = { paused = false; statusMessage = "战局继续" }, colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
-                                Text("▶ 继续守护", color = SpaceInk)
+                        GardenPanel(Modifier.align(Alignment.Center).widthIn(max = 340.dp).fillMaxWidth()) {
+                            Text("Ⅱ 战局已暂停", color = SpaceInk, fontSize = 23.sp, lineHeight = 30.sp,
+                                fontWeight = FontWeight.Black)
+                            Text("敌人和植物冷却均已暂停", color = SpaceInk, fontSize = 13.sp,
+                                modifier = Modifier.padding(top = 3.dp, bottom = 11.dp))
+                            GardenButton("▶ 继续守护", Modifier.fillMaxWidth(), enabled = !busy) {
+                                audio.tap()
+                                paused = false
+                                statusMessage = "战局继续"
                             }
+                            Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(enabled = !busy, onClick = { guideZombieName = null; guidePlantName = null; guideOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34486B))) {
-                                    Text("📖 打开图鉴", color = Color.White)
+                                GardenButton("📖 打开图鉴", Modifier.weight(1f), primary = false, enabled = !busy) {
+                                    audio.tap()
+                                    guideZombieName = null
+                                    guidePlantName = null
+                                    guideOpen = true
                                 }
-                                Button(enabled = !busy, onClick = ::askToLeave,
-                                    colors = ButtonDefaults.buttonColors(containerColor = SpaceInk)) {
-                                    Text(if (busy) "保存中…" else "保存并退出", color = Color.White)
+                                GardenButton(if (busy) "保存中…" else "保存并退出", Modifier.weight(1f),
+                                    primary = false, enabled = !busy) {
+                                    audio.tap()
+                                    askToLeave()
                                 }
                             }
                         }
@@ -705,9 +698,7 @@ internal fun DefenseScreen(
                                 statusTone = StarGold; actionRevision++ })
                     }
                     if (engine.finished) {
-                        Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(24.dp))
-                            .background(Color(0xFFF7F0D9)).border(3.dp, StarGold, RoundedCornerShape(24.dp))
-                            .verticalScroll(rememberScrollState()).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        GardenPanel(Modifier.align(Alignment.Center).widthIn(max = 420.dp).fillMaxWidth()) {
                             Text(if (run != null) (if (engine.won) "挑战完成！" else "本局结束")
                                 else if (engine.won) "轨道守住了！" else "星球核心失守", color = SpaceInk,
                                 fontSize = 25.sp, fontWeight = FontWeight.Black)
@@ -725,45 +716,35 @@ internal fun DefenseScreen(
                             },
                                 color = SpaceInk, fontSize = 12.sp)
                             Spacer(Modifier.height(12.dp))
-                            if (gardenLevel != null) {
-                                val next = GardenLevels.get("${gardenLevel.mode.name}_${gardenLevel.number + 1}")
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (engine.won && next != null && GardenLevels.unlocked(next, records.cleared +
-                                            gardenLevel.key, BuildConfig.UNLOCK_DEFENSE_CAMPAIGN)) {
-                                        Button(onClick = { open(next.key) }) { Text("下一关") }
-                                    }
-                                    Button(onClick = { leaveRun(); flowPage = "SETUP" }) { Text("再来一局") }
-                                    Button(onClick = ::leaveRun) { Text("返回选关") }
+                            val next = when {
+                                !engine.won -> null
+                                gardenLevel != null -> GardenLevels.get("${gardenLevel.mode.name}_${gardenLevel.number + 1}")
+                                    ?.takeIf { GardenLevels.unlocked(it, records.cleared + gardenLevel.key,
+                                        BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) }?.key
+                                campaignLevel != null -> DefenseCampaign.level(campaignLevel.id + 1)?.let { campaignSlot(it.id) }
+                                else -> null
+                            }
+                            if (next != null) {
+                                GardenButton("下一关", Modifier.fillMaxWidth(), enabled = !busy) {
+                                    audio.tap()
+                                    open(next)
                                 }
-                            } else if (campaignLevel != null) {
-                                if (engine.won && campaignLevel.id < 50) {
-                                    Button(onClick = {
-                                        val nextLevel = DefenseCampaign.level(campaignLevel.id + 1) ?: return@Button
-                                        audio.tap()
-                                        open(campaignSlot(nextLevel.id))
-                                    }, modifier = Modifier.fillMaxWidth(),
-                                        colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
-                                        Text("下一关", color = SpaceInk, fontWeight = FontWeight.Black)
-                                    }
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GardenButton(if (gardenLevel != null) "再来一局" else "再守一局",
+                                    Modifier.weight(1f), primary = next == null, enabled = !busy) {
+                                    audio.tap()
+                                    leaveRun()
+                                    flowPage = "SETUP"
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { leaveRun(); flowPage = "SETUP" },
-                                        colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
-                                        Text("再守一局", color = SpaceInk)
-                                    }
-                                    Button(onClick = ::leaveRun, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34486B))) {
-                                        Text("返回关卡地图", color = Color.White)
-                                    }
-                                }
-                            } else {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { leaveRun(); flowPage = "SETUP" },
-                                        colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
-                                        Text("再守一局", color = SpaceInk)
-                                    }
-                                    Button(onClick = ::leaveRun, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34486B))) {
-                                        Text("返回模式选择", color = Color.White)
-                                    }
+                                GardenButton(when {
+                                    gardenLevel != null -> "返回选关"
+                                    campaignLevel != null -> "返回关卡地图"
+                                    else -> "返回模式选择"
+                                }, Modifier.weight(1f), primary = false, enabled = !busy) {
+                                    audio.tap()
+                                    leaveRun()
                                 }
                             }
                         }
@@ -883,7 +864,7 @@ private fun SurvivalPreview(run: GardenRun) {
 @Composable
 private fun DefenseSetup(
     difficulty: DefenseDifficulty, deck: List<DefensePlant>, battlefield: DefenseBattlefield,
-    audio: AudioDirector, campaignLevel: DefenseCampaignLevel?, run: GardenRun?, engine: DefenseEngine, previousBest: Int,
+    audio: AudioDirector, campaignLevel: DefenseCampaignLevel?, run: GardenRun?, engine: DefenseEngine, previousBest: Int, busy: Boolean,
     onDeckChange: (List<DefensePlant>) -> Unit,
     onBattlefield: (DefenseBattlefield) -> Unit, onDifficulty: (DefenseDifficulty) -> Unit,
     onBack: () -> Unit, onGuide: () -> Unit, onStart: () -> Unit
@@ -953,7 +934,7 @@ private fun DefenseSetup(
                     PlantPortrait(plant, Modifier.size(29.dp))
                     Text(plant.title, color = if (inDeck) SpaceInk else Color.White,
                         fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 11.sp)
-                    Text(if (plant == DefensePlant.IMITATER) "按复制对象收费" else "${plant.cost} 阳光",
+                    Text(if (plant == DefensePlant.IMITATER) "战斗中选复制对象" else "${plant.cost} 阳光",
                         color = if (inDeck) SpaceInk else Color(0xFFD5E3F4), fontSize = 8.sp, lineHeight = 10.sp)
                 }
             }
@@ -998,16 +979,16 @@ private fun DefenseSetup(
                     }
                 }
             }
-            Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF425477))) {
-                Text(if (run?.resting == true) "保存并退出" else "返回")
-            }
-            Button(onClick = onStart, colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
-                Text(when {
-                    run?.resting == true -> "继续第 ${run.nextFlag} ${run.unitLabel}"
-                    run != null -> "开始挑战"
-                    else -> "开始守护"
-                }, color = SpaceInk, fontWeight = FontWeight.Bold)
-            }
+            GardenButton(when {
+                run?.resting != true -> "返回"
+                busy -> "保存中…"
+                else -> "保存并退出"
+            }, primary = false, enabled = !busy) { audio.tap(); onBack() }
+            GardenButton(when {
+                run?.resting == true -> "继续第 ${run.nextFlag} ${run.unitLabel}"
+                run != null -> "开始挑战"
+                else -> "开始守护"
+            }, enabled = !busy, onClick = onStart)
         }
     }
 }
@@ -1079,10 +1060,7 @@ private fun DefenseBoard(
                     onTapCell(pointerRow, pointerCol)
                     return@detectTapGestures
                 }
-                if (enabled && (engine.cobTargeting != null ||
-                        engine.selected == null && !engine.shovelMode && engine.plants.any {
-                            it.type == DefensePlant.COB && it.row == pointerRow && it.occupiesColumn(pointerCol)
-                        })) {
+                if (enabled && engine.cobTargeting != null) {
                     onTapCell(pointerRow, pointerCol)
                     return@detectTapGestures
                 }
@@ -1091,6 +1069,12 @@ private fun DefenseBoard(
                         kotlin.math.abs(point.y - ((it.row + .15f + it.progress.coerceIn(0f, 1f) * .35f) * cellH +
                             engine.battlefield.roofSurfaceOffset(it.col + .5f, cellH))) < cellH * .43f
                 } else null
+                if (enabled && star == null && engine.selected == null && !engine.shovelMode && engine.plants.any {
+                        it.type == DefensePlant.COB && it.row == pointerRow && it.occupiesColumn(pointerCol)
+                    }) {
+                    onTapCell(pointerRow, pointerCol)
+                    return@detectTapGestures
+                }
                 val zombie = if (enabled && star == null && engine.selected == null && !engine.shovelMode) engine.zombies.lastOrNull {
                     !it.underground && it.mowerCrushedMs == 0L && it.swallowedMs == 0L &&
                         !engine.isFogged(it.row, it.x.toInt().coerceIn(0, 8)) &&
@@ -1177,12 +1161,19 @@ private fun DefenseBoard(
                     Offset(left + cellW * .76f, top + cellH * .7f),
                     Offset(left + cellW * .81f, top + cellH * .59f), strokeWidth = 1f)
             }
-            if ((r to c) in engine.craters) {
-                drawRoundRect(Color(0xB34E3D45), Offset(left + 1, top + 1),
-                    androidx.compose.ui.geometry.Size(cellW - 2, cellH - 2),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(7f))
-                drawLine(Color(0xFF322B32), Offset(left + cellW * .25f, top + cellH * .35f),
-                    Offset(left + cellW * .68f, top + cellH * .66f), strokeWidth = 2f)
+            engine.craters[r to c]?.let { expires ->
+                val remaining = ((expires - engine.elapsedMs).toFloat() / DOOM_CRATER_MS).coerceIn(0f, 1f)
+                val center = Offset(left + cellW * .5f, top + cellH * .56f)
+                val rx = cellW * (.26f + .15f * remaining)
+                val ry = cellH * (.17f + .14f * remaining)
+                val rim = if (isWater) Color(0xFF70CFDC) else Color(0xFFC59666)
+                drawOval(rim, center - Offset(rx, ry), Size(rx * 2, ry * 2))
+                drawOval(if (isWater) Color(0xFF155168) else Color(0xFF644337),
+                    center - Offset(rx * .92f, ry * .93f), Size(rx * 1.84f, ry * 1.65f))
+                drawOval(if (isWater) Color(0xFF12364D) else Color(0xFF392B36),
+                    center - Offset(rx * .72f, ry * .32f), Size(rx * 1.44f, ry * .9f))
+                drawArc(StarGold, -90f, 360f * remaining, false,
+                    center - Offset(rx, ry), Size(2 * rx, 2 * ry), style = Stroke(cellH * .028f))
             }
             if (focusedCell == (r to c)) drawRoundRect(StarGold.copy(alpha = .32f),
                 Offset(left + 2, top + 2), androidx.compose.ui.geometry.Size(cellW - 4, cellH - 4),
@@ -1282,6 +1273,7 @@ private fun DefenseBoard(
                 }
                 1 -> {
                     plantedCells = plantedCells or cell
+                    if (plant.type == DefensePlant.COB) plantedCells = plantedCells or (cell shl 1)
                     if (plant.type == DefensePlant.CATTAIL) padCells = padCells or cell
                 }
                 2 -> protectedCells = protectedCells or cell
@@ -1302,7 +1294,7 @@ private fun DefenseBoard(
                 1 -> protectedCells and cell != 0L
                 else -> false
             }
-            drawPlant(plant, cellW, cellH, frame, field.roofSurfaceOffset(plant.col + .5f, cellH) + stackY,
+            drawPlant(plant, cellW, cellH, frame, field.roofSurfaceOffset(plant.centerColumn, cellH) + stackY,
                 showHealth = !covered, enclosesPlant = layer == 2 && plantedCells and cell != 0L)
         }
         engine.shots.forEach { shot ->
@@ -1659,7 +1651,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlant(
 ) {
     val jump = if (plant.type == DefensePlant.SQUASH && plant.activated)
         .22f * (plant.attackMs / 420f).coerceIn(0f, 1f) else 0f
-    val center = Offset((plant.col + .5f) * cellW, (plant.row + .53f - jump) * cellH + surfaceYOffset)
+    val center = Offset(plant.centerColumn * cellW, (plant.row + .53f - jump) * cellH + surfaceYOffset)
     val pop = if (plant.type == DefensePlant.CHERRY)
         .42f + .78f * (plant.elapsedMs / CHERRY_FUSE_MS.toFloat()).coerceIn(0f, 1f) else 1f
     val radius = min(cellW, cellH) * BATTLE_PLANT_RADIUS * pop

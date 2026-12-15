@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -22,12 +23,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
+
+// Settings controls, focus indicators and button ripples share the planet palette.
+private val PlanetColors = lightColorScheme(
+    primary = Color(0xFF3466A8), onPrimary = Color.White,
+    primaryContainer = Color(0xFFDDEBFF), onPrimaryContainer = Color(0xFF294369),
+    secondary = Color(0xFF435E85), secondaryContainer = Color(0xFFD8E7FC),
+    onSecondaryContainer = Color(0xFF294369), onSurface = Color(0xFF294369),
+    surfaceVariant = Color(0xFFE6EFF9), onSurfaceVariant = Color(0xFF435E85),
+    surfaceContainerHighest = Color(0xFFDDE8F4), outline = Color(0xFF637D9E)
+)
 
 class MainActivity : ComponentActivity() {
     private var defenseFullscreen = false
@@ -38,7 +50,7 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.rgb(111, 209, 248)
         @Suppress("DEPRECATION")
         window.navigationBarColor = android.graphics.Color.rgb(255, 246, 226)
-        setContent { MaterialTheme { PrivacyNotice { MathPlanetApp() } } }
+        setContent { MaterialTheme(colorScheme = PlanetColors) { PrivacyNotice { MathPlanetApp() } } }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

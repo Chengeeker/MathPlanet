@@ -22,8 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -144,7 +142,7 @@ fun SettingsScreen(
                         ComplexitySection(edit, audio, { n -> edit = edit.copy(terms = n) }, { n -> edit = edit.copy(roundLength = n) })
                         Spacer(Modifier.height(12.dp))
                         AudioSection(edit, audio, { update(it) }, onPreviewAudio)
-                        TextButton(onClick = { showPrivacyPolicy = true }) { Text("隐私政策") }
+                        SmallPill("隐私政策") { audio.tap(); showPrivacyPolicy = true }
                         Spacer(Modifier.height(10.dp))
                     }
                 }
@@ -189,7 +187,7 @@ fun SettingsScreen(
                     ComplexitySection(edit, audio, { n -> edit = edit.copy(terms = n) }, { n -> edit = edit.copy(roundLength = n) })
                     Spacer(Modifier.height(13.dp))
                     AudioSection(edit, audio, { update(it) }, onPreviewAudio)
-                    TextButton(onClick = { showPrivacyPolicy = true }) { Text("隐私政策") }
+                    SmallPill("隐私政策") { audio.tap(); showPrivacyPolicy = true }
                     Spacer(Modifier.height(13.dp))
                 }
                 Spacer(Modifier.height(11.dp))

@@ -68,7 +68,8 @@ internal data class BattleCheckpoint(
         val buffer = ByteArrayOutputStream(8192)
         BattleWriter(buffer).apply {
             writeInt(MAGIC)
-            writeInt(FORMAT)
+            // The duration is the only new field. Ordinary saves still round-trip through v2.
+            writeInt(if (game.craters.isEmpty()) 2 else FORMAT)
             writeUTF(game.slot)
             enum(game.battlefield)
             enumOrNull(game.special?.rule)
@@ -85,7 +86,7 @@ internal data class BattleCheckpoint(
     companion object {
         private const val MAGIC = 0x4D504253
         // Independent of versionCode. Preserve this reader when adding a new layout.
-        private const val FORMAT = 2
+        private const val FORMAT = 3
         const val MAX_BYTES = 2 * 1024 * 1024
 
         fun decode(slot: String, bytes: ByteArray): BattleCheckpoint {
@@ -108,7 +109,7 @@ internal data class BattleCheckpoint(
                 require(deck.size <= DefensePlant.entries.size && deck.distinct() == deck)
                 val best = readInt()
                 require(best >= 0)
-                game.restore(this)
+                game.restore(this, format)
                 if (format >= 2) game.question?.let {
                     it.draft = readUTF()
                     require(it.draft.length <= AnswerExpression.MAX_LENGTH)
