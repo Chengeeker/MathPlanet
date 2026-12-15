@@ -65,6 +65,63 @@ internal class GardenArcade(private val level: GardenLevel, private val random: 
         else -> emptyList()
     }
 
+    fun save(out: BattleWriter) = with(out) {
+        writeLong(nextCardAt)
+        writeInt(issued)
+        writeInt(spawns)
+        writeInt(spins)
+        writeInt(points)
+        writeBoolean(trophy)
+        items(reels) { enum(it) }
+        enumOrNull(reelPrize)
+        writeLong(reelsUntil)
+        items(seeds) {
+            writeInt(it.row)
+            writeInt(it.col)
+            enum(it.type)
+            writeLong(it.at)
+        }
+        items(fish) {
+            writeInt(it.row)
+            writeInt(it.phase)
+            writeLong(it.born)
+            writeLong(it.fed)
+            writeLong(it.nextBubble)
+            writeBoolean(it.bubble)
+        }
+        match?.save(out)
+    }
+
+    fun restore(input: BattleReader) = with(input) {
+        nextCardAt = readLong()
+        issued = readInt()
+        spawns = readInt()
+        spins = readInt()
+        points = readInt()
+        trophy = readBoolean()
+        require(issued >= 0 && spawns >= 0 && spins >= 0 && points >= 0)
+        reels = items { enum<DefensePlant>() }
+        reelPrize = enumOrNull<DefensePlant>()
+        reelsUntil = readLong()
+        require(reels.isEmpty() || reels.size == 3)
+        seeds.clear()
+        seeds.addAll(items {
+            SeedDrop(readInt(), readInt(), enum<DefensePlant>(), readLong()).also {
+                require(it.row in 0 until level.field.rowCount && it.col in 0..8)
+            }
+        })
+        fish.clear()
+        fish.addAll(items {
+            GardenFish(readInt(), readInt(), readLong()).also {
+                require(it.row in 0 until level.field.rowCount)
+                it.fed = readLong()
+                it.nextBubble = readLong()
+                it.bubble = readBoolean()
+            }
+        })
+        match?.restore(input)
+    }
+
     private fun toolCards(): List<SupplyCard> {
         fun tool(type: GardenTool, price: Int = 0) = SupplyCard(PEA, 0L, type, price = price)
         return when (task) {

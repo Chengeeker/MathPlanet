@@ -319,7 +319,7 @@ internal data class DefenseQuestion(
 )
 
 internal class DefenseEngine(
-    private val random: Random = Random.Default,
+    private val random: Random = BattleRandom(),
     val battlefield: DefenseBattlefield = DefenseBattlefield.LAWN_POOL,
     val campaignLevel: DefenseCampaignLevel? = null,
     val gardenLevel: GardenLevel? = null
@@ -412,6 +412,125 @@ internal class DefenseEngine(
     private var bossSpawned = false
     private val triggeredCampaignEvents = mutableSetOf<Int>()
     private val mowerSpawnBlockedUntilMs = mutableMapOf<Int, Long>()
+
+    // Timers use battle time only. Time spent outside the app never advances a wave.
+    fun save(out: BattleWriter) = with(out) {
+        writeLong((random as? BattleRandom)?.state ?: 0L)
+        writeLong(elapsedMs)
+        writeLong(nextId)
+        writeInt(sun)
+        writeInt(lives)
+        writeInt(answeredCorrectly)
+        writeInt(answeredIncorrectly)
+        writeInt(lastAutoPickupAward)
+        writeInt(collectedStars)
+        writeInt(autoPickupCharges)
+        writeLong(sunMs)
+        writeInt(regularSunsSinceLarge)
+        writeBoolean(nextLargeSunChallengeUsesRange)
+        writeLong(fogClearedUntilMs)
+        writeLong(spawnMs)
+        writeInt(threatWave)
+        writeInt(threatUsed)
+        writeInt(spawnGroups)
+        writeInt(normalSpawnedGroups)
+        writeInt(nextFlagWaveIndex)
+        items(pendingFlagWave) { enumOrNull(it) }
+        writeLong(nextFlagUnitAtMs)
+        enum(currentDifficulty)
+        writeBoolean(bossSpawned)
+        items(triggeredCampaignEvents) { writeInt(it) }
+        items(mowerRows) { writeInt(it) }
+        items(mowerSpawnBlockedUntilMs.entries) { writeInt(it.key); writeLong(it.value) }
+        items(craters) { writeInt(it.first); writeInt(it.second) }
+        items(gravestones) { writeInt(it.first); writeInt(it.second) }
+        items(iceTrails.entries) { writeInt(it.key.first); writeInt(it.key.second); writeLong(it.value) }
+        items(readyAt.entries) { enum(it.key); writeLong(it.value) }
+        items(plants) { plant(it) }
+        items(zombies) { zombie(it) }
+        items(shots) { shot(it) }
+        items(stars) { star(it) }
+        items(zombieShots) { zombieShot(it) }
+        items(graftPeas) { graftPea(it) }
+        items(explosions) {
+            writeInt(it.row); writeFloat(it.x); writeLong(it.remainingMs); writeLong(it.durationMs)
+            writeFloat(it.radiusCells); enum(it.kind); writeInt(it.endRow); writeFloat(it.endX)
+        }
+        enumOrNull(selected)
+        enumOrNull(imitaterTarget)
+        writeBoolean(shovelMode)
+        writeInt(plants.indexOfFirst { it === cobTargeting })
+        garden?.save(this)
+        special?.save(this)
+        optional(question) { q ->
+            val index = q.card?.let { checkNotNull(special).cards.indexOf(it).also { i -> require(i >= 0) } }
+            writeInt(index ?: -1)
+            if (index == null) problem(q.problem)
+            writeLong(q.starId); writeInt(q.row); writeInt(q.col); writeFloat(q.dropProgress)
+            writeInt(q.value); writeBoolean(q.largeSun); optional(q.challengeHint) { writeUTF(it) }
+        }
+    }
+
+    // Restore a newly constructed engine directly. start() would issue the opening supplies twice.
+    fun restore(input: BattleReader) = with(input) {
+        (random as BattleRandom).state = readLong()
+        elapsedMs = readLong()
+        nextId = readLong()
+        sun = readInt()
+        lives = readInt()
+        answeredCorrectly = readInt()
+        answeredIncorrectly = readInt()
+        lastAutoPickupAward = readInt()
+        collectedStars = readInt()
+        autoPickupCharges = readInt()
+        sunMs = readLong()
+        regularSunsSinceLarge = readInt()
+        nextLargeSunChallengeUsesRange = readBoolean()
+        fogClearedUntilMs = readLong()
+        spawnMs = readLong()
+        threatWave = readInt()
+        threatUsed = readInt()
+        spawnGroups = readInt()
+        normalSpawnedGroups = readInt()
+        nextFlagWaveIndex = readInt()
+        pendingFlagWave.addAll(items { enumOrNull<ZombieKind>() })
+        nextFlagUnitAtMs = readLong()
+        currentDifficulty = enum()
+        bossSpawned = readBoolean()
+        triggeredCampaignEvents.addAll(items { readInt() })
+        mowerRows.clear()
+        mowerRows.addAll(items { readInt() })
+        mowerSpawnBlockedUntilMs.putAll(items { readInt() to readLong() })
+        craters.addAll(items { readInt() to readInt() })
+        gravestones.addAll(items { readInt() to readInt() })
+        iceTrails.putAll(items { (readInt() to readInt()) to readLong() })
+        readyAt.putAll(items { enum<DefensePlant>() to readLong() })
+        plants.addAll(items { plant() })
+        zombies.addAll(items { zombie() })
+        shots.addAll(items { shot() })
+        stars.addAll(items { star() })
+        zombieShots.addAll(items { zombieShot() })
+        graftPeas.addAll(items { graftPea() })
+        explosions.addAll(items {
+            DefenseExplosion(readInt(), readFloat(), readLong(), readLong(), readFloat(), enum(), readInt(), readFloat())
+        })
+        selected = enumOrNull<DefensePlant>()
+        imitaterTarget = enumOrNull<DefensePlant>()
+        shovelMode = readBoolean()
+        cobTargeting = readInt().takeUnless { it == -1 }?.let { plants[it] }
+        garden?.restore(this)
+        special?.restore(this)
+        question = optional {
+            val card = readInt().takeUnless { it == -1 }?.let { checkNotNull(special).cards[it] }
+            val pending = if (card == null) problem() else checkNotNull(card.problem)
+            DefenseQuestion(pending, readLong(), readInt(), readInt(), readFloat(), readInt(),
+                readBoolean(), optional { readUTF() }, card)
+        }
+        val rows = 0 until battlefield.rowCount
+        require(elapsedMs >= 0 && lives in 1..5 && nextId > 0 && mowerRows.all { it in rows })
+        require(plants.all { it.row in rows && it.col in 0..8 })
+        require(zombies.all { it.row in rows && it.x.isFinite() })
+    }
 
     private fun initialMowerRows(): Set<Int> = activeSpawnRows().toSet()
 

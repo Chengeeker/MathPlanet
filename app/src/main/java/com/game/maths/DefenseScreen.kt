@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -71,6 +72,7 @@ import kotlin.math.min
 import kotlin.math.atan2
 import kotlin.math.sin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val SpaceInk = Color(0xFF253453)
 private val SpaceNight = Color(0xFF17223F)
@@ -112,21 +114,31 @@ internal fun DefenseScreen(
         mutableStateOf((DefensePlant.entries.take(7) + DefensePlant.LILYPAD).joinToString(",") { it.name })
     }
     var battlefield by rememberSaveable { mutableStateOf(DefenseBattlefield.LAWN_POOL) }
-    var flowPage by rememberSaveable { mutableStateOf("MODES") }
+    var flowPage by remember { mutableStateOf("MODES") }
     var campaignLevelId by rememberSaveable { mutableIntStateOf(0) }
     var gardenMode by rememberSaveable { mutableStateOf(GardenMode.MINI) }
     var gardenKey by rememberSaveable { mutableStateOf("") }
     val gardenLevel = remember(gardenKey) { GardenLevels.get(gardenKey) }
     val records = remember(context) { GardenProgress(context) }
+    val store = remember(context) {
+        BattleStore(context.filesDir.resolve(if (BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) "battles_lab" else "battles"))
+    }
+    val scope = rememberCoroutineScope()
+    var saves by remember { mutableStateOf(emptyList<String>()) }
+    var loaded by remember { mutableStateOf<BattleCheckpoint?>(null) }
+    var pending by remember { mutableStateOf<PendingBattle?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf(false) }
     val mapPage = if (gardenLevel != null) "GARDEN" else if (campaignLevelId > 0) "CAMPAIGN" else "MODES"
     val deck = remember(deckNames) {
         deckNames.split(',').mapNotNull { name -> DefensePlant.entries.firstOrNull { it.name == name } }
     }
     val campaignLevel = remember(campaignLevelId) { DefenseCampaign.level(campaignLevelId) }
     val battleDeck = deck
-    var started by rememberSaveable { mutableStateOf(false) }
-    var paused by rememberSaveable { mutableStateOf(false) }
-    var guideOpen by rememberSaveable { mutableStateOf(false) }
+    // A recreated activity must not start a fresh game from an old "started" flag.
+    var started by remember { mutableStateOf(false) }
+    var paused by remember { mutableStateOf(false) }
+    var guideOpen by remember { mutableStateOf(false) }
     var guideZombieName by rememberSaveable { mutableStateOf<String?>(null) }
     var guidePlantName by rememberSaveable { mutableStateOf<String?>(null) }
     var statusMessage by rememberSaveable { mutableStateOf("先选左侧植物，再点空格种下") }
@@ -136,28 +148,63 @@ internal fun DefenseScreen(
     var hudRevision by remember { mutableIntStateOf(0) }
     val boardFrame = remember { mutableIntStateOf(0) }
     val activeBattlefield = gardenLevel?.field ?: campaignLevel?.battlefield ?: battlefield
-    val engine = remember(activeBattlefield, campaignLevel?.id, gardenKey) {
-        DefenseEngine(battlefield = activeBattlefield, campaignLevel = campaignLevel, gardenLevel = gardenLevel)
-            .also { if (started) it.start() }
+    val engine = remember(activeBattlefield, campaignLevel?.id, gardenKey, loaded) {
+        loaded?.game ?: DefenseEngine(battlefield = activeBattlefield, campaignLevel = campaignLevel, gardenLevel = gardenLevel)
     }
     @Suppress("UNUSED_VARIABLE") val actionFrame = actionRevision
     val cardElapsedMs = remember(engine, hudRevision) { engine.elapsedMs }
     val run = engine.garden
     val resting = run?.resting == true
     // Snapshot the record at the start of this run, before completed boards are persisted.
-    val previousBest = remember(run) { gardenLevel?.takeIf { it.endless }?.let(records::best) ?: 0 }
-    var confirmExit by remember(run) { mutableStateOf(false) }
+    val previousBest = remember(run) { loaded?.previousBest ?: gardenLevel?.takeIf { it.endless }?.let(records::best) ?: 0 }
     var milestone by remember(run) { mutableStateOf("") }
+    fun accessible(slot: String): Boolean {
+        val garden = GardenLevels.get(slot)
+        if (garden != null) return GardenLevels.unlocked(garden, records.cleared, BuildConfig.UNLOCK_DEFENSE_CAMPAIGN)
+        return slot == FREE_BATTLE || (slot.startsWith("CAMPAIGN_") &&
+            slot.substringAfter('_').toIntOrNull()?.let { it in 1..DefenseCampaignProgress.unlockedThrough(context) } == true)
+    }
+    LaunchedEffect(started, flowPage) {
+        if (!started) saves = store.slots().await().getOrNull().orEmpty().filter(::accessible)
+    }
     fun leaveRun() {
         if (gardenLevel != null && run != null) records.record(gardenLevel, run.completed, engine.won)
         started = false
         paused = false
         focusedCell = null
+        loaded = null
         engine.reset()
         flowPage = mapPage
     }
+    fun saveBattle(exit: Boolean) {
+        if (!started || engine.finished || busy) return
+        val snapshot = try {
+            BattleCheckpoint(engine, deck, difficulty, previousBest).encode()
+        } catch (_: Exception) {
+            saveError = true
+            paused = !resting
+            return
+        }
+        if (exit) busy = true
+        val write = store.write(engine.slot, snapshot)
+        scope.launch {
+            val result = write.await()
+            if (exit) busy = false
+            if (result.isFailure) {
+                paused = !resting
+                saveError = true
+            } else if (exit) leaveRun()
+        }
+    }
+    if (started && !engine.finished) {
+        BattleAutosave(engine, deck, actionRevision, paused,
+            onBackground = { if (!resting) paused = true }, save = { if (!saveError) saveBattle(false) })
+    }
+    LaunchedEffect(engine, engine.finished) {
+        if (engine.finished) store.remove(engine.slot)
+    }
     fun askToLeave() {
-        if (gardenLevel?.endless == true && !engine.finished) confirmExit = true else leaveRun()
+        if (engine.finished) leaveRun() else saveBattle(true)
     }
     var inspected by remember(engine) { mutableStateOf<DefenseZombieUnit?>(null) }
     var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -171,26 +218,27 @@ internal fun DefenseScreen(
         flowPage = mapPage
     }
     BackHandler(enabled = started && !guideOpen) {
+        if (busy) return@BackHandler
         if (engine.finished || resting) {
             askToLeave()
             return@BackHandler
         }
-        if (engine.question?.card != null) {
+        if (!paused && engine.question?.card != null) {
             engine.abandonQuestion()
             statusMessage = "卡片保留，点卡可继续原题"
             actionRevision++
             return@BackHandler
         }
         paused = !paused
-        statusMessage = if (paused) "已暂停，可继续、查看图鉴或返回准备" else "战局继续"
+        statusMessage = if (paused) "已暂停，可继续、查看图鉴或保存退出" else "战局继续"
     }
-    if (confirmExit && run != null) {
+    if (saveError) {
         AlertDialog(
-            onDismissRequest = { confirmExit = false },
-            title = { Text("结束这次挑战？") },
-            text = { Text("已完成 ${run.completed} ${run.unitLabel}。保留最高纪录，下一局从第 1 ${run.unitLabel}开始。") },
-            confirmButton = { TextButton(onClick = { confirmExit = false; leaveRun() }) { Text("结束本局") } },
-            dismissButton = { Button(onClick = { confirmExit = false }) { Text("继续挑战") } }
+            onDismissRequest = { saveError = false },
+            title = { Text("这次进度未保存") },
+            text = { Text("战局仍在。请检查手机剩余空间，稍后再试。") },
+            confirmButton = { Button(onClick = { saveError = false; saveBattle(false) }) { Text("重试保存") } },
+            dismissButton = { TextButton(onClick = { saveError = false }) { Text("返回战局") } }
         )
     }
     LaunchedEffect(milestone) {
@@ -258,46 +306,72 @@ internal fun DefenseScreen(
             records.record(gardenLevel, run.completed, engine.won)
     }
 
-    fun prepareGarden(level: GardenLevel) {
-        gardenKey = level.key
-        campaignLevelId = 0
-        deckNames = level.deck.distinct().joinToString(",") { it.name }
+    fun enter(slot: String, saved: BattleCheckpoint? = null) {
+        val garden = GardenLevels.get(slot)
+        val adventure = slot.removePrefix("CAMPAIGN_").toIntOrNull()?.let(DefenseCampaign::level)
+        loaded = saved
+        gardenKey = garden?.key.orEmpty()
+        if (garden != null) gardenMode = garden.mode
+        campaignLevelId = adventure?.id ?: 0
+        if (saved != null) {
+            battlefield = saved.game.battlefield
+            difficulty = saved.difficulty
+        } else difficulty = DefensePreferences.load(context)
+        val cards = saved?.deck ?: garden?.deck ?: adventure?.let(DefenseCampaign::defaultDeck)
+            ?: (DefensePlant.entries.take(7) + DefensePlant.LILYPAD)
+        deckNames = cards.distinct().joinToString(",") { it.name }
         flowPage = "SETUP"
-        started = false
+        started = saved != null
         paused = false
         focusedCell = null
+        pending = null
+        statusMessage = if (saved != null) "已恢复上次进度" else ""
+        statusTone = OrbitMint
+        actionRevision++
+    }
+    fun open(slot: String) {
+        if (busy || pending != null || !accessible(slot)) return
+        busy = true
+        val from = flowPage
+        scope.launch {
+            val result = store.read(slot).await()
+            busy = false
+            if (from != flowPage) return@launch
+            val bytes = result.getOrNull()
+            if (result.isSuccess && bytes == null) enter(slot)
+            else pending = PendingBattle(slot, bytes?.let {
+                try { BattleCheckpoint.decode(slot, it) } catch (_: Exception) { null }
+            })
+        }
+    }
+    pending?.let { choice ->
+        ResumeDialog(choice, onResume = { enter(choice.slot, it) },
+            onRestart = { enter(choice.slot) }, onDismiss = { pending = null })
     }
 
     if (flowPage == "MODES") {
         DefenseModeMenu(
             audio = audio,
+            recent = saves.firstOrNull(),
+            onResume = ::open,
             onAdventure = { audio.tap(); gardenKey = ""; flowPage = "CAMPAIGN" },
             onGarden = { gardenMode = it; flowPage = "GARDEN" },
-            onFreeBattle = {
-                gardenKey = ""
-                campaignLevelId = 0
-                deckNames = (DefensePlant.entries.take(7) + DefensePlant.LILYPAD)
-                    .joinToString(",") { it.name }
-                flowPage = "SETUP"
-            },
+            onFreeBattle = { open(FREE_BATTLE) },
             onBack = onBack
         )
         return
     }
     if (flowPage == "GARDEN") {
-        GardenMap(gardenMode, records, gardenKey, audio, onBack = { flowPage = "MODES" },
-            onOpen = { prepareGarden(it) })
+        GardenMap(gardenMode, records, gardenKey, saves, audio, onBack = { flowPage = "MODES" },
+            onOpen = { open(it.key) })
         return
     }
     if (flowPage == "CAMPAIGN") {
         DefenseCampaignMap(
             audio = audio,
+            saves = saves,
             onBack = { flowPage = "MODES" },
-            onStartLevel = { level ->
-                campaignLevelId = level.id
-                deckNames = DefenseCampaign.defaultDeck(level).joinToString(",") { it.name }
-                flowPage = "SETUP"
-            }
+            onStartLevel = { open(campaignSlot(it.id)) }
         )
         return
     }
@@ -328,7 +402,7 @@ internal fun DefenseScreen(
         },
             onBack = { if (resting) askToLeave() else flowPage = mapPage },
             onGuide = { guideOpen = true }, onStart = {
-                if (started && engine.garden?.resting != true) return@DefenseSetup
+                if (busy || (started && engine.garden?.resting != true)) return@DefenseSetup
                 if (resting) run?.resume(engine) else engine.start()
                 started = true
                 focusedCell = null
@@ -417,7 +491,7 @@ internal fun DefenseScreen(
                         maxLines = 1, softWrap = false,
                         modifier = Modifier.align(Alignment.Center))
                 }
-                Button(onClick = { paused = true }, enabled = question == null,
+                Button(onClick = { paused = true }, enabled = !engine.finished && !paused,
                     modifier = Modifier.heightIn(min = 44.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFC65A),
                         disabledContainerColor = Color(0xFF68758B)), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 7.dp)) {
@@ -547,34 +621,28 @@ internal fun DefenseScreen(
                             }
                             actionRevision++
                         })
-                    if (paused && question == null && !engine.finished) {
+                    if (paused && !engine.finished) {
                         Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(23.dp))
                             .background(Color(0xFFF7F0D9)).border(3.dp, StarGold, RoundedCornerShape(23.dp))
                             .verticalScroll(rememberScrollState()).padding(18.dp),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Ⅱ 战局已暂停", color = SpaceInk, fontSize = 24.sp, fontWeight = FontWeight.Black)
                             Text("轨道、敌人和冷却均已停止", color = SpaceInk, fontSize = 13.sp)
-                            Button(onClick = { paused = false; statusMessage = "战局继续" }, colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
+                            Button(enabled = !busy, onClick = { paused = false; statusMessage = "战局继续" }, colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
                                 Text("▶ 继续守护", color = SpaceInk)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { guideZombieName = null; guidePlantName = null; guideOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34486B))) {
+                                Button(enabled = !busy, onClick = { guideZombieName = null; guidePlantName = null; guideOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34486B))) {
                                     Text("📖 打开图鉴", color = Color.White)
                                 }
-                                Button(onClick = {
-                                    if (gardenLevel?.endless == true) askToLeave() else {
-                                        engine.reset()
-                                        paused = false
-                                        started = false
-                                    }
-                                },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A7891))) {
-                                    Text(if (gardenLevel?.endless == true) "结束本局" else "返回准备", color = Color.White)
+                                Button(enabled = !busy, onClick = ::askToLeave,
+                                    colors = ButtonDefaults.buttonColors(containerColor = SpaceInk)) {
+                                    Text(if (busy) "保存中…" else "保存并退出", color = Color.White)
                                 }
                             }
                         }
                     }
-                    if (question != null) {
+                    if (question != null && !paused) {
                         DefenseQuestionPanel(question.problem, question.value, difficulty, settings.answerMode,
                             question.largeSun, question.challengeHint,
                             cardName = question.card?.let { it.label(checkNotNull(special).rule) },
@@ -638,50 +706,38 @@ internal fun DefenseScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     if (engine.won && next != null && GardenLevels.unlocked(next, records.cleared +
                                             gardenLevel.key, BuildConfig.UNLOCK_DEFENSE_CAMPAIGN)) {
-                                        Button(onClick = { prepareGarden(next) }) { Text("下一关") }
+                                        Button(onClick = { open(next.key) }) { Text("下一关") }
                                     }
-                                    Button(onClick = { engine.reset(); started = false; paused = false }) { Text("再来一局") }
-                                    Button(onClick = {
-                                        engine.reset(); started = false; paused = false; flowPage = "GARDEN"
-                                    }) { Text("返回选关") }
+                                    Button(onClick = { leaveRun(); flowPage = "SETUP" }) { Text("再来一局") }
+                                    Button(onClick = ::leaveRun) { Text("返回选关") }
                                 }
                             } else if (campaignLevel != null) {
                                 if (engine.won && campaignLevel.id < 50) {
                                     Button(onClick = {
                                         val nextLevel = DefenseCampaign.level(campaignLevel.id + 1) ?: return@Button
                                         audio.tap()
-                                        campaignLevelId = nextLevel.id
-                                        deckNames = DefenseCampaign.defaultDeck(nextLevel).joinToString(",") { it.name }
-                                        started = false
-                                        paused = false
-                                        flowPage = "SETUP"
+                                        open(campaignSlot(nextLevel.id))
                                     }, modifier = Modifier.fillMaxWidth(),
                                         colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
                                         Text("下一关", color = SpaceInk, fontWeight = FontWeight.Black)
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { engine.reset(); started = false; paused = false },
+                                    Button(onClick = { leaveRun(); flowPage = "SETUP" },
                                         colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
                                         Text("再守一局", color = SpaceInk)
                                     }
-                                    Button(onClick = {
-                                        engine.reset(); started = false; paused = false
-                                        flowPage = "CAMPAIGN"
-                                    }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34486B))) {
+                                    Button(onClick = ::leaveRun, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34486B))) {
                                         Text("返回关卡地图", color = Color.White)
                                     }
                                 }
                             } else {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { engine.reset(); started = false; paused = false },
+                                    Button(onClick = { leaveRun(); flowPage = "SETUP" },
                                         colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
                                         Text("再守一局", color = SpaceInk)
                                     }
-                                    Button(onClick = {
-                                        engine.reset(); started = false; paused = false
-                                        flowPage = "MODES"
-                                    }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34486B))) {
+                                    Button(onClick = ::leaveRun, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34486B))) {
                                         Text("返回模式选择", color = Color.White)
                                     }
                                 }
@@ -874,7 +930,7 @@ private fun DefenseSetup(
                 }
             }
             Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF425477))) {
-                Text(if (run?.resting == true && run.level.endless) "结束本局" else "返回")
+                Text(if (run?.resting == true) "保存并退出" else "返回")
             }
             Button(onClick = onStart, colors = ButtonDefaults.buttonColors(containerColor = StarGold)) {
                 Text(when {

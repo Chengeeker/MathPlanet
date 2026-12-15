@@ -22,6 +22,23 @@ internal class GraftAttack(val type: DefensePlant, initialDelay: Long = 0L) {
     private var second = false
     private var kick = 0L
     private var fuse = 0L
+
+    fun save(out: BattleWriter) {
+        out.writeLong(cooldown)
+        out.writeLong(halfMs)
+        out.writeBoolean(second)
+        out.writeLong(kick)
+        out.writeLong(fuse)
+    }
+
+    fun restore(input: BattleReader) {
+        cooldown = input.readLong()
+        halfMs = input.readLong()
+        second = input.readBoolean()
+        kick = input.readLong()
+        fuse = input.readLong()
+    }
+
     val charge: Float get() = when (type) {
         JALAPENO -> fuse.toFloat() / FUSE
         WALL -> 0f
@@ -65,9 +82,9 @@ internal class GraftAttack(val type: DefensePlant, initialDelay: Long = 0L) {
 }
 
 /** Straight, left-moving fire. Resolve the first interception, not the cell occupied at launch. */
-internal class GraftPea(val row: Int, val origin: Float) {
+internal class GraftPea(val row: Int, val origin: Float, initialX: Float? = null) {
     val launchX = origin - .34f
-    var x = launchX
+    var x = initialX ?: launchX
         private set
 
     fun step(game: DefenseEngine, dt: Long): Boolean {

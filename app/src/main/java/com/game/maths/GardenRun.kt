@@ -59,6 +59,54 @@ internal class GardenRun(val level: GardenLevel, private val random: Random) {
     fun answersLeft(game: DefenseEngine) = (answerGoal - (game.answeredCorrectly - previousAnswers)).coerceAtLeast(0)
     fun defeated() { kills++ }
 
+    private fun BattleWriter.arrival(unit: GardenArrival) {
+        writeLong(unit.at)
+        writeInt(unit.row)
+        enum(unit.enemy)
+    }
+
+    private fun BattleReader.arrival() = GardenArrival(readLong(), readInt(), enum<ZombieKind>()).also {
+        require(it.row in 0 until level.field.rowCount && it.at >= 0)
+    }
+
+    // A scheduled flag already has shuffled rows and a separate make-up enemy.
+    // Replaying start() or resume() here would re-roll them and pay supplies twice.
+    fun save(out: BattleWriter) = with(out) {
+        enum(task)
+        writeBoolean(planning)
+        writeBoolean(resting)
+        writeInt(completed)
+        writeInt(kills)
+        writeInt(previousKills)
+        writeInt(previousAnswers)
+        writeLong(nextSun)
+        optional(lastMajor) { writeLong(it) }
+        optional(followUp) { arrival(it) }
+        items(arrivals) { arrival(it) }
+        puzzle?.save(out)
+        arcade?.save(out)
+    }
+
+    fun restore(input: BattleReader) = with(input) {
+        require(enum<GardenTask>() == task)
+        planning = readBoolean()
+        resting = readBoolean()
+        completed = readInt()
+        kills = readInt()
+        previousKills = readInt()
+        previousAnswers = readInt()
+        nextSun = readLong()
+        lastMajor = optional { readLong() }
+        followUp = optional { arrival() }
+        arrivals.clear()
+        arrivals.addAll(items { arrival() })
+        require(completed in 0 until level.flags && previousKills in 0..kills && previousAnswers >= 0)
+        require(!planning || reserve)
+        require(!resting || completed > 0 && (survival || puzzle != null))
+        puzzle?.restore(input)
+        arcade?.restore(input)
+    }
+
     fun start(game: DefenseEngine) {
         if (survival) {
             game.grantSun(150)

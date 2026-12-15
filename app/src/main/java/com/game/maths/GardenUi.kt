@@ -46,11 +46,14 @@ private val aqua = Color(0xFF8BF0DB)
 
 @Composable
 internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: String,
+                       saves: List<String>,
                        audio: AudioDirector, onBack: () -> Unit, onOpen: (GardenLevel) -> Unit) {
     val levels = remember(mode) { GardenLevels.all.filter { it.mode == mode } }
     val cleared = progress.cleared
     fun open(level: GardenLevel) = GardenLevels.unlocked(level, cleared, BuildConfig.UNLOCK_DEFENSE_CAMPAIGN)
+    val recent = saves.firstOrNull { key -> levels.any { it.key == key } }
     val start = levels.firstOrNull { it.key == previous && open(it) }
+        ?: levels.firstOrNull { it.key == recent && open(it) }
         ?: levels.firstOrNull { it.key !in cleared && open(it) } ?: levels.first()
     var focus by rememberSaveable(mode) { mutableStateOf(start.key) }
     val preview = levels.firstOrNull { it.key == focus } ?: start
@@ -89,6 +92,7 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
                 val tint = if (chosen) ink else if (playable) Color.White else Color(0xFFCCD7EC)
                 val marker = when {
                     !playable -> "未解锁"
+                    level.key in saves -> "可继续"
                     level.endless -> {
                         val best = progress.best(level)
                         val unit = if (mode == GardenMode.PUZZLE) "盘" else "旗"
@@ -121,7 +125,11 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
             }
             Button(enabled = canPlay, onClick = { audio.tap(); onOpen(preview) },
                 colors = ButtonDefaults.buttonColors(containerColor = gold, disabledContainerColor = panel)) {
-                Text(if (canPlay) "准备挑战" else "未解锁", color = if (canPlay) ink else Color.White,
+                Text(when {
+                    !canPlay -> "未解锁"
+                    preview.key in saves -> "继续游戏"
+                    else -> "准备挑战"
+                }, color = if (canPlay) ink else Color.White,
                     fontWeight = FontWeight.Black)
             }
         }

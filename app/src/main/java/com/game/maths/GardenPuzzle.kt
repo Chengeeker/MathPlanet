@@ -18,6 +18,22 @@ internal class GardenPuzzle(private val level: GardenLevel, private val random: 
     fun killGoal(completed: Int) = killsFor(patternFor(completed))
     fun answerGoal(completed: Int) = answersFor(patternFor(completed))
 
+    // During intermission the current layout and its remaining sun still
+    // belong to the finished board. Only start() applies the next allowance.
+    fun save(out: BattleWriter) = with(out) {
+        writeInt(pattern)
+        writeInt(budget)
+        items(captured) { writeInt(it) }
+    }
+
+    fun restore(input: BattleReader) = with(input) {
+        pattern = readInt()
+        budget = readInt()
+        captured.clear()
+        captured.addAll(items { readInt() })
+        require(pattern in 1..9 && budget >= 0 && captured.all { it in 0..4 })
+    }
+
     // Keep each late layout's defenders, cards and starting sun together. The first
     // seven boards are 3…9 as before, then cycle the three advanced layouts.
     fun patternFor(completed: Int) = when {

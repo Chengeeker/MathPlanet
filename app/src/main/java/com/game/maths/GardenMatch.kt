@@ -16,6 +16,19 @@ internal class GardenMatch(val twist: Boolean, private val random: Random) {
     val done get() = cleared >= target
     private var missing = 0
 
+    fun save(out: BattleWriter) = with(out) {
+        optional(first) { writeInt(it) }
+        writeInt(cleared)
+        writeInt(missing)
+    }
+
+    fun restore(input: BattleReader) = with(input) {
+        first = optional { readInt().also { require(!twist && it in cells) } }
+        cleared = readInt()
+        missing = readInt()
+        require(cleared >= 0 && missing in 0..30)
+    }
+
     fun start(game: DefenseEngine) {
         val tiles = MutableList<DefensePlantUnit?>(30) { null }
         shuffle(tiles)

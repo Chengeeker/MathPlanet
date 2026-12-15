@@ -50,6 +50,8 @@ private val CampaignCream = Color(0xFFFFF4D8)
 @Composable
 internal fun DefenseModeMenu(
     audio: AudioDirector,
+    recent: String?,
+    onResume: (String) -> Unit,
     onAdventure: () -> Unit,
     onGarden: (GardenMode) -> Unit,
     onFreeBattle: () -> Unit,
@@ -81,6 +83,18 @@ internal fun DefenseModeMenu(
                 Spacer(Modifier.height(15.dp))
                 Text("50 关冒险 · 51 项独立挑战",
                     color = CampaignInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                if (recent != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = { audio.tap(); onResume(recent) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = CampaignInk)) {
+                        Column {
+                            Text("继续上次游戏", color = CampaignGold, fontWeight = FontWeight.Black)
+                            Text(battleTitle(recent), color = Color.White, fontSize = 12.sp,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text("返回游戏大厅", color = CampaignCream, fontSize = 14.sp,
                     modifier = Modifier.clip(RoundedCornerShape(12.dp))
@@ -129,13 +143,16 @@ private fun ModeStoneButton(title: String, subtitle: String, tint: Color, onClic
 @Composable
 internal fun DefenseCampaignMap(
     audio: AudioDirector,
+    saves: List<String>,
     onBack: () -> Unit,
     onStartLevel: (DefenseCampaignLevel) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val unlocked = remember { mutableIntStateOf(DefenseCampaignProgress.unlockedThrough(context)) }
-    var chapter by remember { mutableIntStateOf(((unlocked.intValue - 1) / 10).coerceIn(0, 4)) }
-    var previewId by remember { mutableIntStateOf(unlocked.intValue) }
+    val recent = saves.firstOrNull { it.startsWith("CAMPAIGN_") }?.substringAfter('_')?.toIntOrNull()
+        ?: unlocked.intValue
+    var chapter by remember(saves) { mutableIntStateOf(((recent - 1) / 10).coerceIn(0, 4)) }
+    var previewId by remember(saves) { mutableIntStateOf(recent) }
     val levels = DefenseCampaign.levels.filter { it.chapter == chapter + 1 }
     val preview = DefenseCampaign.level(previewId)?.takeIf { it.chapter == chapter + 1 }
         ?: levels.first()
@@ -188,7 +205,8 @@ internal fun DefenseCampaignMap(
                         .clickable(enabled = open) { audio.tap(); previewId = level.id }
                         .padding(horizontal = 4.dp, vertical = 3.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text(if (open) level.label else "🔒",
+                        Text(if (!open) "🔒" else if (campaignSlot(level.id) in saves) "${level.label} · 继续" else level.label,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = if (!open) Color(0xFF9EACC0) else CampaignInk,
                             fontSize = 16.sp, fontWeight = FontWeight.Black)
                         Text(if (open) level.title else "未解锁", color = if (!open) Color(0xFF9EACC0) else CampaignInk,
@@ -215,7 +233,11 @@ internal fun DefenseCampaignMap(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = CampaignGold,
                         disabledContainerColor = Color(0xFF68758B))) {
-                    Text(if (preview.id <= unlocked.intValue) "开始关卡" else "尚未解锁",
+                    Text(when {
+                        preview.id > unlocked.intValue -> "尚未解锁"
+                        campaignSlot(preview.id) in saves -> "继续游戏"
+                        else -> "开始关卡"
+                    },
                         color = if (preview.id <= unlocked.intValue) CampaignInk else Color.White,
                         fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
                 }

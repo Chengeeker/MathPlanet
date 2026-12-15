@@ -112,6 +112,32 @@ internal class RollingNut(var row: Int, val kind: NutKind) {
         return 4f * t * (1f - t)
     }
 
+    // During contact the nut still overlaps its last target. Keep the hit set
+    // so that loading here cannot hit that target a second time.
+    fun save(out: BattleWriter) = with(out) {
+        writeInt(row)
+        enum(kind)
+        writeFloat(x)
+        writeFloat(fromLane)
+        writeLong(bounceMs)
+        writeLong(contactMs)
+        items(hitIds) { writeLong(it) }
+    }
+
+    companion object {
+        fun restore(input: BattleReader) = with(input) {
+            val nut = RollingNut(readInt(), enum<NutKind>())
+            nut.x = readFloat()
+            nut.fromLane = readFloat()
+            nut.bounceMs = readLong()
+            nut.contactMs = readLong()
+            nut.hitIds.addAll(items { readLong() })
+            require(nut.row in 0..4 && nut.x.isFinite() && nut.fromLane.isFinite())
+            require(nut.bounceMs in 0L..360L && nut.contactMs in 0L..85L)
+            nut
+        }
+    }
+
     fun advance(dt: Long, enemies: List<DefenseZombieUnit>): DefenseZombieUnit? {
         // Hold the point of contact, then sweep the diagonal path even on a slow frame.
         var left = dt - minOf(dt, contactMs)
@@ -203,6 +229,49 @@ internal class RoofMech(val maxHealth: Int = 6_400) {
     private var summons = 0
     val active get() = warningMs > 0 || rollRemainingMs > 0
     val vulnerable get() = health > 0 && exposedMs > 0
+
+    fun save(out: BattleWriter) = with(out) {
+        writeInt(health)
+        writeInt(cycle)
+        writeInt(row)
+        enum(kind)
+        writeLong(warningMs)
+        writeLong(rollRemainingMs)
+        writeLong(exposedMs)
+        writeLong(hitMs)
+        writeLong(staggerMs)
+        optional(stompRow) { writeInt(it) }
+        writeLong(stompMs)
+        writeLong(nextCast)
+        writeFloat(damageTrail)
+        writeLong(trailDelay)
+        writeLong(nextSummon)
+        writeBoolean(marked)
+        writeInt(summons)
+    }
+
+    fun restore(input: BattleReader) = with(input) {
+        health = readInt()
+        cycle = readInt()
+        row = readInt()
+        kind = enum<OrbKind>()
+        warningMs = readLong()
+        rollRemainingMs = readLong()
+        exposedMs = readLong()
+        hitMs = readLong()
+        staggerMs = readLong()
+        stompRow = optional { readInt() }
+        stompMs = readLong()
+        nextCast = readLong()
+        damageTrail = readFloat()
+        trailDelay = readLong()
+        nextSummon = readLong()
+        marked = readBoolean()
+        summons = readInt()
+        require(health in 0..maxHealth && row in 0..4)
+        stompRow?.let { require(it in 0..4) }
+        require(warningMs in 0L..CHARGE_MS && rollRemainingMs in 0L..ROLL_MS && damageTrail in 0f..1f)
+    }
 
     fun hit(amount: Int): Boolean {
         if (!vulnerable) return false
@@ -333,6 +402,92 @@ internal class SpecialBattle(val rule: DefenseRule, private val random: Random, 
         else -> false
     }
     val conveyor = !fixedDeck && rule != DefenseRule.VASE && level?.task != GardenTask.RAIN
+
+    fun save(out: BattleWriter) = with(out) {
+        enum(rule)
+        writeBoolean(started)
+        writeInt(hits)
+        writeInt(issued)
+        writeLong(nextCardAt)
+        writeLong(replaceCounterAt)
+        writeLong(nextEnemyAt)
+        writeInt(enemies)
+        writeLong(nextDropAt)
+        writeInt(drops)
+        optional(practiceRow) { writeInt(it) }
+        writeLong(practiceAt)
+        optional(drop) {
+            writeInt(it.row)
+            writeInt(it.col)
+            writeLong(it.due)
+            writeBoolean(it.thief)
+        }
+        items(cards) { card ->
+            enum(card.plant)
+            writeLong(card.arrivedAt)
+            enumOrNull(card.tool)
+            enumOrNull(card.attacker)
+            writeInt(card.price)
+            optional(card.problem) { problem(it) }
+            writeBoolean(card.unlocked)
+            writeInt(card.mistakes)
+            writeInt(card.uses)
+        }
+        // Identical supplies can each carry a different problem and use count.
+        optional(picked) { card ->
+            val index = cards.indexOf(card)
+            require(index >= 0)
+            writeInt(index)
+        }
+        items(nuts) { it.save(out) }
+        items(vases) {
+            writeInt(it.row)
+            writeInt(it.col)
+            enumOrNull(it.card)
+            writeBoolean(it.marked)
+            enum(it.enemy)
+        }
+        mech?.save(out)
+    }
+
+    fun restore(input: BattleReader) = with(input) {
+        require(enum<DefenseRule>() == rule)
+        started = readBoolean()
+        hits = readInt()
+        issued = readInt()
+        nextCardAt = readLong()
+        replaceCounterAt = readLong()
+        nextEnemyAt = readLong()
+        enemies = readInt()
+        nextDropAt = readLong()
+        drops = readInt()
+        practiceRow = optional { readInt() }
+        practiceAt = readLong()
+        drop = optional { AirDrop(readInt(), readInt(), readLong(), readBoolean()) }
+        practiceRow?.let { require(it in 0..4) }
+        drop?.let { require(it.row in 0..4 && it.col in 0..8) }
+        cards.clear()
+        cards.addAll(items {
+            val card = SupplyCard(enum<DefensePlant>(), readLong(), enumOrNull<GardenTool>(),
+                enumOrNull<ZombieKind>(), readInt())
+            card.problem = optional { problem() }
+            card.unlocked = readBoolean()
+            card.mistakes = readInt()
+            card.uses = readInt()
+            require(card.uses > 0 && card.price >= 0 && card.mistakes >= 0)
+            card
+        })
+        picked = optional { requireNotNull(cards.getOrNull(readInt())) }
+        nuts.clear()
+        nuts.addAll(items { RollingNut.restore(input) })
+        vases.clear()
+        vases.addAll(items {
+            val vase = StarVase(readInt(), readInt(), enumOrNull<DefensePlant>(), readBoolean(), enum<ZombieKind>())
+            require(vase.row in 0..4 && vase.col in 0..8)
+            vase
+        })
+        mech?.restore(input)
+    }
 
     fun start(game: DefenseEngine) {
         if (started) return
