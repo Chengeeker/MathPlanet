@@ -96,16 +96,22 @@ internal fun TribeTile(
         else -> TribeHarbor
     }
     val shape = RoundedCornerShape(12.dp)
+    val enlarged = icon != null && LocalDensity.current.fontScale >= 1.25f
     Row(modifier.heightIn(min = 48.dp).clip(shape).background(bg)
         .border(1.5.dp, if (highlight) Color(0xFF9C6527) else SpaceInk, shape)
         .semantics { if (tab) selected = highlight }
         .clickable(enabled = enabled, role = if (tab) Role.Tab else Role.Button, onClick = onClick)
         .padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) Canvas(Modifier.size(36.dp), onDraw = icon)
+        if (icon != null && !enlarged) Canvas(Modifier.size(36.dp), onDraw = icon)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text((if (tab && highlight) "› " else "") + name, fontSize = 14.sp,
-                fontWeight = FontWeight.Black, lineHeight = 18.sp,
-                textAlign = TextAlign.Center, color = if (enabled && highlight) SpaceInk else Color.White)
+            // With larger text the price/power line needs the full card width.
+            if (enlarged && icon != null && name.length > 2) Canvas(Modifier.size(30.dp), onDraw = icon)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (enlarged && icon != null && name.length <= 2) Canvas(Modifier.size(24.dp), onDraw = icon)
+                Text((if (tab && highlight) "› " else "") + name, fontSize = 14.sp,
+                    fontWeight = FontWeight.Black, lineHeight = 18.sp,
+                    textAlign = TextAlign.Center, color = if (enabled && highlight) SpaceInk else Color.White)
+            }
             if (hint != null) Text(hint, fontSize = 12.sp, lineHeight = 16.sp,
                 textAlign = TextAlign.Center, color = if (enabled && highlight) SpaceInk else TribeSand)
         }
@@ -165,7 +171,7 @@ private fun TribeLots(s: TribeSession) {
     val moving = g.decision == TribeDecision.MOVE
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val nameSpace = with(LocalDensity.current) { 16.sp.toDp() }
-        val height = maxOf(166.dp, maxHeight)
+        val height = maxOf(166.dp, maxHeight, 16.dp + (nameSpace * 2f + 8.dp) * 3f)
         val width = maxOf(265.dp, maxWidth)
         val name = height / 3f > nameSpace + 55.dp && width / 4f > nameSpace * 3.5f
         Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())) {
@@ -237,10 +243,12 @@ private fun TribeBuildActions(s: TribeSession) {
     val coast = if (index < 0) "" else TribeCoast.entries[index / TribeIsland.COLUMNS].title
     when {
         index < 0 -> {
-            TribeText("${g.voyage.title} · ${island.hall} 级家园", true)
-            TribeText(g.incomeLine)
+            val large = LocalDensity.current.fontScale >= 1.7f
+            val home = "${island.hall} 级家园"
+            TribeText(if (large) home else "${g.voyage.title} · $home", true)
+            TribeText(if (large) g.incomeLine.replace(" ", "") else g.incomeLine)
             if (!g.canSail) {
-                TribeText("先建一座箭塔，再招募盾卫守住北岸。")
+                TribeText(if (large) "先建箭塔，再派盾卫守北岸。" else "先建一座箭塔，再招募盾卫守住北岸。")
                 GardenButton("在北岸建箭塔", Modifier.fillMaxWidth()) { s.change { locate(TribeBuilding.TOWER) } }
             } else {
                 TribeText(g.phase)

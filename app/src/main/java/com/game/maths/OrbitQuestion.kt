@@ -124,10 +124,11 @@ internal fun OrbitQuestion(
                 }
             }
             if (explaining) {
-                GardenPanel(Modifier.fillMaxWidth()) {
+                OrbitSheetPanel(Modifier.fillMaxWidth(), body = {
                     Text(prompt.problem.expression, color = SpaceInk, fontWeight = FontWeight.Black, fontSize = 20.sp)
-                    Text(prompt.problem.explanation, Modifier.padding(vertical = 12.dp),
+                    PinyinText(prompt.problem.explanation, Modifier.padding(vertical = 12.dp),
                         color = SpaceInk, fontSize = 16.sp, lineHeight = 23.sp)
+                }) {
                     GardenButton("自己再算一次") { audio.tap(); explaining = false }
                 }
             } else {

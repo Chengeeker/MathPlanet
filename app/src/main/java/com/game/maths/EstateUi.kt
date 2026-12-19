@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,21 +56,39 @@ internal object EstateWorld : OrbitWorld {
     override fun Board(game: OrbitGame, controls: OrbitControls) {
         val g = game as EstateGame
         BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp)) {
-            val rail = (maxWidth * .32f).coerceIn(188.dp, 330.dp)
             if (maxWidth >= 504.dp || maxWidth > maxHeight * 1.6f) {
+                val base = (maxWidth * .32f).coerceIn(188.dp, 330.dp)
+                val extra = 44.dp * (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
+                val rail = base + minOf(extra, (maxWidth - base - 6.dp - 52.dp * ESTATE_COLS).coerceAtLeast(0.dp))
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    EstateTable(g, controls, Modifier.weight(1f).fillMaxHeight())
+                    EstateLabels(1f) { EstateTable(g, controls, Modifier.weight(1f).fillMaxHeight()) }
                     EstatePanel(g, controls, Modifier.width(rail).fillMaxHeight())
                 }
             } else {
                 val tableHeight = minOf(maxWidth * .64f, maxHeight * .55f)
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    EstateTable(g, controls, Modifier.fillMaxWidth().height(tableHeight))
+                    EstateLabels(1f) { EstateTable(g, controls, Modifier.fillMaxWidth().height(tableHeight)) }
                     EstatePanel(g, controls, Modifier.fillMaxWidth().weight(1f))
                 }
             }
         }
     }
+}
+
+/** Grid labels are height-constrained. The scrollable ledger and property details keep system text size. */
+@Composable
+private fun EstateLabels(limit: Float, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    if (density.fontScale <= limit) content()
+    else {
+        val bounded = remember(density.density, limit) { Density(density.density, limit) }
+        CompositionLocalProvider(LocalDensity provides bounded, content = content)
+    }
+}
+
+@Composable
+private fun EstateButton(label: String, modifier: Modifier, primary: Boolean = true, onClick: () -> Unit) {
+    EstateLabels(1.25f) { GardenButton(label, modifier, primary = primary, onClick = onClick) }
 }
 
 @Composable
@@ -190,7 +209,8 @@ private fun EstateLedgerHeader(g: EstateGame, controls: OrbitControls, modifier:
     BoxWithConstraints(modifier.padding(2.dp).clip(RoundedCornerShape(12.dp))
         .clickable(enabled = g.canInspect, role = Role.Button, onClickLabel = "打开账本") { controls.change { g.inspect(-1) } }) {
         Canvas(Modifier.fillMaxSize()) { estateLandscape(region) }
-        val cramped = maxHeight < 112.dp || LocalDensity.current.fontScale > 1.35f
+        val cramped = maxHeight < 112.dp
+        val shortRows = count > 2 && maxHeight < 127.dp
         if (g.phase == SETUP) {
             Column(Modifier.fillMaxSize().padding(5.dp).clip(RoundedCornerShape(10.dp))
                 .background(SpaceInk.copy(.82f)).padding(horizontal = 4.dp, vertical = 2.dp),
@@ -207,7 +227,7 @@ private fun EstateLedgerHeader(g: EstateGame, controls: OrbitControls, modifier:
             }
             return@BoxWithConstraints
         }
-        val headerHeight = if (cramped) 22.dp else 28.dp
+        val headerHeight = if (cramped || shortRows) 22.dp else 28.dp
         Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.Center) {
             Row(Modifier.fillMaxWidth().height(headerHeight).clip(RoundedCornerShape(8.dp))
@@ -233,8 +253,10 @@ private fun EstateLedgerHeader(g: EstateGame, controls: OrbitControls, modifier:
                                     estateSprite(center, size.minDimension * .5f) { pawn(p, false) }
                                 }
                                 Column(Modifier.weight(1f)) {
-                                    EstateFit("${g.name(p)}  $funds 元", EstateSuits[p], Modifier.fillMaxWidth(), 14)
-                                    if (height > 30.dp) EstateFit("资产 ${g.wealth(p)}", Color.White, Modifier.fillMaxWidth(), 12)
+                                    EstateFit("${g.name(p)}  $funds 元", EstateSuits[p], Modifier.fillMaxWidth(),
+                                        if (shortRows && !cramped) 12 else 14)
+                                    if (height > 30.dp) EstateFit("资产 ${g.wealth(p)}", Color.White, Modifier.fillMaxWidth(),
+                                        if (shortRows) 11 else 12)
                                 }
                             }
                         } else Spacer(Modifier.weight(1f))
@@ -292,7 +314,7 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifi
                                     g.family -> "交给${g.name((g.active + 1) % g.players.size)}"
                                     else -> "结束回合"
                                 }
-                                GardenButton(next, Modifier.fillMaxWidth()) { controls.change { g.finishTurn(REVIEW) } }
+                                EstateButton(next, Modifier.fillMaxWidth()) { controls.change { g.finishTurn(REVIEW) } }
                             }
                         }
                         FINISH -> EstateLine(g.summary)
@@ -301,7 +323,7 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifi
                     if (!g.human && g.running) {
                         val seat = g.active
                         val round = g.round
-                        GardenButton("跳过动画", Modifier.fillMaxWidth(), primary = false) {
+                        EstateButton("跳过动画", Modifier.fillMaxWidth(), primary = false) {
                             controls.change { g.skipComputer(seat, round) }
                         }
                     }
@@ -332,9 +354,11 @@ private fun EstatePlay(g: EstateGame, controls: OrbitControls) {
                 .border(if (chosen) 2.5.dp else 1.dp, if (chosen) Color(0xFFDB8639) else estateSky, shape)
                 .semantics { contentDescription = "$n 步牌"; selected = chosen }
                 .clickable(role = Role.Checkbox) { controls.change { g.select(n) } }, contentAlignment = Alignment.Center) {
-                Text("$n", fontWeight = FontWeight.Black, fontSize = 24.sp, color = SpaceInk, modifier = Modifier.clearAndSetSemantics { })
-                if (chosen) Text("✓", Modifier.align(Alignment.TopEnd).padding(end = 5.dp).clearAndSetSemantics { },
-                    color = SpaceInk, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                EstateLabels(1.25f) {
+                    Text("$n", fontWeight = FontWeight.Black, fontSize = 24.sp, color = SpaceInk, modifier = Modifier.clearAndSetSemantics { })
+                    if (chosen) Text("✓", Modifier.align(Alignment.TopEnd).padding(end = 5.dp).clearAndSetSemantics { },
+                        color = SpaceInk, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                }
             }
         }
     }
@@ -346,11 +370,11 @@ private fun EstatePlay(g: EstateGame, controls: OrbitControls) {
         EstateLine("${move.expression} · ${q.preview}", if (q.hasOffer && !q.affordable) estateRose else StarGold)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             if (move.second != 0) {
-                GardenButton(if (move.minus) "改加" else "改减", Modifier.weight(.92f), primary = false) {
+                EstateButton(if (move.minus) "改加" else "改减", Modifier.weight(.92f), primary = false) {
                     controls.change { g.switchOperator() }
                 }
             }
-            GardenButton("出发", Modifier.weight(1.08f)) { controls.change { g.depart() } }
+            EstateButton("出发", Modifier.weight(1.08f)) { controls.change { g.depart() } }
         }
         if (move.second == 0) EstateLine("再选一张可相加或相减。", estateSky)
     }
@@ -368,9 +392,9 @@ private fun EstateOffer(g: EstateGame, controls: OrbitControls) {
     EstateLine("店值 +$increase · 收租 $rent 元")
     if (q.affordable) {
         EstateLine("剩余 $cash − ${q.price} = ${cash - q.price} 元", estateMint)
-        GardenButton(q.action, Modifier.fillMaxWidth()) { controls.change { g.invest() } }
+        EstateButton(q.action, Modifier.fillMaxWidth()) { controls.change { g.invest() } }
     } else EstateLine("还差 ${q.price - cash} 元，下次再来。", estateRose)
-    GardenButton("路过并结束回合", Modifier.fillMaxWidth(), primary = !q.affordable) { controls.change { g.finishTurn(OFFER) } }
+    EstateButton("路过并结束回合", Modifier.fillMaxWidth(), primary = !q.affordable) { controls.change { g.finishTurn(OFFER) } }
 }
 
 @Composable
@@ -385,10 +409,10 @@ private fun EstateSetup(g: EstateGame, controls: OrbitControls) {
             controls.change { g.configure(rounds = n) }
         }
     }
-    GardenButton("换地图 · ${g.region.title}", Modifier.fillMaxWidth(), primary = false) {
+    EstateButton("换地图 · ${g.region.title}", Modifier.fillMaxWidth(), primary = false) {
         controls.change { g.configure(map = EstateRegion.entries[(g.region.ordinal + 1) % EstateRegion.entries.size]) }
     }
-    GardenButton("开始轮流玩", Modifier.fillMaxWidth()) { controls.change { g.begin() } }
+    EstateButton("开始轮流玩", Modifier.fillMaxWidth()) { controls.change { g.begin() } }
     EstateLine(g.region.specialty, estateSky)
 }
 
@@ -396,13 +420,15 @@ private fun EstateSetup(g: EstateGame, controls: OrbitControls) {
 private fun EstateOption(label: String, selected: Boolean, modifier: Modifier, action: () -> Unit) {
     Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(11.dp)).background(if (selected) StarGold else estateBlue)
         .selectable(selected, role = Role.RadioButton, onClick = action), contentAlignment = Alignment.Center) {
-        EstateFit(if (selected) "✓ $label" else label, if (selected) SpaceInk else Color.White, Modifier.fillMaxWidth())
+        EstateLabels(1.25f) {
+            EstateFit(if (selected) "✓ $label" else label, if (selected) SpaceInk else Color.White, Modifier.fillMaxWidth())
+        }
     }
 }
 
 @Composable
 private fun EstateInspect(g: EstateGame, index: Int, controls: OrbitControls) {
-    GardenButton("返回棋盘", Modifier.fillMaxWidth(), primary = false) {
+    EstateButton("返回棋盘", Modifier.fillMaxWidth(), primary = false) {
         controls.change { if (g.inspection == index) g.cancel() }
     }
     if (index == -1) {
@@ -433,7 +459,7 @@ private fun EstateInspect(g: EstateGame, index: Int, controls: OrbitControls) {
         })
         if (isLanding) {
             EstateLine("${g.move.expression} · ${q.preview}", estateMint)
-            GardenButton("出发", Modifier.fillMaxWidth()) {
+            EstateButton("出发", Modifier.fillMaxWidth()) {
                 controls.change {
                     if (g.inspection == index && g.phase == CHOOSE) {
                         g.cancel()

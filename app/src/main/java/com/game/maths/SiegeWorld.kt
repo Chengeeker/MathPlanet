@@ -89,9 +89,10 @@ private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
             }
             SiegeRoad(game, controls, Modifier.height(field).fillMaxWidth())
             Row(Modifier.fillMaxWidth().height(footer), verticalAlignment = Alignment.CenterVertically) {
-                OrbitFit(info, Modifier.weight(2f), Color.White, max = 14)
+                val minLabel = if (LocalDensity.current.fontScale > 1.5f) 10 else 11
+                OrbitFit(info, Modifier.weight(2f), Color.White, max = 14, min = minLabel)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    OrbitFit(supply, color = supplyColor, max = 13)
+                    OrbitFit(supply, color = supplyColor, max = 13, min = minLabel)
                 }
             }
             SiegeHand(game, controls, deck, stacked)
@@ -105,7 +106,8 @@ private fun SiegeHp(current: Int, total: Int, foe: Boolean, modifier: Modifier) 
     val team = if (foe) siegeFoe else OrbitAqua
     val name = if (foe) "对方" else "我方"
     Column(modifier, horizontalAlignment = if (foe) Alignment.End else Alignment.Start) {
-        OrbitFit("$name $current/$total", color = team, max = 14)
+        // Reserve the meter before sizing the text, even with 200% system type.
+        OrbitFit("$name $current/$total", Modifier.weight(1f, fill = false), color = team, max = 14)
         Box(Modifier.fillMaxWidth().height(4.dp).clip(siegeTile).background(OrbitPanel)) {
             Box(Modifier.fillMaxWidth(current.toFloat() / total).fillMaxHeight().background(team))
         }
@@ -154,9 +156,12 @@ private fun SiegeHandCard(
         val portrait: @Composable (Modifier) -> Unit = { m ->
             Canvas(m) { drawSiegeCard(card, center, size.minDimension) }
         }
-        val tagFits = maxHeight >= 66.dp
+        val minimum = with(LocalDensity.current) { 11.sp.toDp() }
+        val tagFits = maxHeight >= maxOf(66.dp, minimum * 4.6f)
         val timeWidth = maxWidth * .55f
-        if (maxWidth >= 92.dp) {
+        // Reserve enough width for the check mark AND the full selected name.
+        // The compact layout puts the illustration and cost over the title.
+        if (maxWidth >= maxOf(92.dp, minimum * 7.2f)) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 portrait(Modifier.fillMaxWidth(.42f).fillMaxHeight())
                 Column(Modifier.weight(1f)) {
@@ -197,6 +202,10 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
             .clip(RoundedCornerShape(20.dp)).background(siegeCream)
             .border(3.dp, StarGold, RoundedCornerShape(20.dp)).padding(horizontal = 13.dp, vertical = 8.dp)) {
             val dual = maxWidth >= 486.dp
+            val minimum = with(LocalDensity.current) { 11.sp.toDp() }
+            val columns = if (dual) {
+                if (maxWidth >= minimum * 38f) 2 else 1
+            } else if (maxWidth >= minimum * 24f) 3 else 2
             val gameDeck = game.deck
             val suggested = game.route.suggested
             val pause = game.started
@@ -218,9 +227,8 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
                     val groups = listOf(gameDeck, opened.filterNot { it in gameDeck },
                         SiegeCard.entries.filter { it !in opened })
                     for (group in groups) if (group.isNotEmpty()) {
-                        for (pair in group.chunked(if (dual) 2 else 3)) {
+                        for (pair in group.chunked(columns)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                val columns = if (dual) 2 else 3
                                 for (card in pair) {
                                     val chosen = card == selectedCard
                                     val known = game.discovered(card)

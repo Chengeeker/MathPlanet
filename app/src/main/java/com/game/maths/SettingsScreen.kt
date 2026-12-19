@@ -264,7 +264,7 @@ private fun RangeSection(
     onNegative: (Boolean) -> Unit,
     invalid: Boolean
 ) {
-    SettingCard("🔢 学习范围设置", "全部数学游戏、对战和商店共用这个范围；出题数字和计算结果都不得超过上限") {
+    SettingCard("🔢 学习范围设置", "在这里设置日常练习的数字和答案范围") {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             listOf(10, 50, 100, 1000).forEach { n ->
                 val checked = !customRange && maxText == n.toString()
@@ -317,7 +317,7 @@ private fun RangeSection(
             fontSize = 14.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 5.dp)
         )
-        PinyinText("自由算术、商店和对战的算式数字、商品价格、实付金额及答案，都在这个范围内；纸币按钮仍提供 1～100 元。",
+        PinyinText("星球乐园的算式按这里出题，游戏里的金币、店价和生命值不受限制。小小商店的纸币仍有 1～100 元，花园的大阳光挑战可能扩大范围。",
             color = SettingGray, fontSize = 12.sp, lineHeight = 19.sp)
     }
 }
@@ -365,7 +365,7 @@ private fun OperationSection(
             }
             Spacer(Modifier.height(8.dp))
         }
-        PinyinText("仅控制自由算术探险；对决固定使用加减法，所有玩法均不产生负数答案。", color = SettingGray, fontSize = 12.sp)
+        PinyinText("算数探险、花园保卫战和星球乐园按这里的选择出题。计算对决只用加减法。", color = SettingGray, fontSize = 12.sp)
     }
 }
 
@@ -394,8 +394,10 @@ private fun ComplexitySection(
             color = SettingGray, fontSize = 13.sp
         )
         Spacer(Modifier.height(9.dp))
-        PinyinText("单人游戏每局 " + edit.roundLength + " 道题（自由算术、小小商店共用）",
+        PinyinText("算数探险和小小商店每局 " + edit.roundLength + " 道题",
             color = SettingInk, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        PinyinText("星球乐园会跟随每道题的数字个数，答题次数由各关玩法决定。",
+            color = SettingGray, fontSize = 12.sp, lineHeight = 18.sp)
         Slider(
             value = edit.roundLength.toFloat(),
             onValueChange = {

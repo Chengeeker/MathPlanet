@@ -1,9 +1,12 @@
 package com.game.maths
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -15,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -34,6 +38,7 @@ private val foeColor = Color(0xFFFFA080)
 @Composable
 internal fun PetArena(s: PetSession) {
     val g = s.game
+    val enlarged = LocalDensity.current.fontScale >= 1.25f
     val player = g.active
     val form = g.journal.form(player.id)
     val target = g.target
@@ -119,7 +124,7 @@ internal fun PetArena(s: PetSession) {
         }
         Column(Modifier.fillMaxWidth().background(skyPanel, RoundedCornerShape(10.dp))
             .padding(horizontal = 6.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(line, color = StarGold, fontSize = 14.sp, lineHeight = 18.sp,
+            Text(if (enlarged) line.replace(" ", "") else line, color = StarGold, fontSize = 14.sp, lineHeight = 18.sp,
                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             if (!won) {
                 // Keep both lines throughout the turn so the sprites do not
@@ -130,7 +135,7 @@ internal fun PetArena(s: PetSession) {
                     g.feedback.isNotEmpty() -> g.feedback
                     else -> "反击能挡 10 点，换宠不费能量"
                 }
-                Text(detail, color = skyText, fontSize = 12.sp, lineHeight = 16.sp,
+                Text(if (enlarged) detail.replace(" ", "") else detail, color = skyText, fontSize = 12.sp, lineHeight = 16.sp,
                     textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
         }
@@ -162,8 +167,9 @@ private fun DrawScope.petProjectile(
 
 @Composable
 private fun PetHealth(name: String, now: Int, maximum: Int, tint: Color, modifier: Modifier) {
+    val heading = if (LocalDensity.current.fontScale >= 1.25f) name.replace(" · ", "·") + "\n" else "$name  "
     Column(modifier.background(skyPanel, RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {
-        Text("$name  $now/$maximum", color = Color.White, fontSize = 14.sp,
+        Text("$heading$now/$maximum", color = Color.White, fontSize = 14.sp,
             fontWeight = FontWeight.Bold, lineHeight = 18.sp)
         Spacer(Modifier.height(3.dp))
         Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF495873))) {
@@ -175,6 +181,7 @@ private fun PetHealth(name: String, now: Int, maximum: Int, tint: Color, modifie
 @Composable
 internal fun PetDuelActions(s: PetSession) {
     val g = s.game
+    val enlarged = LocalDensity.current.fontScale >= 1.25f
     val invite = g.canInvite
     val know = g.journal.knows(g.target.id)
     val primary = when {
@@ -184,16 +191,17 @@ internal fun PetDuelActions(s: PetSession) {
     }
     PetLabel(when {
         g.running -> "星宠正在出招…"
-        g.energy < 2 -> "先答题攒能量，再选招式"
-        g.rally -> "同心舞生效 · 下招多打 8"
-        invite -> "可以邀请它加入队伍了"
-        else -> "看预告选招式 · 消耗能量"
+        g.energy < 2 -> if (enlarged) "先答题攒能量" else "先答题攒能量，再选招式"
+        g.rally -> if (enlarged) "下招多打 8" else "同心舞生效 · 下招多打 8"
+        invite -> if (enlarged) "可以邀请结伴了" else "可以邀请它加入队伍了"
+        else -> if (enlarged) "看预告选招式" else "看预告选招式 · 消耗能量"
     })
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         PetSkill(s, PetAction.POKE, "轻击", primary, Modifier.weight(1f))
         PetSkill(s, PetAction.PARRY, "反击", primary, Modifier.weight(1f))
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         PetSkill(s, PetAction.GIFT, g.active.gift.title, primary, Modifier.weight(1f))
         GardenButton("图鉴", Modifier.weight(1f), primary = false, enabled = !g.running, subtitle = "换星宠") {
             s.change { inspect(active.id) }
@@ -224,13 +232,37 @@ private fun PetSkill(
 ) {
     val g = s.game
     val f = g.forecast(action)
+    val enlarged = LocalDensity.current.fontScale >= 1.25f
     val hint = when {
         g.running -> "出招中"
-        action == PetAction.GIFT && g.cooling -> "冷却 1 回合"
+        action == PetAction.GIFT && g.cooling -> if (enlarged) "冷却 1 轮" else "冷却 1 回合"
         g.energy < action.cost -> "点此答题"
-        f.hit >= g.targetHp -> "打 ${f.hit} · 制胜"
+        f.hit >= g.targetHp -> if (enlarged) "打${f.hit}制胜" else "打 ${f.hit} · 制胜"
+        enlarged -> "打${f.hit}受${f.taken}"
         else -> "打${f.hit}  受${f.taken}"
     }
-    GardenButton("$name −${action.cost}", modifier, primary == action,
-        enabled = g.available(action), subtitle = hint) { s.spend(action) }
+    if (!enlarged) {
+        GardenButton("$name −${action.cost}", modifier, primary == action,
+            enabled = g.available(action), subtitle = hint) { s.spend(action) }
+        return
+    }
+    // Keep a stable two-by-two command grid even when a two-digit forecast
+    // replaces the shorter prompt. Reserve one line for the cost.
+    val best = action == primary
+    val enabled = g.available(action)
+    Button(onClick = { s.spend(action) }, modifier = modifier, enabled = enabled,
+        shape = RoundedCornerShape(15.dp),
+        border = if (!enabled) null else BorderStroke(1.5.dp, if (best) Color(0xFFBB7E27) else SpaceInk),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (best) StarGold else Color(0xFF34486B),
+            contentColor = if (best) SpaceInk else Color.White,
+            disabledContainerColor = Color(0xFF52627C), disabledContentColor = Color.White),
+        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(name, color = if (enabled && !best) StarGold else Color.Unspecified, fontWeight = FontWeight.Black,
+                fontSize = 14.sp, lineHeight = 18.sp)
+            Text("能量 −${action.cost}\n$hint", textAlign = TextAlign.Center,
+                fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 0.sp)
+        }
+    }
 }

@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -54,13 +55,26 @@ private val deck = Color(0xFF304569)
 private val fog = Color(0xFFDFEAFF)
 private val rounding = RoundedCornerShape(13.dp)
 
+/** The same screen position switches from Equip to Refresh and from Cancel to
+ * Fight. Keep a double tap on the old action from also invoking the new one. */
+private class ChessButtonGuard(private val interval: Long) {
+    private var availableAt = 0L
+    fun allow(): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now < availableAt) return false
+        availableAt = now + interval
+        return true
+    }
+}
+
 @Composable
 private fun ChessLabel(
     text: String, color: Color, modifier: Modifier = Modifier,
     large: Int = 15, lines: Int = 1, centered: Boolean = false
 ) {
-    val fit = remember(large) {
-        TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = large.sp, stepSize = .5.sp)
+    val minimum = if (LocalDensity.current.fontScale > 1.5f) 9.5.sp else 11.sp
+    val fit = remember(large, minimum) {
+        TextAutoSize.StepBased(minFontSize = minimum, maxFontSize = large.sp, stepSize = .5.sp)
     }
     BasicText(text, modifier, style = TextStyle(color = color, fontWeight = FontWeight.Bold,
         textAlign = if (centered) TextAlign.Center else TextAlign.Start),
@@ -69,6 +83,8 @@ private fun ChessLabel(
 
 @Composable
 private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
+    val timeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
+    val storeAction = remember(game, timeout) { ChessButtonGuard(timeout) }
     var showBook by remember(game) { mutableStateOf(false) }
     var details by remember(game) { mutableStateOf<ChessPiece?>(null) }
     var sellSlot by remember(game) { mutableIntStateOf(-1) }
@@ -85,11 +101,17 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val stacked = maxWidth < 480.dp
         val title = with(LocalDensity.current) { 17.sp.toDp() }
+        val small = with(LocalDensity.current) { 11.sp.toDp() }
         val control = maxOf(48.dp, title * 1.95f + 8.dp)
         val message = maxOf(21.dp, title * 1.24f)
-        val minPane = maxOf(144.dp, control * 3f) + control + 8.dp + message
+        // The arena needs three 48 dp touch rows. The shop needs three two-line
+        // cards plus one button, not four copies of the full two-line toolbar.
+        val shopButton = maxOf(48.dp, with(LocalDensity.current) { 20.sp.toDp() } + 14.dp)
+        val cardHeight = maxOf(44.dp, small * 2.5f)
+        val minPane = maxOf(144.dp + control + 8.dp, cardHeight * 3 + shopButton + 16.dp) + message
         val paneHeight = maxOf(if (stacked) maxHeight * .54f else maxHeight, minPane)
-        val shopWidth = (maxWidth * .255f).coerceIn(152.dp, 260.dp)
+        val shopWidth = maxOf((maxWidth * .255f).coerceIn(152.dp, 260.dp),
+            minOf(maxWidth * .36f, small * 8.9f + 13.dp))
         val outer = if (maxHeight < minPane || stacked) Modifier.verticalScroll(rememberScrollState()) else Modifier
         val arena: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -109,8 +131,8 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
                 }, StarGold, Modifier.fillMaxWidth().height(message).wrapContentHeight(), 15, centered = true)
                 when {
                     game.running -> ChessReport(game, game.ticks, Modifier.weight(1f))
-                    game.choosing -> ChessRewards(game, controls, Modifier.weight(1f))
-                    else -> ChessShop(game, controls, Modifier.weight(1f))
+                    game.choosing -> ChessRewards(game, controls, storeAction, Modifier.weight(1f))
+                    else -> ChessShop(game, controls, storeAction, Modifier.weight(1f))
                 }
             }
         }
@@ -153,6 +175,8 @@ private fun ChessBar(
     game: ChessGame, controls: OrbitControls, modifier: Modifier, inspect: (ChessPiece?) -> Unit,
     onSale: () -> Unit
 ) {
+    val timeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
+    val rightAction = remember(game, timeout) { ChessButtonGuard(timeout) }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         val friend = game.focused
         val purchase = game.selected
@@ -166,7 +190,7 @@ private fun ChessBar(
                 ChessLabel("对手 ${health.drop(6).count { it > 0 }} 只", Color(0xFFFFBB94),
                     Modifier.weight(1f), centered = true)
                 GardenButton(if (game.fast) "恢复原速" else "两倍速", primary = false) {
-                    controls.change { game.toggleSpeed() }
+                    if (rightAction.allow()) controls.change { game.toggleSpeed() }
                 }
             }
             friend != null || purchase != null -> {
@@ -179,17 +203,19 @@ private fun ChessBar(
                     ChessLabel(if (friend != null) "保留最后一只" else "余额 ${game.coins} 币",
                         StarGold, Modifier.weight(1f), lines = 2, centered = true)
                 }
-                GardenButton("取消", primary = false) { controls.change { game.cancel() } }
+                GardenButton("取消", primary = false) {
+                    if (rightAction.allow()) controls.change { game.cancel() }
+                }
             }
             else -> {
                 GardenButton("图鉴", primary = false) { inspect(null) }
                 val bonds = chessBonds(game.party)
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     ChessLabel("上阵 ${game.deployed}/${game.capacity} · 护符 ${if (game.rescued) 0 else 1}",
-                        fog, Modifier.fillMaxWidth(), 13, centered = true)
+                        fog, Modifier.fillMaxWidth().weight(1f, fill = false), 13, centered = true)
                     val support = if (bonds.isEmpty()) "${game.ground.label} · 靠河是前排"
                         else bonds.joinToString("、") { it.label } + "族羁绊已生效"
-                    ChessLabel(support, sea, Modifier.fillMaxWidth(), 12, centered = true)
+                    ChessLabel(support, sea, Modifier.fillMaxWidth().weight(1f, fill = false), 12, centered = true)
                 }
                 val label = when {
                     game.choosing -> "待装备"
@@ -197,14 +223,16 @@ private fun ChessBar(
                     game.deployed == 0 -> "待上阵"
                     else -> "出战"
                 }
-                GardenButton(label, enabled = game.ready) { controls.change { game.deploy() } }
+                GardenButton(label, enabled = game.ready) {
+                    if (rightAction.allow()) controls.change { game.deploy() }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ChessShop(game: ChessGame, controls: OrbitControls, modifier: Modifier) {
+private fun ChessShop(game: ChessGame, controls: OrbitControls, button: ChessButtonGuard, modifier: Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         game.shelves.forEachIndexed { index, beast ->
             val active = game.stock == index
@@ -230,21 +258,21 @@ private fun ChessShop(game: ChessGame, controls: OrbitControls, modifier: Modifi
                 }
                 Column(Modifier.weight(1f)) {
                     ChessLabel("${beast.label} ${beast.cost}币", if (active || !canPay) tone else StarGold,
-                        Modifier.fillMaxWidth(), 15)
+                        Modifier.fillMaxWidth().weight(1f, fill = false), 15)
                     ChessLabel(subtitle, if (active) SpaceInk else if (rank > 1) sea else beast.clan.tint,
-                        Modifier.fillMaxWidth(), 13)
+                        Modifier.fillMaxWidth().weight(1f, fill = false), 13)
                 }
             }
         }
         GardenButton(if (game.rollCost == 0) "免费换货" else "换货 −1 币",
             Modifier.fillMaxWidth(), primary = false, enabled = game.canRefresh) {
-            controls.change { game.refresh() }
+            if (button.allow()) controls.change { game.refresh() }
         }
     }
 }
 
 @Composable
-private fun ChessRewards(game: ChessGame, controls: OrbitControls, modifier: Modifier) {
+private fun ChessRewards(game: ChessGame, controls: OrbitControls, button: ChessButtonGuard, modifier: Modifier) {
     val choices = game.prizes
     var selectedItem by remember(game, game.wave) { mutableStateOf(choices.singleOrNull()) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -257,13 +285,15 @@ private fun ChessRewards(game: ChessGame, controls: OrbitControls, modifier: Mod
                 }.padding(horizontal = 9.dp, vertical = 3.dp),
                 verticalArrangement = Arrangement.Center) {
                 ChessLabel(if (chosen) "✓ ${charm.label}" else charm.label, if (chosen) SpaceInk else StarGold,
-                    Modifier.fillMaxWidth(), 16)
+                    Modifier.fillMaxWidth().weight(1f, fill = false), 16)
                 ChessLabel(charm.effect, if (chosen) SpaceInk else Color.White,
-                    Modifier.fillMaxWidth(), 13, lines = 2)
+                    Modifier.fillMaxWidth().weight(2f, fill = false), 13, lines = 2)
             }
         }
         GardenButton("装备并整备", Modifier.fillMaxWidth(), enabled = selectedItem != null) {
-            selectedItem?.let { charm -> controls.change { game.equip(charm) } }
+            selectedItem?.let { charm ->
+                if (button.allow()) controls.change { game.equip(charm) }
+            }
         }
     }
 }

@@ -76,11 +76,22 @@ internal object PetWorld : OrbitWorld {
 }
 
 internal class PetSession(val game: PetGame, val controls: OrbitControls) {
+    private val scene = game.scene
+    private val stop = game.selected
+    private val turn = game.turns
+    private val leader = game.active.id
+
     fun change(block: PetGame.() -> Unit) {
         controls.change { game.block() }
     }
 
     fun spend(action: PetAction) {
+        // No stale skill may open a math prompt over the reward or be applied
+        // to a new opponent after a switch.
+        if (game.scene != scene || game.selected != stop || game.turns != turn || game.active.id != leader) return
+        if (action == PetAction.INVITE) {
+            if (!game.canInvite || game.confirming) return
+        } else if (!game.available(action)) return
         if (game.energy < action.cost) {
             controls.audio.tap()
             controls.ask()
@@ -254,16 +265,19 @@ private fun PetMarker(s: PetSession, stop: PetStop, modifier: Modifier, diameter
 @Composable
 private fun PetTrailInfo(s: PetSession) {
     val g = s.game
+    val large = LocalDensity.current.fontScale >= 1.7f
     val selected = g.selected
     val reason = g.lock(selected)
     val cleared = g.done(selected)
     val hidden = g.hidden(selected)
-    PetLabel(if (hidden) "迷雾中的首领" else "${selected.title} · ${g.targetName}", true)
+    PetLabel(if (hidden) "迷雾中的首领"
+        else if (large) "${selected.title}·${g.targetName}" else "${selected.title} · ${g.targetName}", true)
     if (!hidden) {
         val known = if (g.journal.knows(g.target.id)) "已结伴" else if (g.target.rare) "稀有" else "未结伴"
-        PetLabel("${g.target.type.title}系 · $known · 怕${g.target.type.weakAgainst.title}系")
+        PetLabel(if (large) "${g.target.type.title}·$known·怕${g.target.type.weakAgainst.title}"
+            else "${g.target.type.title}系 · $known · 怕${g.target.type.weakAgainst.title}系")
     }
-    PetLabel(reason ?: selected.perk)
+    PetLabel(reason ?: if (large) selected.perk.removePrefix("获得后") else selected.perk)
     GardenButton(when {
         cleared -> "已通过"
         reason != null -> "未解锁"
@@ -304,7 +318,8 @@ private fun PetBook(s: PetSession) {
     val selectedId = checkNotNull(g.book)
     val species = PetRoster.all.sortedBy { !g.journal.knows(it.id) }
     val grid = rememberLazyGridState(initialFirstVisibleItemIndex = species.indexOfFirst { it.id == selectedId })
-    LazyVerticalGrid(GridCells.Adaptive(106.dp), modifier = Modifier.fillMaxSize(),
+    val cardWidth = with(LocalDensity.current) { maxOf(106.dp, 12.sp.toDp() * 6f + 8.dp) }
+    LazyVerticalGrid(GridCells.Adaptive(cardWidth), modifier = Modifier.fillMaxSize(),
         state = grid, horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(6.dp)) {
         items(species, key = { it.id }) { pet ->

@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -40,8 +41,11 @@ internal fun TribeDeployment(s: TribeSession) {
     val g = s.game
     val area = g.voyage.area
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val h = maxOf(maxHeight, 168.dp)
-        val w = maxOf(maxWidth, 263.dp)
+        val density = LocalDensity.current
+        val labelWidth = with(density) { maxOf(62.dp, 13.sp.toDp() * 3.5f) }
+        val rowHeight = with(density) { 17.sp.toDp() + 16.sp.toDp() + 8.dp }
+        val h = maxOf(maxHeight, 168.dp, 16.dp + rowHeight * 3f)
+        val w = maxOf(maxWidth, if (density.fontScale >= 1.25f) labelWidth + 216.dp else 263.dp)
         Canvas(Modifier.fillMaxSize()) { tribeWater(area, false) }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())
             .size(w, h).padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -70,18 +74,23 @@ internal fun TribeDeployment(s: TribeSession) {
                         s.change { mark(row) }
                     }.padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Column(Modifier.width(62.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.width(labelWidth), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text((if (ready) "✓ " else "") + coast.title, fontWeight = FontWeight.Black,
                             color = tint, fontSize = 13.sp, lineHeight = 17.sp)
                         Text(text, color = tint, fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
                     }
                     if (active && foe != null) {
+                        val roster = g.team(row).toList()
                         for (slot in 0 until TribeGame.SQUADS) {
-                            val member = g.team(row).getOrNull(slot)
+                            val member = roster.getOrNull(slot)
                             val canWithdraw = current && member != null && g.decision == null
                             val button = if (!canWithdraw) Modifier else Modifier.semantics {
                                 contentDescription = "撤回第 ${slot + 1} 队${member?.title}，退回 1 旗"
-                            }.clickable(role = Role.Button) { s.change { withdraw(row, slot) } }
+                            }.clickable(role = Role.Button) {
+                                // A second pointer on the old slot must not withdraw the
+                                // squad that moved into its place after the first tap.
+                                s.change { if (team(row) == roster) withdraw(row, slot) }
+                            }
                             Box(Modifier.fillMaxHeight().weight(1f).clip(RoundedCornerShape(8.dp)).then(button)) {
                                 Canvas(Modifier.fillMaxSize().padding(2.dp)) {
                                     if (member == null) {
@@ -206,13 +215,20 @@ private fun TribePlanOrders(s: TribeSession) {
     val row = g.lane
     val foe = requireNotNull(g.enemy(row))
     val coast = TribeCoast.entries[row]
-    val enrolled = g.team(row).size
+    val roster = g.team(row).toList()
+    val enrolled = roster.size
     val open = enrolled < TribeGame.SQUADS
     val gap = (g.hp(row) - g.strength(row)).coerceAtLeast(0)
-    TribeText("${coast.title} · ${foe.title} ${g.hp(row)}", true)
+    val large = LocalDensity.current.fontScale >= 1.25f
+    TribeText(if (large) "${coast.title}·${foe.title} ${g.hp(row)}"
+        else "${coast.title} · ${foe.title} ${g.hp(row)}", true)
     TribeText(when {
         !g.canSail -> "需要先在家园建一座建筑"
         g.notice.isNotEmpty() -> g.notice
+        large && enrolled == 0 -> "${foe.counter.title}克制，" + if (g.flags == 0) "先答题" else "1旗/队"
+        large && gap == 0 -> "战力${g.strength(row)}·已足够"
+        large && !open -> "差$gap，请换兵"
+        large -> "战力${g.strength(row)}·差$gap"
         enrolled == 0 -> "${foe.counter.title}克制 · " + if (g.flags == 0) "答题得旗再选兵" else "1 旗派 1 队"
         gap == 0 -> "战力 ${g.strength(row)} · 这一路够了"
         !open -> "还差 $gap，点小队撤回换兵"
@@ -223,10 +239,13 @@ private fun TribePlanOrders(s: TribeSession) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (unit in pair) {
                     val best = foe.counter == unit && open
-                    val hint = if (open) "战力 +${g.power(row, enrolled, unit)}" else "已满"
+                    val prefix = if (large) "战力+" else "战力 +"
+                    val hint = if (open) prefix + g.power(row, enrolled, unit) else "已满"
                     TribeTile(Modifier.weight(1f), unit.title, hint, highlight = best, enabled = open,
                         icon = { tribeWarrior(unit, center, size.minDimension) }) {
-                        if (g.flags == 0) s.ask() else s.change { add(row, unit) }
+                        if (g.page == TribePage.PLAN && g.lane == row && g.team(row) == roster) {
+                            if (g.flags == 0) s.ask() else s.change { add(row, unit) }
+                        }
                     }
                 }
             }
@@ -244,6 +263,7 @@ private fun TribePlanOrders(s: TribeSession) {
     }
     GardenButton(label, Modifier.fillMaxWidth(), enabled = !g.canSail || enrolled > 0) {
         s.change {
+            if (page != TribePage.PLAN || lane != row || team(row) != roster) return@change
             when {
                 !canSail -> show(TribePage.HOME)
                 navigate -> mark(checkNotNull(next))

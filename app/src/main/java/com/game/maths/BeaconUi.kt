@@ -14,8 +14,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -48,7 +50,9 @@ internal object BeaconWorld : OrbitWorld {
         }
         BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp)) {
             if (maxWidth >= 510.dp || maxWidth > maxHeight * 1.56f) {
-                val rail = (maxWidth * .305f).coerceIn(184.dp, 320.dp)
+                val base = (maxWidth * .305f).coerceIn(184.dp, 320.dp)
+                val extra = 48.dp * (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
+                val rail = base + minOf(extra, (maxWidth - base - 6.dp - 52.dp * BEACON_W).coerceAtLeast(0.dp))
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BeaconField(g, controls, Modifier.weight(1f).fillMaxHeight())
                     BeaconPanel(g, controls, Modifier.width(rail).fillMaxHeight())
@@ -61,6 +65,26 @@ internal object BeaconWorld : OrbitWorld {
                 }
             }
         }
+    }
+}
+
+/** Keep controls on one line without reducing the size of instructions or the full-screen guide. */
+@Composable
+private fun BeaconLabels(limit: Float, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    if (density.fontScale <= limit) content()
+    else {
+        val bounded = remember(density.density, limit) { Density(density.density, limit) }
+        CompositionLocalProvider(LocalDensity provides bounded, content = content)
+    }
+}
+
+@Composable
+private fun BeaconButton(
+    label: String, modifier: Modifier, primary: Boolean = true, enabled: Boolean = true, onClick: () -> Unit
+) {
+    BeaconLabels(1.15f) {
+        GardenButton(label, modifier, primary = primary, enabled = enabled, onClick = onClick)
     }
 }
 
@@ -85,9 +109,11 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
             key(battle.wave) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        BeaconText(credits, StarGold, true, Modifier.weight(1f))
-                        BeaconText(if (battle.live) "余 ${battle.remaining} 只" else "可答 ${g.maxAnswers - g.answers} 题", beaconMint)
+                    BeaconLabels(1.25f) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            BeaconText(credits, StarGold, true, Modifier.weight(1f))
+                            BeaconText(if (battle.live) "余 ${battle.remaining} 只" else "可答 ${g.maxAnswers - g.answers} 题", beaconMint)
+                        }
                     }
                     BeaconText(g.hint)
                     val columns = if (g.map.towers.size in listOf(2, 4)) 2 else 3
@@ -111,7 +137,7 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
                         else -> Unit
                     }
                     if (battle.markedCell != null || battle.markedId != null) {
-                        GardenButton(if (battle.markedCell != null) "停止清障" else "取消集火",
+                        BeaconButton(if (battle.markedCell != null) "停止清障" else "取消集火",
                             Modifier.fillMaxWidth(), primary = false) { controls.change { g.clearFocus() } }
                     }
                     if (!battle.live) BeaconPreview(battle.script)
@@ -119,9 +145,9 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                GardenButton("图鉴", Modifier.weight(.79f), primary = false) { controls.change { g.guide(true) } }
+                BeaconButton("图鉴", Modifier.weight(.79f), primary = false) { controls.change { g.guide(true) } }
                 if (battle.live) {
-                    GardenButton(if (g.doubleSpeed) "恢复 1 倍" else "加速 2 倍", Modifier.weight(1.21f)) {
+                    BeaconButton(if (g.doubleSpeed) "恢复 1 倍" else "加速 2 倍", Modifier.weight(1.21f)) {
                         controls.change { if (battle.live) g.speed() }
                     }
                 } else {
@@ -131,7 +157,7 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
                         g.doubleSpeed -> "开波 ×2"
                         else -> "开第${battle.wave}波"
                     }
-                    GardenButton(label, Modifier.weight(1.21f), enabled = g.ready) { controls.change { g.launch() } }
+                    BeaconButton(label, Modifier.weight(1.21f), enabled = g.ready) { controls.change { g.launch() } }
                 }
             }
         }
@@ -153,8 +179,10 @@ private fun BeaconCard(kind: BeaconKind, chosen: Boolean, affordable: Boolean, m
         .clickable(role = Role.Button, onClick = onTap).heightIn(min = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Canvas(Modifier.size(29.dp)) { beaconSprite(center, size.minDimension * .49f) { tower(kind, 1) } }
-        Text("${if (chosen) "✓" else ""}${kind.title} ${kind.price}", color = tint, fontSize = 12.sp,
-            lineHeight = 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.clearAndSetSemantics { })
+        BeaconLabels(1.15f) {
+            Text("${if (chosen) "✓" else ""}${kind.title} ${kind.price}", color = tint, fontSize = 12.sp,
+                lineHeight = 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.clearAndSetSemantics { })
+        }
     }
 }
 
@@ -164,32 +192,32 @@ private fun BeaconTowerMenu(
 ) {
     val level = t.level
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        BeaconText("${t.kind.title} ${level} 星 · $credits", StarGold, true)
+        BeaconLabels(1.25f) { BeaconText("${t.kind.title} ${level} 星 · $credits", StarGold, true) }
         if (g.sale) {
             BeaconText("拆除这座塔吗？战场已暂停。", beaconPale)
             BeaconText("花费 ${t.investment} · 退回 ${t.refund} 晶石", beaconMint)
-            GardenButton("保留", Modifier.fillMaxWidth()) { controls.change { if (g.sale) g.cancel() } }
-            GardenButton("确认拆除", Modifier.fillMaxWidth(), primary = false) {
+            BeaconButton("保留", Modifier.fillMaxWidth()) { controls.change { if (g.sale) g.cancel() } }
+            BeaconButton("确认拆除", Modifier.fillMaxWidth(), primary = false) {
                 controls.change { g.sell(t.cell) }
             }
         } else {
             BeaconText("每击 ${t.power} · ${t.kind.feature}")
             if (level < 3) {
                 val short = t.upgrade - g.battle.crystals
-                GardenButton(if (short > 0) "升级还差 $short 晶石" else "升级 · ${t.upgrade} 晶石",
+                BeaconButton(if (short > 0) "升级还差 $short 晶石" else "升级 · ${t.upgrade} 晶石",
                     Modifier.fillMaxWidth(), enabled = short <= 0) {
                     controls.change { g.upgrade(t.cell, level) }
                 }
             } else BeaconText("已满星", beaconMint)
-            GardenButton("目标 · ${t.aim.label}", Modifier.fillMaxWidth(), primary = false) {
+            BeaconButton("目标 · ${t.aim.label}", Modifier.fillMaxWidth(), primary = false) {
                 controls.change { g.changeAim(t.cell) }
             }
             val canSell = g.canSell(t)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                GardenButton("收起", Modifier.weight(.85f), primary = false) {
+                BeaconButton("收起", Modifier.weight(.85f), primary = false) {
                     controls.change { if (g.towerCell == t.cell && !g.sale) g.cancel() }
                 }
-                GardenButton("拆 +${t.refund}", Modifier.weight(1.15f), primary = false, enabled = canSell) {
+                BeaconButton("拆 +${t.refund}", Modifier.weight(1.15f), primary = false, enabled = canSell) {
                     controls.change { g.offerSale(t.cell) }
                 }
             }
@@ -215,7 +243,8 @@ private fun BeaconPreview(wave: List<BeaconFoe>) {
                 }
             }
         } else {
-            for (line in counts.chunked(2)) {
+            val columns = if (LocalDensity.current.fontScale > 1.2f) 1 else 2
+            for (line in counts.chunked(columns)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     line.forEach { (enemy, count) ->
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -223,7 +252,7 @@ private fun BeaconPreview(wave: List<BeaconFoe>) {
                             OrbitFit("${enemy.title} × $count", Modifier.weight(1f), beaconPale, 13)
                         }
                     }
-                    if (line.size == 1) Spacer(Modifier.weight(1f))
+                    if (line.size < columns) Spacer(Modifier.weight(1f))
                 }
             }
         }

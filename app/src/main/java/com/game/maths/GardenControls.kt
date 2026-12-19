@@ -66,10 +66,14 @@ internal fun GardenButton(
     }
 }
 
+internal fun Modifier.gardenSurface(): Modifier {
+    val shape = RoundedCornerShape(23.dp)
+    return clip(shape).background(GardenCream).border(3.dp, StarGold, shape)
+}
+
 @Composable
 internal fun GardenPanel(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(23.dp)
-    Column(modifier.clip(shape).background(GardenCream).border(3.dp, StarGold, shape)
+    Column(modifier.gardenSurface()
         .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 15.dp),
         horizontalAlignment = Alignment.CenterHorizontally, content = content)
 }

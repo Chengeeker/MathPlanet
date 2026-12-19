@@ -2,12 +2,15 @@ package com.game.maths
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -139,7 +142,8 @@ private fun OrbitPlay(
             BoxWithConstraints(Modifier.weight(1f)) {
                 val stage = kind.world.stages[game.stage - 1]
                 val name = if (waiting) "有题待答 · ${stage.name}" else stage.name
-                if (maxWidth >= 370.dp) {
+                val large = LocalDensity.current.fontScale > 1.5f
+                if (maxWidth >= if (large) 460.dp else 370.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         kind.Emblem(Modifier.size(40.dp))
                         OrbitFit(name, Modifier.weight(1f), StarGold, 17)
@@ -147,8 +151,8 @@ private fun OrbitPlay(
                     }
                 } else {
                     Column {
-                        OrbitFit(name, color = StarGold, max = 14)
-                        OrbitFit(status, color = OrbitAqua, max = 14)
+                        OrbitFit(name, color = StarGold, max = if (large) 12 else 14, min = 9)
+                        OrbitFit(status, color = OrbitAqua, max = if (large) 12 else 14, min = 9)
                     }
                 }
             }
@@ -203,10 +207,11 @@ private fun OrbitDialog(
         dismissOnBackPress = !saving
     )) {
         key(current) {
-            GardenPanel(Modifier.widthIn(max = if (current == OrbitSheet.HELP) 620.dp else 510.dp)
-                .fillMaxWidth(.95f).padding(vertical = 8.dp)) {
+            val wide = current == OrbitSheet.HELP || LocalDensity.current.fontScale > 1.15f
+            OrbitSheetPanel(Modifier.widthIn(max = if (wide) 660.dp else 510.dp)
+                .fillMaxWidth(.95f).padding(vertical = 8.dp), body = {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    book.kind.Emblem(Modifier.size(54.dp))
+                    book.kind.Emblem(Modifier.size(46.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(title, color = SpaceInk, fontSize = 21.sp, lineHeight = 27.sp,
                         fontWeight = FontWeight.Black, modifier = Modifier.weight(1f).semantics { heading() })
@@ -220,16 +225,37 @@ private fun OrbitDialog(
                                     textAlign = TextAlign.Center, modifier = Modifier.width(27.dp)
                                         .background(StarGold, RoundedCornerShape(9.dp)))
                                 Spacer(Modifier.width(8.dp))
-                                Text(line, modifier = Modifier.weight(1f), color = SpaceInk, fontSize = 15.sp, lineHeight = 22.sp)
+                                PinyinText(line, modifier = Modifier.weight(1f), color = SpaceInk, fontSize = 15.sp, lineHeight = 22.sp)
                             }
                         }
                         Hint("答题时游戏暂停。点「稍后」会保留题目和输入，答错可以重试。")
-                        GardenButton(if (run == null) "返回关卡" else "返回暂停菜单", Modifier.fillMaxWidth()) { command(back) }
                     }
                     OrbitSheet.PAUSE -> {
                         Hint(stage.goal)
                         if (run != null) RoundStats(run)
-                        Spacer(Modifier.height(10.dp))
+                    }
+                    OrbitSheet.RESTART, OrbitSheet.SWITCH, OrbitSheet.BAD_SAVE -> {
+                        val previous = book.displacedBy(model.stage)?.let { book.stages[it - 1].name } ?: stage.name
+                        val keep = when (book.kind) {
+                            OrbitKind.PET -> "已收集的伙伴和已通过的关卡会保留。"
+                            OrbitKind.TRIBE -> "岛上的建设和已通过的关卡会保留。"
+                            else -> "其他关卡的进度和通关记录会保留。"
+                        }
+                        Hint("开始后会替换「$previous」的本局进度。$keep")
+                    }
+                    OrbitSheet.RESULT -> if (game != null && run != null) {
+                        Hint(game.summary)
+                        RoundStats(run)
+                    }
+                    OrbitSheet.NO_MATH -> Hint("当前范围内没有生成合适的算式。试试扩大数字范围或减少数字个数，回来接着玩。")
+                    OrbitSheet.WRITE_FAILED -> Hint("这局仍在内存中。请检查设备剩余空间后重试，关闭应用可能丢失最近的进度。")
+                    else -> Unit
+                }
+            }) {
+                when (current) {
+                    OrbitSheet.HELP -> GardenButton(if (run == null) "返回关卡" else "返回暂停菜单",
+                        Modifier.fillMaxWidth()) { command(back) }
+                    OrbitSheet.PAUSE -> {
                         DialogPair("玩法说明", "继续游戏", !saving, { command(model::help) }, { command(back) })
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -240,21 +266,10 @@ private fun OrbitDialog(
                                 primary = false, enabled = !saving) { command(model::leave) }
                         }
                     }
-                    OrbitSheet.RESTART, OrbitSheet.SWITCH, OrbitSheet.BAD_SAVE -> {
-                        val previous = book.displacedBy(model.stage)?.let { book.stages[it - 1].name } ?: stage.name
-                        val keep = when (book.kind) {
-                            OrbitKind.PET -> "已收集的伙伴和已通过的关卡会保留。"
-                            OrbitKind.TRIBE -> "岛上的建设和已通过的关卡会保留。"
-                            else -> "其他关卡的进度和通关记录会保留。"
-                        }
-                        Hint("开始后会替换「$previous」的本局进度。$keep")
+                    OrbitSheet.RESTART, OrbitSheet.SWITCH, OrbitSheet.BAD_SAVE ->
                         DialogPair(if (current == OrbitSheet.SWITCH) "确认换关" else "重新开始", "取消", !saving,
                             { command(model::confirmStart) }, { command(back) })
-                    }
-                    OrbitSheet.RESULT -> if (game != null && run != null) {
-                        Hint(game.summary)
-                        RoundStats(run)
-                        Spacer(Modifier.height(10.dp))
+                    OrbitSheet.RESULT -> if (game != null) {
                         val next = book.next(model.stage, BuildConfig.UNLOCK_DEFENSE_CAMPAIGN)
                         val won = game.result == OrbitResult.WON
                         DialogPair("返回关卡", when {
@@ -265,18 +280,30 @@ private fun OrbitDialog(
                         }, !saving, { command(back) }, { command { model.afterResult(!won || next == null) } })
                     }
                     OrbitSheet.NO_MATH -> {
-                        Hint("当前范围内没有生成合适的算式。试试扩大数字范围或减少数字个数，回来接着玩。")
                         DialogPair("返回暂停菜单", "调整题目", true,
                             { command(back) }, { command { back(); onSettings() } })
                     }
                     OrbitSheet.WRITE_FAILED -> {
-                        Hint("这局仍在内存中。请检查设备剩余空间后重试，关闭应用可能丢失最近的进度。")
                         DialogPair("暂不退出", "重试保存", !saving, { command(model::stay) }, { command(model::retrySave) })
                     }
                     else -> Unit
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun OrbitSheetPanel(
+    modifier: Modifier, body: @Composable ColumnScope.() -> Unit, actions: @Composable ColumnScope.() -> Unit
+) {
+    // Long help, explanations and statistics scroll independently of the controls.
+    Column(modifier.gardenSurface().padding(horizontal = 15.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally, content = body)
+        Spacer(Modifier.height(8.dp))
+        actions()
     }
 }
 
@@ -290,7 +317,7 @@ private fun DialogPair(other: String, primary: String, enabled: Boolean, seconda
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, Modifier.fillMaxWidth().padding(bottom = 12.dp), color = SpaceInk, fontSize = 15.sp, lineHeight = 21.sp)
+    PinyinText(text, Modifier.fillMaxWidth().padding(bottom = 12.dp), color = SpaceInk, fontSize = 15.sp, lineHeight = 21.sp)
 }
 
 @Composable
