@@ -63,10 +63,11 @@ internal object TribeWorld : OrbitWorld {
                 val zoom = minOf(maxWidth / 890.dp, maxHeight / 465.dp).coerceIn(1f, 1.45f)
                 val panel = (maxWidth / zoom * .38f).coerceIn(minOf(222.dp, maxWidth * .6f), 380.dp)
                 val density = LocalDensity.current
+                val roomy = maxWidth >= 800.dp && maxHeight >= 410.dp
                 CompositionLocalProvider(LocalDensity provides Density(density.density * zoom, density.fontScale)) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TribeScene(s, Modifier.fillMaxHeight().weight(1f))
-                        TribePanel(s, Modifier.fillMaxHeight().width(panel))
+                        TribePanel(s, Modifier.fillMaxHeight().width(panel), roomy)
                     }
                 }
             }
@@ -95,8 +96,8 @@ internal fun TribeFieldScale(content: @Composable () -> Unit) {
 internal fun TribeText(
     text: String, title: Boolean = false, modifier: Modifier = Modifier, color: Color = SpaceInk
 ) {
-    Text(text, modifier.fillMaxWidth(), color = color, fontSize = if (title) 17.sp else 13.sp,
-        lineHeight = if (title) 22.sp else 18.sp, fontWeight = if (title) FontWeight.Black else FontWeight.Medium,
+    Text(text, modifier.fillMaxWidth(), color = color, fontSize = if (title) 16.sp else 13.sp,
+        lineHeight = if (title) 21.sp else 18.sp, fontWeight = if (title) FontWeight.Black else FontWeight.Medium,
         textAlign = TextAlign.Center)
 }
 
@@ -163,25 +164,174 @@ private fun TribeField(s: TribeSession, modifier: Modifier) {
 }
 
 @Composable
-private fun TribePanel(s: TribeSession, modifier: Modifier) {
+private fun TribePanel(s: TribeSession, modifier: Modifier, roomy: Boolean = false) {
     val g = s.game
     val shape = RoundedCornerShape(17.dp)
     key(g.page, g.cell, g.recipe, g.trainee, g.lane, g.decision) {
-        Column(modifier.clip(shape).background(TribeSand).border(2.dp, StarGold, shape)
-            .orbitScroll(rememberScrollState(), light = true, innerPadding = true)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            if (g.notice.isNotEmpty() && g.page != TribePage.REPORT && g.page != TribePage.PLAN) {
-                TribeText(g.notice, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                    .background(TribeMint, RoundedCornerShape(9.dp)).padding(4.dp))
+        Column(modifier.clip(shape).background(TribeSand).border(2.dp, StarGold, shape)) {
+            Column(Modifier.fillMaxWidth()
+                .orbitScroll(rememberScrollState(), light = true, innerPadding = true)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                if (g.notice.isNotEmpty() && g.page != TribePage.REPORT && g.page != TribePage.PLAN) {
+                    TribeText(g.notice, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        .background(TribeMint, RoundedCornerShape(9.dp)).padding(4.dp))
+                }
+                when (g.page) {
+                    TribePage.HOME -> TribeBuildActions(s)
+                    TribePage.TRAIN -> TribeTrainingActions(s)
+                    else -> TribeOrders(s)
+                }
             }
-            when (g.page) {
-                TribePage.HOME -> TribeBuildActions(s)
-                TribePage.TRAIN -> TribeTrainingActions(s)
-                else -> TribeOrders(s)
+            if (roomy) {
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    if (maxWidth >= 264.dp && maxHeight >= 116.dp) {
+                        val tall = maxHeight >= 165.dp
+                        TribeFieldScale { TribeOutlook(s, tall) }
+                    }
+                }
             }
         }
+    }
+}
+
+/** A non-interactive preview, only drawn in unused space below the controls. */
+@Composable
+private fun TribeOutlook(s: TribeSession, tall: Boolean) {
+    val g = s.game
+    val island = g.island
+    val recipe = g.recipe
+    val site = island.site(g.cell)
+    val firstCoast = g.page == TribePage.HOME && !g.canSail && (recipe == null || recipe == TribeBuilding.TOWER) &&
+        site == null && g.cell < TribeIsland.COLUMNS
+    val next = g.page == TribePage.REPORT && g.cleared && g.waveIndex < g.voyage.waves.lastIndex
+    val index = if (next) g.waveIndex + 1 else g.waveIndex
+    val wave = g.voyage.waves[index]
+    val area = g.voyage.area
+    Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+        .clip(RoundedCornerShape(13.dp)).background(TribeNight),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        when {
+            firstCoast -> {
+                val tower = TribeSite(TribeBuilding.TOWER, 1)
+                val foe = requireNotNull(g.enemy(0))
+                val unit = foe.counter
+                val power = g.power(0, 0, unit)
+                val support = tower.level + 1
+                val total = power + support
+                OrbitFit("北岸守岛 · 建好箭塔后", Modifier.padding(vertical = 5.dp), StarGold, if (tall) 15 else 13)
+                Canvas(Modifier.fillMaxWidth().weight(1f)) {
+                    tribeWater(area, false)
+                    val d = minOf(size.width * .27f, size.height * .90f)
+                    for (i in 0 until 3) {
+                        val p = Offset(size.width * (i + .5f) / 3f, center.y)
+                        drawCircle((if (i == 2) TribePoppy else TribeSand).copy(.65f), d * .49f, p)
+                        when (i) {
+                            0 -> tribeBuilding(tower, p, d)
+                            1 -> tribeWarrior(unit, p, d)
+                            else -> tribeMonster(foe, p, d, false)
+                        }
+                    }
+                    // The picture and the line below read in the same order as 2 + 9 > 8.
+                    val plus = Offset(size.width / 3f, center.y)
+                    val compare = Offset(size.width * 2f / 3f, center.y)
+                    val dx = Offset(minOf(d * .12f, size.width * .021f), 0f)
+                    val dy = Offset(0f, dx.x)
+                    fun sign(a: Offset, b: Offset) {
+                        drawLine(Color.White, a, b, 2.5.dp.toPx(), StrokeCap.Round)
+                    }
+                    sign(plus - dx, plus + dx)
+                    sign(plus - dy, plus + dy)
+                    sign(compare - dx - dy, compare + dx)
+                    sign(compare + dx, compare - dx + dy)
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    TribeLegend("箭塔 +$support", TribeMint)
+                    TribeLegend("${unit.title} +$power", TribeMint)
+                    TribeLegend("${foe.title} ${g.hp(0)}", TribePoppy)
+                }
+                if (tall) OrbitFit("$support + $power = $total，足够守住北岸。", Modifier.padding(bottom = 7.dp), TribeSand, 13)
+            }
+            g.page == TribePage.HOME && (site != null || recipe != null) -> {
+                val building = site ?: TribeSite(checkNotNull(recipe), 1)
+                val canUpgrade = site != null && island.upgradeReason(g.cell) == null
+                val coast = TribeCoast.entries[g.cell / TribeIsland.COLUMNS]
+                val caption = when {
+                    g.decision == TribeDecision.RECYCLE -> "准备回收"
+                    g.decision == TribeDecision.MOVE -> "准备移位"
+                    site == null -> "建造预览"
+                    canUpgrade -> "升级预览"
+                    else -> "当前建筑"
+                }
+                if (tall) OrbitFit("${coast.title} · $caption", Modifier.padding(vertical = 6.dp), StarGold)
+                val upgrade = canUpgrade && g.decision == null
+                Canvas(Modifier.fillMaxWidth().weight(1f)) {
+                    tribeWater(area, home = true)
+                    val d = minOf(size.height * .74f, size.width * .37f)
+                    if (upgrade) {
+                        tribeBuilding(building, Offset(size.width * .28f, center.y), d)
+                        tribeBuilding(building.copy(level = building.level + 1), Offset(size.width * .72f, center.y), d)
+                    } else tribeBuilding(building, center, d)
+                }
+                val levels = if (upgrade) "${building.level} 级 → ${building.level + 1} 级" else "${building.level} 级"
+                OrbitFit("${building.type.title} · $levels", Modifier.padding(vertical = 6.dp), TribeSand, 13)
+            }
+            g.page == TribePage.TRAIN -> {
+                val unit = g.trainee
+                val foe = TribeFoe.entries.first { it.counter == unit }
+                if (tall) OrbitFit("兵种克制", Modifier.padding(vertical = 6.dp), StarGold)
+                Canvas(Modifier.fillMaxWidth().weight(1f)) {
+                    tribeWater(area, false)
+                    val d = minOf(size.width * .39f, size.height * .92f)
+                    tribeWarrior(unit, Offset(size.width * .26f, center.y), d)
+                    tribeMonster(foe, Offset(size.width * .74f, center.y), d, false)
+                }
+                OrbitFit("${unit.title}对${foe.title} · 基础 ${island.rank(unit) + 2} 加克制 4",
+                    Modifier.padding(vertical = 6.dp), TribeSand, 13)
+            }
+            else -> {
+                val routes = wave.targets.indices.filter { row ->
+                    wave.targets[row] != null && (next || g.hp(row) > 0)
+                }
+                if (tall) OrbitFit((if (next) "下一站" else "第 ${index + 1} 站") + " · ${wave.name}",
+                    Modifier.padding(vertical = 6.dp), StarGold)
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    Canvas(Modifier.fillMaxSize()) { tribeWater(area, false) }
+                    Row(Modifier.fillMaxSize()) {
+                        for (row in routes) {
+                            val enemy = requireNotNull(wave.targets[row])
+                            val chief = wave.chief && row == wave.targets.indices.maxByOrNull { wave.targets[it]?.hp ?: 0 }
+                            Canvas(Modifier.weight(1f).fillMaxHeight()) {
+                                val d = size.minDimension * .87f
+                                drawCircle(TribeSand.copy(.55f), d * .5f, center)
+                                tribeMonster(enemy.foe, center, d, chief)
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    for (row in routes) {
+                        val enemy = requireNotNull(wave.targets[row])
+                        val hp = if (next) enemy.hp else g.visibleHp(row)
+                        TribeLegend("${TribeCoast.entries[row].title}·${enemy.foe.title} $hp", TribeSand)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp)) {
+                    for (row in routes) {
+                        val foe = requireNotNull(wave.targets[row]).foe
+                        TribeLegend("${foe.counter.title}克制", TribeMint)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.TribeLegend(text: String, tint: Color) {
+    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        OrbitFit(text, color = tint, max = 13, min = 10)
     }
 }
 
@@ -266,7 +416,7 @@ private fun TribeBuildActions(s: TribeSession) {
         index < 0 -> {
             val large = LocalDensity.current.fontScale >= 1.7f
             val home = "${island.hall} 级家园"
-            OrbitFit(if (large) home else "${g.voyage.title} · $home", color = SpaceInk, max = 17, min = 12)
+            OrbitFit(if (large) home else "${g.voyage.title} · $home", color = SpaceInk, max = 16, min = 12)
             TribeFieldScale {
                 OrbitFit(if (large) g.incomeLine.replace(" ", "") else g.incomeLine, color = SpaceInk, max = 13, min = 10)
             }
@@ -297,10 +447,10 @@ private fun TribeBuildActions(s: TribeSession) {
                     }
                 }
             }
-            TribeText("点空地建造，点建筑升级或移位。家园一直保留。")
+            TribeText("点空地建造，家园会保留。\n点建筑可以升级或移位。")
             TribeBuildMeter(island)
-            TribeText("木石各存 36，令旗连同小队最多 9 面。")
-            TribeText("本关满耐久、总共用旗不超过 ${g.voyage.thrifty} 面得三星。")
+            TribeText("木石各存 36，令旗与小队合计最多 9。")
+            TribeText("三星目标 · 满耐久，用旗不超过 ${g.voyage.thrifty} 面。")
         }
         site == null && type == null -> {
             TribeText("$coast · 选择建筑", true)

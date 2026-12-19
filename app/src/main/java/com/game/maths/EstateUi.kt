@@ -62,10 +62,11 @@ internal object EstateWorld : OrbitWorld {
                 val base = (maxWidth * .32f).coerceIn(188.dp, if (wide) 392.dp else 330.dp)
                 val extra = 44.dp * (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
                 val rail = base + minOf(extra, (maxWidth - base - 6.dp - 52.dp * ESTATE_COLS).coerceAtLeast(0.dp))
+                val showAhead = wide && maxHeight >= 680.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
                 CompositionLocalProvider(LocalEstateWide provides wide) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         EstateLabels(if (wide) 1.2f else 1f) { EstateTable(g, controls, Modifier.weight(1f).fillMaxHeight()) }
-                        EstatePanel(g, controls, Modifier.width(rail).fillMaxHeight())
+                        EstatePanel(g, controls, Modifier.width(rail).fillMaxHeight(), showAhead)
                     }
                 }
             } else {
@@ -103,7 +104,7 @@ private fun EstateFit(
 ) {
     val sizes = remember(maxSp) { TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = maxSp.sp, stepSize = .5.sp) }
     BasicText(label, modifier = modifier.wrapContentHeight(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-        style = TextStyle(color = color, fontWeight = FontWeight.Black, textAlign = align), autoSize = sizes)
+        style = TextStyle(color = color, fontWeight = FontWeight.Bold, textAlign = align), autoSize = sizes)
 }
 
 @Composable
@@ -266,8 +267,11 @@ private fun EstateLedgerHeader(g: EstateGame, controls: OrbitControls, modifier:
                                 Column(Modifier.weight(1f)) {
                                     EstateFit("${g.name(p)}  $funds 元", EstateSuits[p], Modifier.fillMaxWidth(),
                                         if (wide) 20 else if (shortRows && !cramped) 12 else 14)
-                                    if (height > 30.dp) EstateFit("资产 ${g.wealth(p)}", Color.White, Modifier.fillMaxWidth(),
-                                        if (wide) 16 else if (shortRows) 11 else 12)
+                                    if (height > 30.dp) {
+                                        val assets = if (wide) "资产 ${g.wealth(p)} · ${g.shops(p)} 家店" else "资产 ${g.wealth(p)}"
+                                        EstateFit(assets, Color.White, Modifier.fillMaxWidth(),
+                                            if (wide) 16 else if (shortRows) 11 else 12)
+                                    }
                                 }
                             }
                         } else Spacer(Modifier.weight(1f))
@@ -280,7 +284,7 @@ private fun EstateLedgerHeader(g: EstateGame, controls: OrbitControls, modifier:
 }
 
 @Composable
-private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifier) {
+private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifier, showAhead: Boolean = false) {
     val phase = g.phase
     val inspected = g.inspection
     val wide = LocalEstateWide.current
@@ -290,7 +294,7 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifi
             .orbitScroll(scroll, innerPadding = true).padding(if (wide) 16.dp else if (phase == SETUP) 5.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(if (wide) 12.dp else if (phase == SETUP) 4.dp else 5.dp)) {
             when {
-                inspected != null -> EstateInspect(g, inspected, controls)
+                inspected != null -> OrbitReadingText { EstateInspect(g, inspected, controls) }
                 phase == SETUP -> EstateSetup(g, controls)
                 g.canClaim -> {
                     EstateLine("目标达成！", StarGold, true)
@@ -305,11 +309,11 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifi
                     when (phase) {
                         WAIT -> {
                             if (g.family) EstateLine("轮到 ${g.name(g.active)}，把设备交给这位玩家。", StarGold)
-                            EstateLine("答对领 3 张牌和 10 元", StarGold)
+                            EstateLine("答对领 3 张数字牌", StarGold)
                             EstateLine(g.trip.title)
                             if (g.canBuyOut) EstateLine("可付租后收购电脑的店。", estateMint)
                             if (g.previous.isNotEmpty()) EstateLine(g.previous, estateMint)
-                            else EstateLine("顺时针走，点格子看详情。")
+                            else EstateLine("顺时针走，点格子看详情。", estateSky)
                             if (!wide) EstateLine(g.region.specialty, estateSky)
                         }
                         CHOOSE -> EstatePlay(g, controls)
@@ -357,6 +361,9 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifi
             }
             if (wide && phase != SETUP && phase != FINISH && inspected == null) {
                 EstateHoldings(g, controls)
+                if (showAhead && !g.canClaim && (phase == WAIT || phase == CHOOSE)) {
+                    EstateAhead(g.upcomingShops())
+                }
             }
         }
     }
@@ -367,7 +374,47 @@ private fun EstateLine(text: String, tint: Color = Color.White, heading: Boolean
     val wide = LocalEstateWide.current
     val font = if (heading) (if (wide) 21 else 16) else if (wide) 17 else 13
     Text(text, color = tint, fontSize = font.sp, lineHeight = (font + if (wide) 7 else 5).sp,
-        fontWeight = if (heading) FontWeight.Black else FontWeight.Bold)
+        fontWeight = if (heading) FontWeight.Bold else if (tint == estateSky) FontWeight.Normal else FontWeight.Medium)
+}
+
+private data class EstateNearbyShop(val steps: Int, val tile: EstateTile, val price: String)
+
+// This is a view of the board only. The same three shops are shown before and
+// after dealing, regardless of which ones the child can reach with these cards.
+private fun EstateGame.upcomingShops(): List<EstateNearbyShop> = buildList {
+    for (steps in 1 until ESTATE_STOPS) {
+        val index = (current.position + steps) % ESTATE_STOPS
+        if (!tiles[index].shop) continue
+        val q = quote(index)
+        val price = when {
+            q.owner < 0 -> "开店 ${q.price} 元"
+            q.owner != active -> if (current.pass) "用券免租" else "店租 ${q.rent} 元"
+            q.hasOffer -> "升星 ${q.price} 元"
+            else -> "回店 +15 元"
+        }
+        add(EstateNearbyShop(steps, q.tile, price))
+        if (size == 3) break
+    }
+}
+
+@Composable
+private fun EstateAhead(shops: List<EstateNearbyShop>) {
+    Column(Modifier.fillMaxWidth().background(OrbitNight, RoundedCornerShape(14.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        EstateLine("前方的店铺", StarGold, true)
+        for (shop in shops) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Canvas(Modifier.size(32.dp)) {
+                    estateSprite(center, size.minDimension * .48f) { icon(shop.tile) }
+                }
+                EstateLine(shop.tile.title)
+                EstateLine("${shop.steps} 步", estateMint)
+                Spacer(Modifier.weight(1f))
+                EstateLine(shop.price, estateSky)
+            }
+        }
+    }
 }
 
 /** The tablet keeps the current traveller's portfolio beside the board. */
@@ -389,8 +436,12 @@ private fun EstateHoldings(g: EstateGame, controls: OrbitControls) {
             }
         }
         EstateLine("店值 ${g.capital(p)} 元 · ${g.stars(p)} 颗星")
-        EstateLine("下次过站可领 ${g.passing(p)} 元", estateMint)
-        EstateLine(g.region.specialty, estateSky)
+        if (g.region == EstateRegion.COAST) {
+            EstateLine("过站领 ${g.passing(p)} 元 · 每颗店星多领 5 元", estateMint)
+        } else {
+            EstateLine("下次过站可领 ${g.passing(p)} 元", estateMint)
+            EstateLine(g.region.specialty, estateSky)
+        }
         if (g.canInspect) EstateButton("查看大家的账本", Modifier.fillMaxWidth(), primary = false) {
             controls.change { g.inspect(-1) }
         }
@@ -419,8 +470,8 @@ private fun EstatePlay(g: EstateGame, controls: OrbitControls) {
         }
     }
     if (move.first == 0) {
-        EstateLine("已领 10 元。选一张或两张，先看落点，再出发。", StarGold)
-        EstateLine("两张可相加或相减。再次点牌可取消。")
+        EstateLine("选一两张，看金框落点。", StarGold)
+        EstateLine("两张可加减，再点取消。", estateSky)
     } else {
         val q = g.preview()
         EstateLine("${move.expression} · ${q.preview}", if (q.hasOffer && !q.affordable) estateRose else StarGold)

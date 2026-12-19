@@ -183,6 +183,24 @@ class OrbitControllerTest {
         assertTrue(load(dir).books.values.all { it.saves.isEmpty() })
     }
 
+    private fun OrbitController.winFirstChessBoard() {
+        val run = session!!
+        val g = run.game as ChessGame
+        repeat(3) { solve() }
+        listOf(3, 2, 0).forEachIndexed { stock, space ->
+            change(run) { g.select(stock); g.tap(space) }
+        }
+        assertEquals(3, g.deployed)
+        change(run) { g.deploy() }
+        tick(run, 1200)
+        assertTrue(g.choosing)
+        change(run) { g.equip(g.prizes.first()) }
+        solve()
+        change(run) { g.deploy() }
+        tick(run, 1200)
+        assertEquals(OrbitResult.WON, g.result)
+    }
+
     @Test fun winningAReplayResumesTheNextBoardInsteadOfOverwritingIt() = runBlocking {
         val c = load(folder.newFolder(), lab = true)
         c.select(OrbitKind.CHESS)
@@ -194,22 +212,8 @@ class OrbitControllerTest {
         c.waitForDisk()
         c.preview(1)
         c.play()
-        val run = c.session!!
-        val g = run.game as ChessGame
-        repeat(3) { c.solve() }
-        listOf(3, 2, 0).forEachIndexed { stock, space ->
-            c.change(run) { g.select(stock); g.tap(space) }
-        }
-        assertEquals(3, g.deployed)
-        c.change(run) { g.deploy() }
-        c.tick(run, 1200)
-        assertTrue(g.choosing)
-        c.change(run) { g.equip(g.prizes.first()) }
-        c.solve()
-        c.change(run) { g.deploy() }
-        c.tick(run, 1200)
+        c.winFirstChessBoard()
         c.waitForDisk()
-        assertEquals(OrbitResult.WON, g.result)
         assertEquals(OrbitSheet.RESULT, c.sheet)
         assertEquals(setOf(2), c.book!!.saves.keys)
         c.afterResult(again = false)
@@ -218,6 +222,112 @@ class OrbitControllerTest {
         val restored = c.session!!.game as ChessGame
         assertEquals(3, restored.coins)
         assertTrue(restored.rank(ChessBeast.BEAR) > 0)
+    }
+
+    /** Read behind the opening autosave in the FIFO, then obstruct only the two
+     * temporary outputs. The previous valid checkpoint stays readable throughout. */
+    private suspend fun blockChessWrites(dir: File, lab: Boolean = false): () -> Unit {
+        assertTrue(OrbitArchive(dir, lab).read(OrbitKind.CHESS).saves.isNotEmpty())
+        val root = dir.resolve(if (lab) "orbit_lab" else "orbit")
+        val blocks = (0..1).map { root.resolve("CHESS_$it.tmp") }
+        blocks.forEach { assertTrue(it.mkdir()) }
+        return { blocks.forEach { assertTrue(it.renameTo(root.resolve(it.name + ".off"))) } }
+    }
+
+    @Test fun returningToMapAfterAFailedWinWaitsForTheDurableResult() = runBlocking {
+        val dir = folder.newFolder()
+        val c = load(dir)
+        c.select(OrbitKind.CHESS)
+        c.play()
+        val run = c.session!!
+        val unblock = blockChessWrites(dir)
+        c.winFirstChessBoard()
+        c.waitForDisk()
+        assertEquals(OrbitSheet.WRITE_FAILED, c.sheet)
+        c.stay()
+        assertEquals(OrbitSheet.RESULT, c.sheet)
+        c.closeLayer()
+        c.closeLayer()
+        c.afterResult(again = true)
+        c.waitForDisk()
+        assertSame(run, c.session)
+        assertEquals(OrbitSheet.WRITE_FAILED, c.sheet)
+        val previous = OrbitArchive(dir, false).read(OrbitKind.CHESS)
+        assertTrue(previous.best.isEmpty())
+        assertEquals(setOf(1), previous.saves.keys)
+        unblock()
+        c.retrySave()
+        c.waitForDisk()
+        assertNull(c.session)
+        val recovered = load(dir).books.getValue(OrbitKind.CHESS)
+        assertEquals(run.game.score, recovered.best.getValue(1).score)
+        assertEquals(run.game.profile(), recovered.profile)
+        assertTrue(recovered.saves.isEmpty())
+        assertTrue(recovered.canStart(2, developer = false))
+        assertEquals(4, reports.size)
+    }
+
+    @Test fun nextStageCannotReplaceAnUnsavedWinAndStayCancelsTheOldExit() = runBlocking {
+        val dir = folder.newFolder()
+        val c = load(dir)
+        c.select(OrbitKind.CHESS)
+        c.play()
+        val run = c.session!!
+        val unblock = blockChessWrites(dir)
+        c.winFirstChessBoard()
+        c.waitForDisk()
+        c.stay()
+        c.closeLayer()
+        c.waitForDisk()
+        c.stay()
+        c.afterResult(again = false)
+        c.waitForDisk()
+        assertSame(run, c.session)
+        assertEquals(OrbitSheet.WRITE_FAILED, c.sheet)
+        unblock()
+        c.retrySave()
+        c.waitForDisk()
+        assertEquals(2, c.session!!.game.stage)
+        assertEquals(0, c.session!!.answered)
+        val recovered = OrbitArchive(dir, false).read(OrbitKind.CHESS)
+        assertEquals(setOf(1), recovered.best.keys)
+        assertEquals(setOf(2), recovered.saves.keys)
+        assertEquals(4, reports.size)
+    }
+
+    @Test fun lostBoardCannotRestartUntilItsCheckpointHasBeenRetired() = runBlocking {
+        val dir = folder.newFolder()
+        val c = load(dir, lab = true)
+        c.select(OrbitKind.CHESS)
+        c.preview(2)
+        c.play()
+        val run = c.session!!
+        val g = run.game as ChessGame
+        val unblock = blockChessWrites(dir, lab = true)
+        c.solve()
+        c.change(run) { g.select(1); g.tap(3); g.deploy() }
+        c.tick(run, 1200)
+        assertTrue(g.rescued)
+        c.solve()
+        c.change(run) { g.deploy() }
+        c.tick(run, 1200)
+        c.waitForDisk()
+        assertEquals(OrbitResult.LOST, g.result)
+        assertEquals(OrbitSheet.WRITE_FAILED, c.sheet)
+        c.stay()
+        c.afterResult(again = true)
+        c.waitForDisk()
+        assertSame(run, c.session)
+        assertEquals(OrbitSheet.WRITE_FAILED, c.sheet)
+        unblock()
+        c.retrySave()
+        c.waitForDisk()
+        val fresh = c.session!!
+        assertNotSame(run, fresh)
+        assertEquals(2, fresh.game.stage)
+        assertEquals(0, fresh.answered)
+        assertEquals(g.profile(), fresh.game.profile())
+        assertTrue(OrbitArchive(dir, true).read(OrbitKind.CHESS).best.isEmpty())
     }
 
     @Test fun errorsAreRecordedOnceAndFailedWritesKeepTheBoardOpen() = runBlocking {

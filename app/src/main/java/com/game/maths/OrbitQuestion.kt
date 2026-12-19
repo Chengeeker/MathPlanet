@@ -39,6 +39,7 @@ internal fun OrbitQuestion(
     var wrong by remember(prompt) { mutableStateOf<Int?>(null) }
     val numeric = settings.answerMode == AnswerMode.NUMERIC_INPUT
     fun submit(value: Double) {
+        if (!numeric && wrong == value.toInt()) return
         val outcome = model.answer(prompt, value)
         if (outcome == AttemptOutcome.IGNORED) return
         if (outcome == AttemptOutcome.RETRY && !numeric) wrong = value.toInt()
@@ -80,9 +81,11 @@ internal fun OrbitQuestion(
                     Text("游戏已暂停", fontSize = if (roomy) 17.sp else 13.sp,
                         lineHeight = if (roomy) 23.sp else 18.sp, color = Color(0xFF50617E))
                 }
+            }
+            val commands: @Composable () -> Unit = {
                 if (numeric) {
                     val scroll = rememberScrollState()
-                    LaunchedEffect(typed) { scroll.scrollTo(scroll.maxValue) }
+                    LaunchedEffect(typed, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
                     Box(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp))
                         .background(Color.White).border(1.dp, Color(0xFFD8C9A7), RoundedCornerShape(12.dp))
                         .padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
@@ -97,7 +100,8 @@ internal fun OrbitQuestion(
                     GardenButton("稍后", primary = false) { audio.tap(); dismiss() }
                     if (attempts > 0) {
                         GardenButton("看讲解", primary = false) { audio.tap(); explaining = true }
-                    } else if (settings.voiceEnabled) {
+                    }
+                    if (settings.voiceEnabled) {
                         GardenButton("再听一遍", primary = false) {
                             audio.tap()
                             audio.sayQuestion(prompt.problem, run.answered + 1, repeat = true)
@@ -123,7 +127,7 @@ internal fun OrbitQuestion(
                                     Box(Modifier.weight(1f).clip(shape)
                                         .background(if (missed) Color(0xFFFFE1DA) else Color.White)
                                         .border(1.5.dp, if (missed) Color(0xFFAE4329) else Color(0xFFD8C9A7), shape)
-                                        .clickable(role = Role.Button) { submit(value.toDouble()) }
+                                        .clickable(enabled = !missed, role = Role.Button) { submit(value.toDouble()) }
                                         .heightIn(min = if (roomy) 102.dp else if (compact) 60.dp else 70.dp).padding(5.dp),
                                         contentAlignment = Alignment.Center) {
                                         OrbitFit((if (missed) "× " else "") + value.toString(),
@@ -149,22 +153,31 @@ internal fun OrbitQuestion(
                 val panel = Modifier.fillMaxWidth().clip(shape).background(Color(0xFFF8F2E2))
                     .border(3.dp, StarGold, shape)
                 val padding = if (roomy) 24.dp else if (compact) 9.dp else 15.dp
-                if (stacked) {
-                    Column(panel.orbitScroll(rememberScrollState(), light = true, innerPadding = true)
-                        .padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        question()
-                        answers()
-                    }
-                } else {
-                    // A long expression or explanation must not push the keypad
-                    // and its submit button below the bottom of a short phone.
-                    Row(panel.padding(padding), horizontalArrangement = Arrangement.spacedBy(spacing + 3.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).orbitScroll(rememberScrollState(), light = true),
-                            horizontalAlignment = Alignment.CenterHorizontally) { question() }
-                        Box(Modifier.weight(if (numeric) 1.15f else 1.08f)
-                            .orbitScroll(rememberScrollState(), light = true)) { answers() }
+                val pinInput = maxHeight >= 240.dp && maxWidth >= 440.dp
+                OrbitBoardText(maxWidth.value.toInt(), maxHeight.value.toInt()) {
+                    if (stacked) {
+                        Column(panel.orbitScroll(rememberScrollState(), light = true, innerPadding = true)
+                            .padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            question()
+                            commands()
+                            answers()
+                        }
+                    } else {
+                        // A long sum can scroll without moving the draft or the keypad.
+                        Row(panel.padding(padding), horizontalArrangement = Arrangement.spacedBy(spacing + 3.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(Modifier.weight(1f, fill = false).orbitScroll(rememberScrollState(), light = true),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    question()
+                                    if (!pinInput) commands()
+                                }
+                                if (pinInput) commands()
+                            }
+                            Box(Modifier.weight(if (numeric) 1.15f else 1.08f)
+                                .orbitScroll(rememberScrollState(), light = true)) { answers() }
+                        }
                     }
                 }
             }

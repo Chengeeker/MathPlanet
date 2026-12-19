@@ -42,6 +42,37 @@ class OrbitInteractionTest {
         }
     }
 
+    @Test fun aPreviewAndItsPurchaseAreSeparateTouchTargetsWithinTheSamePanel() {
+        val island = TribeGame(1, 12L, "")
+        repeat(2) { island.earn() }
+        island.pick(0)
+        val guard = OrbitTapGuard()
+        assertFalse(guard.block(island.touchPage(), 1000, 575f, 152f))
+        island.preview(TribeBuilding.PORT)
+        assertTrue(guard.block(island.touchPage(), 1200, 575f, 152f))
+        assertNull(island.island.site(0))
+        assertFalse(guard.block(island.touchPage(), 1750, 575f, 152f))
+        island.construct(TribeBuilding.PORT)
+        assertEquals(TribeBuilding.PORT, island.island.site(0)?.type)
+        assertTrue(guard.block(island.touchPage(), 1960, 575f, 152f))
+    }
+
+    @Test fun theSameTowerChangesItsTouchPageAfterAnUpgradeAndBeforeSelling() {
+        val game = BeaconGame(1, 12L)
+        repeat(2) { game.earn() }
+        game.choose(BeaconKind.ARROW)
+        game.tap(10)
+        game.tap(10)
+        val first = game.touchPage()
+        game.upgrade(10, 1)
+        val second = game.touchPage()
+        assertNotEquals(first, second)
+        game.offerSale(10)
+        assertNotEquals(second, game.touchPage())
+        assertTrue(game.cancel())
+        assertEquals(second, game.touchPage())
+    }
+
     @Test fun gridUsesLargeScreensAndPreservesPhoneTargets() {
         for (count in listOf(16, 18, 20, 24)) {
             val grid = orbitGridPlan(count, 808, 644, 1f, expanded = true, bonus = false)

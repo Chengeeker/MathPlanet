@@ -33,7 +33,9 @@ internal object SiegeWorld : OrbitWorld {
     override val stages = SiegeRoutes.all.map { it.mapEntry }
     override val instructions = listOf(
         "左边蓝塔是我方，右边红塔是对手。先攻破对方灯塔就赢。时间到比较剩余生命，相同算平局。",
-        "答对一题得 4 能量，可攒 12 点。每次用一份补给，开战后会慢慢补满 3 份。答题时战斗暂停。",
+        "答对 1 题就能派兵，开战前最多答 3 题。每题得 4 能量，最多攒 12 点。答题时战斗暂停。",
+        "新开局每答对 3 题，接下来 2 次由灯塔自动补能，然后再答题。旧存档显示「手动补给」，仍要逐次答题。",
+        "手动和自动都用 1 份补给换 4 能量。补给最多 3 份，开战后慢慢恢复。补给用完或能量超过 8 点，灯塔就等一等。",
         "选下方队员，再点左边亮格才花能量。第一名队员落地就开战。第 3 关起可以在开战前换牌。",
         "两路共用一座灯塔，塔一次只能打一个对手。看清来敌路线，近战放前面，射手和治疗放后面。",
         "选法术再点目标附近的亮格。法术不能直接伤塔，点空不会消耗能量。再点已选牌可取消。",
@@ -66,7 +68,11 @@ private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
     val supply = game.supply
     val home = game.battle.home
     val rival = game.battle.rival
-    val supplyColor = if (game.charges == 0) StarGold else OrbitAqua
+    val supplyColor = when {
+        game.automaticReceipt -> Color(0xFFB1F695)
+        game.charges == 0 -> StarGold
+        else -> OrbitAqua
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val stacked = maxWidth < 470.dp
         val font = with(LocalDensity.current) { 18.sp.toDp() }
@@ -94,8 +100,8 @@ private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
             SiegeRoad(game, controls, Modifier.height(field).fillMaxWidth())
             if (brief > 0.dp) SiegeBrief(game, game.active, game.battle.ticks, Modifier.fillMaxWidth().height(brief))
             Row(Modifier.fillMaxWidth().height(footer), verticalAlignment = Alignment.CenterVertically) {
-                val minLabel = if (LocalDensity.current.fontScale > 1.5f) 10 else 11
-                OrbitFit(info, Modifier.weight(2f), Color.White, max = type, min = minLabel)
+                val minLabel = if (LocalDensity.current.fontScale > 1.5f || stacked) 10 else 11
+                OrbitFit(info, Modifier.weight(1.62f), Color.White, max = type, min = minLabel)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                     OrbitFit(supply, color = supplyColor, max = type - 1, min = minLabel)
                 }
@@ -383,6 +389,10 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
                     }
                     OrbitReadingText {
                         Text("${game.route.field.title} · ${game.route.field.tip}\n${game.route.tip}",
+                            color = OrbitPanel, lineHeight = 20.sp, fontSize = 14.sp)
+                        val rule = if (game.assisted) "每答对 3 题，灯塔会在战斗中自动用接下来的 2 份补给。"
+                            else "本局沿用旧存档，每次补能都需要答题。"
+                        Text(rule + "每份换 4 能量。能量超过 8 点时，先派兵或施法再补能。",
                             color = OrbitPanel, lineHeight = 20.sp, fontSize = 14.sp)
                     }
                 }

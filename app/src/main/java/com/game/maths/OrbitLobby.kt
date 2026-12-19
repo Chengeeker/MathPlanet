@@ -129,7 +129,7 @@ internal fun OrbitLobby(model: OrbitController, settings: GameSettings, audio: A
         val space = ((maxHeight - (if (roomy) 64.dp else 56.dp) - gap * 4) / (6 / columns))
             .coerceIn(96.dp, if (roomy) 380.dp else 248.dp)
         val tall = space >= 184.dp && (scale <= 1.25f || space >= 222.dp && scale <= 1.5f)
-        val compact = !tall && (scale > 1.12f || maxWidth / columns < 206.dp)
+        val compact = !tall && (scale > 1.12f || maxWidth / columns < 226.dp)
         Column(Modifier.align(Alignment.Center).widthIn(max = 1340.dp).fillMaxSize()
             .padding(horizontal = if (tight) 12.dp else 22.dp, vertical = gap),
             verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -161,7 +161,7 @@ internal fun OrbitLobby(model: OrbitController, settings: GameSettings, audio: A
                                 book.saves.isNotEmpty() -> {
                                     val stage = book.stages[book.focus - 1]
                                     when {
-                                        !compact || scale <= 1.12f -> "继续 · ${stage.name}"
+                                        !compact -> "继续 · ${stage.name}"
                                         stage.bonus -> "继续 · 特别"
                                         else -> "继续 · 第${book.campaign.indexOf(book.focus) + 1}关"
                                     }
@@ -197,13 +197,17 @@ private fun WorldCard(kind: OrbitKind, progress: String, tall: Boolean, compact:
         .padding(horizontal = 9.dp, vertical = 6.dp)
     val broad = tall && space >= 260.dp
     val legend = @Composable {
-        Text(kind.title, color = SpaceInk, fontSize = if (broad) 25.sp else if (tall) 20.sp else 17.sp,
-            lineHeight = if (broad) 33.sp else if (tall) 27.sp else 23.sp, fontWeight = FontWeight.Black)
+        Text(kind.title, color = SpaceInk, fontSize = if (broad) 25.sp else if (tall) 20.sp else 16.sp,
+            lineHeight = if (broad) 33.sp else if (tall) 27.sp else 21.sp, fontWeight = FontWeight.Black)
         Text(if (tall) kind.hint else kind.hint.replace("，", "\n"),
             color = SpaceInk, fontSize = if (broad) 16.sp else 12.sp, lineHeight = if (broad) 22.sp else 18.sp)
-        Text(progress, color = SpaceInk, fontSize = if (broad) 16.sp else 12.sp,
-            lineHeight = if (broad) 22.sp else 18.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(top = if (broad) 9.dp else 4.dp))
+        if (tall) {
+            Text(progress, color = SpaceInk, fontSize = if (broad) 16.sp else 12.sp,
+                lineHeight = if (broad) 22.sp else 18.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = if (broad) 9.dp else 4.dp))
+        } else {
+            OrbitFit(progress, Modifier.padding(top = 4.dp), SpaceInk, max = 12, min = 10)
+        }
     }
     if (compact) {
         Column(card, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -211,12 +215,12 @@ private fun WorldCard(kind: OrbitKind, progress: String, tall: Boolean, compact:
                 kind.Emblem(Modifier.size((space * .43f).coerceIn(44.dp, 64.dp)))
                 Spacer(Modifier.width(5.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    OrbitFit(kind.title, color = SpaceInk, max = 17, min = 10)
-                    OrbitFit(progress, color = SpaceInk, max = 13, min = 9)
+                    OrbitFit(kind.title, color = SpaceInk, max = 16, min = 11)
+                    OrbitFit(progress, color = SpaceInk, max = 12, min = 10)
                 }
             }
             Spacer(Modifier.height(6.dp))
-            OrbitFit(kind.hint, color = SpaceInk, max = 13, min = 9)
+            OrbitFit(kind.hint, color = SpaceInk, max = 12, min = 10)
         }
     } else if (tall) {
         Column(card, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -407,7 +411,7 @@ private fun StageReward(kind: OrbitKind) {
         OrbitKind.CHESS -> "答对一题得 3 币。每轮答对一题就能带队出战，想招更多伙伴可以再答。"
         OrbitKind.PET -> "答对一题最多得 3 点能量。看好对手下一招，再选进攻或反击。"
         OrbitKind.TRIBE -> "答题采集木石和令旗。派一队用一面旗，出发前点队员可以撤回。"
-        OrbitKind.SIEGE -> "答对一题得 4 点能量。可以先攒能量，第一队出发才开战。"
+        OrbitKind.SIEGE -> "答对一题得 4 点能量，第一队出发才开战。新开的对局中，每答对 3 题，接下来 2 份补给会自动使用。"
         OrbitKind.ESTATE -> "每轮答对一题，领 3 张步牌和 10 元。可以直接走，也能把两张牌相加或相减。"
         OrbitKind.BEACON -> "答对一题得 4 颗晶石。先看路线再建塔，开波后还能升级和集火。"
     }

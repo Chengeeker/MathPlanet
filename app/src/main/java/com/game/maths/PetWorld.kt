@@ -71,10 +71,11 @@ internal object PetWorld : OrbitWorld {
                 val zoom = minOf(maxWidth / 890.dp, maxHeight / 465.dp).coerceIn(1f, 1.45f)
                 val panel = (maxWidth / zoom * .38f).coerceIn(minOf(224.dp, maxWidth * .6f), 380.dp)
                 val density = LocalDensity.current
+                val roomy = maxWidth >= 800.dp && maxHeight >= 410.dp
                 CompositionLocalProvider(LocalDensity provides Density(density.density * zoom, density.fontScale)) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         PetSceneContent(session, Modifier.weight(1f).fillMaxHeight())
-                        PetPanel(session, Modifier.width(panel).fillMaxHeight())
+                        PetPanel(session, Modifier.width(panel).fillMaxHeight(), roomy)
                     }
                 }
             }
@@ -136,41 +137,127 @@ private fun PetSceneContent(s: PetSession, modifier: Modifier) {
 }
 
 @Composable
-private fun PetPanel(s: PetSession, modifier: Modifier) {
+private fun PetPanel(s: PetSession, modifier: Modifier, roomy: Boolean = false) {
     val g = s.game
     val shape = RoundedCornerShape(17.dp)
     key(g.scene, g.selected, g.book, g.confirming) {
-        Column(modifier.clip(shape).background(scrollTint).border(2.dp, StarGold, shape)
-            .orbitScroll(rememberScrollState(), light = true, innerPadding = true)
-            .padding(horizontal = 9.dp, vertical = 7.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            when {
-                g.confirming -> {
-                    val flee = g.scene == PetScene.DUEL
-                    PetLabel(if (flee) "撤回地图吗？" else "这次先不结伴吗？", true)
-                    PetLabel(if (flee) "本场下次从头开始，花掉的能量不退还。已拿的印记都还在。"
-                        else "本次远征将无法再邀请它，下次重玩这一关可以再遇见。")
-                    GardenButton(if (flee) "继续挑战" else "再想想", Modifier.fillMaxWidth()) {
-                        s.change { cancel() }
+        Column(modifier.clip(shape).background(scrollTint).border(2.dp, StarGold, shape)) {
+            Column(Modifier.fillMaxWidth()
+                .orbitScroll(rememberScrollState(), light = true, innerPadding = true)
+                .padding(horizontal = 9.dp, vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                when {
+                    g.confirming -> {
+                        val flee = g.scene == PetScene.DUEL
+                        PetLabel(if (flee) "撤回地图吗？" else "这次先不结伴吗？", true)
+                        PetLabel(if (flee) "本场下次从头开始，花掉的能量不退还。已拿的印记都还在。"
+                            else "本次远征将无法再邀请它，下次重玩这一关可以再遇见。")
+                        GardenButton(if (flee) "继续挑战" else "再想想", Modifier.fillMaxWidth()) {
+                            s.change { cancel() }
+                        }
+                        GardenButton(if (flee) "撤回地图" else "先不结伴", Modifier.fillMaxWidth(), primary = false) {
+                            s.change { confirmLeave() }
+                        }
                     }
-                    GardenButton(if (flee) "撤回地图" else "先不结伴", Modifier.fillMaxWidth(), primary = false) {
-                        s.change { confirmLeave() }
+                    g.book != null -> PetPage(s, checkNotNull(g.book))
+                    g.scene == PetScene.TRAIL -> PetTrailInfo(s)
+                    g.scene == PetScene.REWARD -> PetRewardInfo(s)
+                    else -> PetDuelActions(s)
+                }
+            }
+            if (roomy) {
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    if (maxWidth >= 264.dp && maxHeight >= 116.dp) {
+                        val tall = maxHeight >= 165.dp
+                        PetBattleScale { PetMatchup(s, tall) }
                     }
                 }
-                g.book != null -> PetPage(s, checkNotNull(g.book))
-                g.scene == PetScene.TRAIL -> PetTrailInfo(s)
-                g.scene == PetScene.REWARD -> PetRewardInfo(s)
-                else -> PetDuelActions(s)
             }
         }
     }
 }
 
+/** This illustration only uses space left over by the controls and their scroll area. */
+@Composable
+private fun PetMatchup(s: PetSession, tall: Boolean) {
+    val g = s.game
+    val book = g.book
+    val preview = book?.let { PetRoster.all[it] } ?: g.active
+    val form = g.journal.form(preview.id)
+    val hidden = g.hidden(g.selected)
+    val target = g.target
+    val joined = g.scene == PetScene.REWARD && g.captured
+    val targetForm = if (joined) 0 else g.battleForm
+    val relation = preview.type.against(target.type)
+    val unknown = !g.journal.knows(preview.id)
+    val heading = when {
+        hidden -> "迷雾中的首领"
+        joined -> "新伙伴报到"
+        g.scene == PetScene.REWARD -> "挑战成功"
+        g.done(g.selected) -> "已通过${g.selected.title}"
+        relation > 0 -> "${preview.type.title}系克${target.type.title}系"
+        relation < 0 -> "${preview.type.title}系怕${target.type.title}系"
+        else -> "双方势均力敌"
+    }
+    val tip = when {
+        hidden -> "先过星门，才能看清首领。"
+        joined -> "${target.baby}的绝招是${target.gift.title}。"
+        unknown -> "这位伙伴还没结伴，邀请后才能上场。"
+        g.scene == PetScene.REWARD -> "本次远征已走过 ${g.visited}/5 处。"
+        g.done(g.selected) -> "点地图上还没有打勾的地点。"
+        g.scene == PetScene.DUEL && !g.confirming && !g.running && book == null -> when (g.suggestion) {
+            PetAction.INVITE -> "现在就能邀请，不用再打了。"
+            PetAction.PARRY -> "这回合反击能挡 ${g.parryBlock} 点。"
+            PetAction.GIFT -> "${preview.gift.title} · ${preview.gift.detail}"
+            PetAction.POKE -> "轻击花 2 能量，看看还能剩多少。"
+            null -> "全队共用体力，撤回地图可以重来。"
+        }
+        relation > 0 -> "每招多打 3 点，少受 1 点伤害。"
+        relation < 0 -> "对手怕${target.type.weakAgainst.title}系，遇到重击记得反击。"
+        else -> "平时用轻击，看到重击再反击。"
+    }
+    Column(Modifier.fillMaxSize().padding(start = 9.dp, end = 9.dp, bottom = 9.dp)
+        .clip(RoundedCornerShape(13.dp)).background(pathInk),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(Modifier.fillMaxWidth().weight(1f)) {
+            petLandscape(g.trail.biome)
+            val d = minOf(size.width * .37f, size.height * .92f)
+            val left = Offset(size.width * .24f, size.height * .51f)
+            val right = Offset(size.width * .76f, left.y)
+            for (point in listOf(left, right)) {
+                drawCircle(scrollTint.copy(.67f), d * .48f, point)
+                drawOval(pathInk.copy(.22f), point + Offset(-d * .32f, d * .33f), Size(d * .64f, d * .10f))
+            }
+            drawPet(preview, form, left, d)
+            if (hidden) {
+                drawCircle(bookBlue, d * .44f, right)
+                petSpark(right, d * .21f, scrollTint)
+            } else drawPet(target, targetForm, right, d, facingLeft = true)
+            petSpark(center, d * .105f, StarGold)
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            val left = preview.name(form) + "·" + preview.type.title
+            val right = if (hidden) "未显现" else target.name(targetForm) + "·" + target.type.title
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                OrbitFit(left, color = mint, max = 13, min = 10)
+            }
+            Box(Modifier.weight(1.2f), contentAlignment = Alignment.Center) {
+                OrbitFit(heading, color = StarGold, max = 13, min = 10)
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                OrbitFit(right, color = scrollTint, max = 13, min = 10)
+            }
+        }
+        if (tall) OrbitFit(tip, Modifier.padding(bottom = 8.dp), scrollTint, max = 13)
+    }
+}
+
 @Composable
 internal fun PetLabel(value: String, title: Boolean = false, modifier: Modifier = Modifier) {
-    Text(value, modifier.fillMaxWidth(), fontSize = if (title) 17.sp else 13.sp,
-        lineHeight = if (title) 22.sp else 18.sp, color = SpaceInk,
+    Text(value, modifier.fillMaxWidth(), fontSize = if (title) 16.sp else 13.sp,
+        lineHeight = if (title) 21.sp else 18.sp, color = SpaceInk,
         fontWeight = if (title) FontWeight.Black else FontWeight.Medium,
         textAlign = TextAlign.Center)
 }
@@ -310,7 +397,7 @@ private fun PetTrailInfo(s: PetSession) {
             else "领队  ${g.journal.name(g.active.id)} · ${g.active.type.title}系") {
         s.change { inspect(active.id) }
     }
-    PetLabel(if (g.energy == 0) "先答题攒能量，点地图换路线。" else "点地图看看其他路线。")
+    PetLabel(if (g.energy == 0) "答题攒能量，点地图选路" else "点地图看看其他路线。")
     Column(Modifier.fillMaxWidth().background(Color(0xFFFFE3A5), RoundedCornerShape(12.dp)).padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         PetLabel("已走 ${g.visited}/5 处 · 走完得三星")

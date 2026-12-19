@@ -1,7 +1,7 @@
 package com.game.maths
 
 internal class SiegeGame(
-    override val stage: Int, seed: Long, profile: String = "", private val version: Int = 2
+    override val stage: Int, seed: Long, profile: String = "", private val version: Int = 3
 ) : OrbitGame {
     val route = SiegeRoutes.forSave(stage, version)
     val available = SiegeCard.entries.filter { it.unlock in 1..stage }
@@ -19,6 +19,15 @@ internal class SiegeGame(
     var album = false
         private set
     private var replenishingAt = 0
+    // v3 alternates three solved prompts with two automatic withdrawals. This is
+    // a position in the cycle, never a second bank or a grant of extra energy.
+    private var supplyStep = 0
+    private var automaticAt = 0
+    val assisted get() = version >= 3
+    val automaticLeft get() = if (supplyStep < MANUAL) 0 else CYCLE - supplyStep
+    private val automaticWait get() = maxOf(if (charges == 0) remaining else 0,
+        siegeSeconds(automaticAt - battle.ticks))
+    val automaticReceipt get() = battle.ticks < automaticAt && (supplyStep == 0 || supplyStep > MANUAL)
     private val cooldowns = IntArray(SiegeCard.entries.size)
     private val discoveries = mutableSetOf<SiegeCard>()
     private var favourite = emptyList<SiegeCard>()
@@ -34,13 +43,15 @@ internal class SiegeGame(
     override val impactCount get() = battle.impactCount
     override val running get() = started && !album && result == OrbitResult.PLAYING
     override val status get() = "能量 $energy/12 · " + if (started) "${battle.seconds} 秒" else "布阵中"
-    override val reward get() = if (!album && result == OrbitResult.PLAYING && charges > 0 && energy <= 8)
+    private val canSupply get() = !album && result == OrbitResult.PLAYING && charges > 0 && energy <= 8
+    override val reward get() = if (canSupply && automaticLeft == 0)
         "答题 +4 能量" else null
     override val idleLabel get() = when {
         result != OrbitResult.PLAYING -> "本局结束"
         album -> "查看卡牌"
         energy == 12 -> "能量已满"
         energy > 8 -> "能量将满"
+        automaticLeft > 0 -> if (automaticWait > 0) "${automaticWait}秒自动补" else "自动补能"
         else -> "${remaining}秒补给"
     }
     override val score get() = if (result == OrbitResult.WON) {
@@ -63,8 +74,11 @@ internal class SiegeGame(
             card != null && card.spell && !started -> "先派一名队员开战，之后再施法"
             card != null && card.energy > energy -> {
                 val need = card.energy - energy
-                if (charges > 0) "还差 $need 能量 · 点上方答题"
-                else "还差 $need 能量 · ${remaining} 秒后可答题"
+                when {
+                    automaticLeft > 0 -> "还差 $need 能量 · $autoHint"
+                    charges > 0 -> "还差 $need 能量 · 点上方答题"
+                    else -> "还差 $need 能量 · ${remaining} 秒后可答题"
+                }
             }
             card != null && cooling(card) > 0 -> "${card.title} · 再等 ${siegeSeconds(cooling(card))} 秒"
             card == SiegeCard.WARD && !battle.hasTarget(card) -> "暂无可保护的伙伴 · 再点取消"
@@ -74,19 +88,30 @@ internal class SiegeGame(
             card != null && card.spell -> "点对手附近亮格 · 不伤塔"
             card != null && !battle.room(card) -> "我方队伍已满 · 稍后再派"
             card != null -> "${card.title} −${card.energy} 能量 · 点左边亮格${if (started) "出发" else "开战"}"
-            !started && energy == 0 -> "先答题攒能量，再选队员点左边开战"
+            !started && energy == 0 -> "答对 1 题就能派兵 · 选队员点左边开战"
             !started && energy == 12 -> "能量已满 · 选队员点我方亮格开战"
+            !started && assisted -> "现在能开战 · 再答对 ${MANUAL - supplyStep} 题可自动补 2 次"
             !started -> "可再答题备战 · 选队员点我方亮格开战"
+            energy < deck.minOf { it.energy } && automaticLeft > 0 -> autoHint
             energy < deck.minOf { it.energy } && charges > 0 -> "能量不足 · 点上方答题"
             battle.seconds <= 15 -> "还剩 ${battle.seconds} 秒 · 时间到比较塔血"
             else -> route.field.tip
         }
     }
 
-    val supply get() = when {
-        charges == 3 -> "补给 3/3"
-        !started -> "补给 $charges/3 · 开战后补充"
-        else -> "补给 $charges/3 · ${remaining}秒后 +1"
+    private val autoHint get() = if (automaticWait > 0) "${automaticWait} 秒后自动补 4 能量"
+        else "即将自动补 4 能量"
+
+    val supply: String get() {
+        val stock = "补给 $charges/3" + if (started && charges < 3) " ${remaining}秒+1" else ""
+        return when {
+            !assisted -> "手动$stock"
+            automaticReceipt -> "$stock · 自动 +4 能量"
+            !started && automaticLeft > 0 -> "$stock · 开战后自动补 2 次"
+            automaticLeft > 0 -> "$stock · 自动剩${automaticLeft}次"
+            !started && supplyStep == 0 -> "$stock · 答3题后自动补"
+            else -> "$stock · 再答${MANUAL - supplyStep}题自动补"
+        }
     }
 
     fun cooling(card: SiegeCard) = (cooldowns[card.ordinal] - battle.ticks).coerceAtLeast(0)
@@ -104,10 +129,23 @@ internal class SiegeGame(
 
     override fun earn() {
         if (reward == null) return
+        withdrawSupply()
+        note = ""
+    }
+
+    /** Both paths spend exactly one existing charge. A manual answer can never
+     * also withdraw an automatic charge on the same tick, even with a full bank. */
+    private fun withdrawSupply() {
+        check(canSupply)
         energy += 4
         if (charges == 3 && started) replenishingAt = battle.ticks + route.answerPeriod
         charges--
-        note = ""
+        if (assisted) {
+            supplyStep = (supplyStep + 1) % CYCLE
+            // Space out consecutive automatic receipts when several charges were banked.
+            automaticAt = if (started && (supplyStep == 0 || supplyStep >= MANUAL))
+                battle.ticks + RECEIPT_TICKS else 0
+        }
     }
 
     override fun cancel(): Boolean {
@@ -141,6 +179,7 @@ internal class SiegeGame(
         if (card == null && started && note.isNotEmpty() && noticeUntil - battle.ticks > NOTICE_TICKS - 7) return
         note = ""
         if (card == null) {
+            if (energy < deck.minOf { it.energy } && automaticLeft > 0) return
             message(if (energy < 2 && charges > 0) "先答题得能量，再选下方卡牌" else "先选下方卡牌，再点路线")
             return
         }
@@ -197,6 +236,7 @@ internal class SiegeGame(
             charges++
             replenishingAt = if (charges == 3) 0 else battle.ticks + route.answerPeriod
         }
+        if (automaticLeft > 0 && battle.ticks >= automaticAt && canSupply) withdrawSupply()
         for (unit in battle.units) if (unit.foe && unit.card.boss) discoveries += unit.card
         if (result != OrbitResult.PLAYING) pick = -1
     }
@@ -226,15 +266,22 @@ internal class SiegeGame(
         writeUTF(profile())
         writeUTF(note)
         writeInt(noticeUntil)
+        if (assisted) {
+            writeInt(supplyStep)
+            writeInt(automaticAt)
+        }
         battle.save(out)
     }
 
     companion object {
         private const val NOTICE_TICKS = 48
+        private const val MANUAL = 3
+        private const val CYCLE = MANUAL + 2
+        const val RECEIPT_TICKS = 24
 
         fun load(stage: Int, input: BattleReader): SiegeGame {
             val version = input.readInt()
-            require(version in 1..2 && input.readInt() == stage)
+            require(version in 1..3 && input.readInt() == stage)
             return SiegeGame(stage, 0, version = version).apply {
                 deck = input.items { enum<SiegeCard>() }
                 require(deckError(deck) == null)
@@ -251,11 +298,17 @@ internal class SiegeGame(
                 note = input.readUTF()
                 if (version == 1 && (note.startsWith("这里没有") || note.startsWith("队伍已满"))) note = ""
                 noticeUntil = input.readInt()
+                if (assisted) {
+                    supplyStep = input.readInt()
+                    automaticAt = input.readInt()
+                }
                 battle.restore(input)
                 require(pick in -1..4 && energy in 0..12 && charges in 0..3)
+                require(supplyStep in 0 until CYCLE && automaticAt in 0..(battle.ticks + RECEIPT_TICKS))
                 require(savedTimers.all { it in 0..(battle.ticks + 120) })
                 if (!started) {
                     require(battle.ticks == 0 && battle.units.isEmpty() && energy == (3 - charges) * 4)
+                    require(!assisted || supplyStep == 3 - charges && automaticAt == 0)
                 } else if (charges < 3) {
                     require(replenishingAt in (battle.ticks + 1)..(battle.ticks + route.answerPeriod))
                 }

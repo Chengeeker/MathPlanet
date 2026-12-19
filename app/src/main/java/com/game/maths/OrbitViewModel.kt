@@ -53,7 +53,8 @@ internal class OrbitController(
         private set
     private var pendingWrite: Job? = null
     private var lastWrite = 0L
-    private var failedExit = false
+    private var afterRetry: (() -> Unit)? = null
+    private var resultSaved = false
     private var lastRequested = 0L
     private val live get() = foreground && !saving && sheet == OrbitSheet.NONE &&
         session?.game?.result == OrbitResult.PLAYING
@@ -120,6 +121,7 @@ internal class OrbitController(
     private fun enter(run: OrbitSession) {
         pendingWrite?.cancel()
         pendingWrite = null
+        resultSaved = false
         session = run
         sheet = OrbitSheet.NONE
         lastWrite = now()
@@ -147,8 +149,14 @@ internal class OrbitController(
         if (sheet == OrbitSheet.PAUSE && !saving) sheet = OrbitSheet.RESTART
     }
 
-    fun afterResult(again: Boolean) {
+    // The result sheet can also be reached via "stay" after a failed write.
+    // Keep the completed run until its win, profile and removed checkpoint are durable.
+    private fun leaveResult(action: () -> Unit) {
         if (sheet != OrbitSheet.RESULT || saving) return
+        if (resultSaved) action() else save(manual = true, onSaved = action)
+    }
+
+    fun afterResult(again: Boolean) = leaveResult {
         val next = if (again) stage else book?.next(stage, developer)
         if (next == null) toMap()
         else if (!again && book?.saves?.containsKey(next) == true) {
@@ -166,7 +174,7 @@ internal class OrbitController(
             OrbitSheet.HELP -> sheet = if (run != null) OrbitSheet.PAUSE else OrbitSheet.NONE
             OrbitSheet.PAUSE, OrbitSheet.SWITCH, OrbitSheet.BAD_SAVE -> sheet = OrbitSheet.NONE
             OrbitSheet.RESTART, OrbitSheet.NO_MATH -> sheet = OrbitSheet.PAUSE
-            OrbitSheet.RESULT -> toMap()
+            OrbitSheet.RESULT -> leaveResult(::toMap)
             OrbitSheet.WRITE_FAILED -> Unit
             OrbitSheet.QUESTION -> {
                 run?.defer(now())
@@ -188,7 +196,7 @@ internal class OrbitController(
                 session?.defer(now())
                 sheet = OrbitSheet.PAUSE
             } else if (sheet == OrbitSheet.NONE) sheet = OrbitSheet.PAUSE
-            if (sheet != OrbitSheet.WRITE_FAILED) save()
+            if (sheet != OrbitSheet.WRITE_FAILED && !resultSaved) save(manual = sheet == OrbitSheet.RESULT)
         }
     }
 
@@ -271,7 +279,7 @@ internal class OrbitController(
     }
 
     fun leave() {
-        if (sheet == OrbitSheet.PAUSE && !saving) save(manual = true, exit = true)
+        if (sheet == OrbitSheet.PAUSE && !saving) save(manual = true, onSaved = ::toMap)
     }
 
     private fun toMap() {
@@ -282,25 +290,27 @@ internal class OrbitController(
     fun retrySave() {
         if (sheet == OrbitSheet.WRITE_FAILED && !saving) {
             sheet = if (session?.game?.result == OrbitResult.PLAYING) OrbitSheet.PAUSE else OrbitSheet.RESULT
-            save(manual = true, exit = failedExit)
+            save(manual = true, onSaved = afterRetry)
         }
     }
 
     fun stay() {
         if (sheet == OrbitSheet.WRITE_FAILED && !saving) {
+            afterRetry = null
             sheet = if (session?.game?.result == OrbitResult.PLAYING) OrbitSheet.PAUSE else OrbitSheet.RESULT
         }
     }
 
-    private fun save(manual: Boolean = false, exit: Boolean = false) {
+    private fun save(manual: Boolean = false, onSaved: (() -> Unit)? = null) {
         val run = session ?: return
+        val finished = run.game.result != OrbitResult.PLAYING
         pendingWrite?.cancel()
         pendingWrite = null
         lastWrite = now()
         val request = ++lastRequested
         fun failed() {
             run.defer(now())
-            failedExit = exit
+            afterRetry = onSaved
             sheet = OrbitSheet.WRITE_FAILED
         }
         val write = try {
@@ -315,7 +325,11 @@ internal class OrbitController(
             if (manual) saving = false
             if (session !== run || request != lastRequested) return@launch
             if (result.isFailure) failed()
-            else if (exit) toMap()
+            else {
+                resultSaved = finished
+                afterRetry = null
+                onSaved?.invoke()
+            }
         }
     }
 }

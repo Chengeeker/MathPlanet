@@ -162,7 +162,12 @@ private fun OrbitPlay(
                             kind.Emblem(Modifier.size(50.dp))
                             OrbitFit(name, Modifier.weight(1.15f), StarGold, 21)
                             OrbitFit(status, Modifier.weight(1.45f), OrbitAqua, 19)
-                            OrbitFit("答对 ${run.answered} 题", Modifier.weight(.66f), OrbitPale, 16)
+                            val progress = when {
+                                run.answered > 0 -> "答对 ${run.answered} 题"
+                                stage.bonus -> "特别挑战"
+                                else -> "第 ${game.stage} 关"
+                            }
+                            OrbitFit(progress, Modifier.weight(.66f), OrbitPale, 16)
                         }
                     } else if (maxWidth >= if (large) 460.dp else 370.dp) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

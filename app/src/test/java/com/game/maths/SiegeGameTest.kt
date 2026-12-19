@@ -96,7 +96,8 @@ class SiegeGameTest {
     @Test fun reservesRefillOnlyOnTheGameClockAndNeverOverflow() {
         // This check needs four full supply periods before either tower falls.
         // Use the high-HP, fast-refill field instead of the short tutorial duel.
-        val game = SiegeGame(17, 110)
+        // Legacy checkpoints continue to use manual withdrawals exclusively.
+        val game = SiegeGame(17, 110, version = 2)
         repeat(3) { game.earn() }
         game.use(GUARD, 1, 0)
         val period = game.route.answerPeriod
@@ -116,6 +117,7 @@ class SiegeGameTest {
         assertNull(game.reward)
         game.use(BOW, 0)
         assertNotNull(game.reward)
+        assertTrue(copy(game).supply.contains("手动"))
         game.earn()
         assertEquals(10, game.energy)
         assertEquals(0, game.charges)
@@ -129,6 +131,149 @@ class SiegeGameTest {
         repeat(period) { game.advance() }
         assertEquals(5 * period, game.battle.ticks)
         assertEquals(3, game.charges)
+    }
+
+    @Test fun aSingleOpeningAnswerNeverGrantsAutomaticEnergyEvenWhenSupplyRefills() {
+        val g = SiegeGame(17, 9)
+        val practice = TacticsPractice(g, 9)
+        practice.solve()
+        g.use(MORTAR, 1)
+        repeat(g.route.answerPeriod * 2) { g.advance() }
+        assertTrue(g.running)
+        assertEquals(1, practice.answered)
+        assertEquals(0, g.automaticLeft)
+        assertEquals(0, g.energy)
+        assertEquals(3, g.charges)
+        val saved = copy(g)
+        assertNotNull(saved.reward)
+        assertTrue(saved.supply.contains("再答2题"))
+        assertEquals(0, saved.energy)
+    }
+
+    @Test fun automaticEnergyWaitsForBothCapacityAndSupplyAndNeverChargesAMiss() {
+        val g = SiegeGame(17, 110)
+        val period = g.route.answerPeriod
+        repeat(3) { g.earn() }
+        assertEquals(2, g.automaticLeft)
+        assertTrue(g.supply.contains("开战后"))
+        repeat(2 * period) { g.advance() }
+        assertFalse(g.started)
+        assertEquals(0, g.charges)
+        g.use(GUARD, 1, 0)
+        repeat(period) { g.advance() }
+        assertEquals(9, g.energy)
+        assertEquals(1, g.charges)
+        assertEquals(2, g.automaticLeft)
+        g.select(g.deck.indexOf(BOW))
+        g.play(0, 5)
+        assertEquals(9, g.energy)
+        assertEquals(1, g.charges)
+        assertEquals(0, g.cooling(BOW))
+        g.use(BOW, 0)
+        assertEquals(6, g.energy)
+        assertNull(g.reward)
+        g.earn()
+        assertEquals(6, g.energy)
+        g.openAlbum()
+        val held = copy(g)
+        val frozen = held.bytes()
+        repeat(period) { held.advance() }
+        assertArrayEquals(frozen, held.bytes())
+        assertTrue(held.cancel())
+        held.advance()
+        assertEquals(10, held.energy)
+        assertEquals(0, held.charges)
+        assertEquals(1, held.automaticLeft)
+        assertTrue(held.supply.contains("自动 +4"))
+        held.use(MORTAR, 1)
+        repeat(period - 2) { held.advance() }
+        assertEquals(period * 2 - 1, held.battle.ticks)
+        assertEquals(6, held.energy)
+        assertEquals(0, held.charges)
+        val resumed = copy(held)
+        resumed.advance()
+        assertEquals(0, resumed.automaticLeft)
+        assertEquals(10, resumed.energy)
+        assertEquals(0, resumed.charges)
+        resumed.use(BOW, 0)
+        repeat(period) { resumed.advance() }
+        assertEquals(7, resumed.energy)
+        assertEquals(1, resumed.charges)
+        assertNotNull(resumed.reward)
+        resumed.earn()
+        assertEquals(11, resumed.energy)
+        assertEquals(0, resumed.charges)
+    }
+
+    @Test fun thirdAnswerDoesNotStackWithAutomaticWithdrawalsOrCreditPhantomPractice() {
+        val g = SiegeGame(17, 41)
+        val run = OrbitSession(g, BattleRandom(14))
+        val settings = GameSettings()
+        var now = 0L
+        fun solve() {
+            assertTrue(run.open(settings, now))
+            val task = checkNotNull(run.pending)
+            now += 2000
+            assertEquals(AttemptOutcome.CORRECT, run.answer(task, task.problem.answer.toDouble(), now))
+            assertEquals(AttemptOutcome.IGNORED, run.answer(task, task.problem.answer.toDouble(), now))
+        }
+        // Spend exactly four each time and let the reserve return to three.
+        repeat(2) {
+            solve()
+            g.use(MORTAR, 0)
+            repeat(g.route.answerPeriod) { g.advance() }
+            assertEquals(3, g.charges)
+            assertEquals(0, g.energy)
+        }
+        solve()
+        assertEquals(2, g.automaticLeft)
+        assertEquals(2, g.charges)
+        assertEquals(4, g.energy)
+        assertFalse(run.open(settings, now))
+        val book = OrbitBook(OrbitKind.SIEGE).capture(run, now)
+        val restored = OrbitBook.decode(OrbitKind.SIEGE, book.encode()).resume(17)
+        val resumed = restored.game as SiegeGame
+        repeat(2) { i ->
+            val old = resumed.energy
+            assertNull(resumed.reward)
+            assertFalse(restored.open(settings, now))
+            repeat(SiegeGame.RECEIPT_TICKS - 1) {
+                resumed.earn()
+                resumed.advance()
+                assertEquals(old, resumed.energy)
+            }
+            resumed.advance()
+            assertEquals(old + 4, resumed.energy)
+            assertEquals(1 - i, resumed.charges)
+            assertEquals(1 - i, resumed.automaticLeft)
+            assertTrue(resumed.automaticReceipt)
+            assertEquals(3, restored.answered)
+            assertEquals(3, restored.firstTry)
+            copy(resumed)
+        }
+        assertEquals(12, resumed.energy)
+        repeat(resumed.route.answerPeriod) { resumed.advance() }
+        assertFalse(resumed.automaticReceipt)
+        assertEquals(1, resumed.charges)
+        resumed.use(GUARD, 1)
+        resumed.use(BOW, 1)
+        assertEquals(6, resumed.energy)
+        assertNotNull(resumed.reward)
+        assertEquals(3, restored.answered)
+    }
+
+    @Test fun aFinalImpactOnTheRefillTickCannotSpendAnotherSupply() {
+        val g = SiegeGame(17, 11)
+        repeat(3) { g.earn() }
+        g.use(MORTAR, 1)
+        val end = g.route.answerPeriod
+        repeat(end - 1) { g.advance() }
+        repeat(7) { g.battle.shots += SiegeShot(RAM, true, 0, 80, 0, 0, 99, end - 1, end) }
+        g.advance()
+        assertEquals(OrbitResult.LOST, g.result)
+        assertEquals(8, g.energy)
+        assertEquals(2, g.automaticLeft)
+        assertFalse(g.automaticReceipt)
     }
 
     @Test fun spellAndCapacityWarningsFollowTheCurrentBoardEvenBeforeTheNoticeTimeout() {
@@ -179,6 +324,8 @@ class SiegeGameTest {
         for (stage in listOf(1, 2, 3, 4, 5, 6, 7, 10, 19, 20)) {
             val old = SiegeGame(stage, 29, version = 1)
             val fresh = SiegeGame(stage, 29)
+            assertFalse(old.assisted)
+            assertTrue(fresh.assisted)
             assertNotEquals(old.route, fresh.route)
             assertEquals(old.deck, fresh.deck)
             assertEquals(old.route.answerPeriod, fresh.route.answerPeriod)
@@ -212,6 +359,7 @@ class SiegeGameTest {
             }
             assertEquals(OrbitResult.WON, rush(1).result)
             assertNotEquals(OrbitResult.WON, rush(2).result)
+            assertNotEquals(OrbitResult.WON, rush(3).result)
         }
     }
 
@@ -391,10 +539,31 @@ class SiegeGameTest {
         }
     }
 
-    private data class Simulation(val won: Boolean, val answers: Int, val seconds: Int)
+    @Test fun changingSupplyReducesPromptsWithoutChangingTheSamePlayersDeployments() {
+        for (stage in listOf(1, 11, 17, 19, 20)) for (gap in listOf(19, 80)) {
+            val start = if (gap == 19) 0 else gap
+            var saved = 0
+            for (seed in 0L..7L) {
+                val manual = simulate(stage, seed, gap, start, version = 2)
+                val automatic = simulate(stage, seed, gap, start)
+                assertEquals("stage $stage, seed $seed, gap $gap",
+                    manual.copy(answers = automatic.answers), automatic)
+                saved += manual.answers - automatic.answers
+            }
+            assertTrue("No prompts saved on stage $stage", saved > 0)
+        }
+    }
 
-    private fun simulate(stage: Int, seed: Long, cadence: Int = 19, firstDecision: Int = 0): Simulation {
-        val game = SiegeGame(stage, seed)
+    private data class Deployment(val tick: Int, val card: SiegeCard, val lane: Int, val column: Int)
+    private data class Simulation(
+        val won: Boolean, val answers: Int, val ticks: Int, val home: Int, val rival: Int,
+        val deployments: List<Deployment>
+    ) {
+        val seconds get() = ticks / 20
+    }
+
+    private fun simulate(stage: Int, seed: Long, cadence: Int = 19, firstDecision: Int = 0, version: Int = 3): Simulation {
+        val game = SiegeGame(stage, seed, version = version)
         val practice = TacticsPractice(game, seed)
         val deck = game.deck
         val battle = game.battle
@@ -412,6 +581,8 @@ class SiegeGameTest {
         repeat(3) { charge() }
         val launchLane = if (seed % 2 == 0L) 0 else 1
         val opening = listOf(GUARD, BLADE, PACK, HOUND).firstOrNull { it in deck } ?: deck.first()
+        val deployments = mutableListOf(Deployment(0, opening, launchLane, 2))
+        var automatic = 0
         game.use(opening, launchLane)
         while (game.running) {
             if (battle.ticks >= firstDecision && (battle.ticks - firstDecision) % cadence == 0) {
@@ -428,13 +599,25 @@ class SiegeGameTest {
                 if (next != null) {
                     val column = if (next.antiair && close != null && close.x < 580) 1 else 2
                     game.use(next, lane, column)
+                    deployments.add(Deployment(battle.ticks, next, lane, column))
                 }
             }
+            val before = game.energy
             game.advance()
+            if (before != game.energy) {
+                assertEquals(before + 4, game.energy)
+                assertTrue(game.automaticReceipt)
+                automatic++
+            }
             assertTrue(game.energy in 0..12 && game.charges in 0..3)
             assertTrue(battle.ticks <= game.route.seconds * 20)
             assertTrue(battle.units.all { it.hp in 1..it.card.hp && it.x in 0..1200 })
         }
-        return Simulation(game.result == OrbitResult.WON, practice.answered, battle.ticks / 20)
+        assertEquals(if (game.assisted) practice.answered / 3 * 2 else 0, automatic + game.automaticLeft)
+        val withdrawals = practice.answered + automatic
+        assertEquals(4 * withdrawals, game.energy + deployments.sumOf { it.card.energy })
+        assertTrue(withdrawals <= 3 + battle.ticks / game.route.answerPeriod)
+        return Simulation(game.result == OrbitResult.WON, practice.answered, battle.ticks,
+            battle.home, battle.rival, deployments)
     }
 }
