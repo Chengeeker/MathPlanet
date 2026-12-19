@@ -34,7 +34,7 @@ internal object SiegeWorld : OrbitWorld {
     override val instructions = listOf(
         "左边蓝塔是我方，右边红塔是对手。先攻破对方灯塔就赢。时间到比较剩余生命，相同算平局。",
         "答对一题得 4 能量，可攒 12 点。每次用一份补给，开战后会慢慢补满 3 份。答题时战斗暂停。",
-        "选下方队员，再点左边亮格才花能量。第一名队员落地就开战。想换牌，先点配卡。",
+        "选下方队员，再点左边亮格才花能量。第一名队员落地就开战。第 3 关起可以在开战前换牌。",
         "两路共用一座灯塔，塔一次只能打一个对手。看清来敌路线，近战放前面，射手和治疗放后面。",
         "选法术再点目标附近的亮格。法术不能直接伤塔，点空不会消耗能量。再点已选牌可取消。",
         "战斗中可打开图鉴看能力和场地规则，合上再继续。卡牌上标出的秒数是再次使用要等的时间。"
@@ -120,7 +120,7 @@ private fun SiegeHand(game: SiegeGame, controls: OrbitControls, height: Dp, stac
             verticalAlignment = Alignment.CenterVertically) {
             row.forEach { i ->
                 if (i == 5) {
-                    GardenButton(if (game.started) "图鉴" else "配卡", Modifier.widthIn(min = 62.dp),
+                    GardenButton(if (game.started || game.available.size == 5) "图鉴" else "配卡", Modifier.widthIn(min = 62.dp),
                         primary = false) { controls.change { game.openAlbum() } }
                 } else {
                     val card = game.deck[i]
@@ -200,6 +200,7 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
             val gameDeck = game.deck
             val suggested = game.route.suggested
             val pause = game.started
+            val edit = !pause && opened.size > gameDeck.size
             val available = candidate in opened
             val proposed = gameDeck.toMutableList().apply { this[slot] = candidate }
             val reason = game.deckError(proposed)
@@ -208,7 +209,11 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
 
             val catalog: @Composable (Modifier) -> Unit = { modifier ->
                 Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (pause) "战斗已暂停 · 点卡看能力" else "先选卡位，再选替换牌",
+                    Text(when {
+                        pause -> "战斗已暂停 · 点卡看能力"
+                        edit -> "先选卡位，再选替换牌"
+                        else -> "点卡看能力 · 第 3 关开放配卡"
+                    },
                         color = SpaceInk, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp)
                     val groups = listOf(gameDeck, opened.filterNot { it in gameDeck },
                         SiegeCard.entries.filter { it !in opened })
@@ -262,7 +267,7 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
                         }
                     }
                     Text(selectedCard.detail, color = SpaceInk, fontSize = 14.sp, lineHeight = 20.sp)
-                    if (!pause) {
+                    if (edit) {
                         Text("要替换的卡位 · ${gameDeck[slot].title}", fontSize = 14.sp, lineHeight = 18.sp,
                             color = SpaceInk, fontWeight = FontWeight.Bold)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -317,7 +322,7 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
 
             Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    OrbitFit(if (pause) "对决图鉴 · ${game.collectionSize}/${SiegeCard.entries.size}"
+                    OrbitFit(if (!edit) "对决图鉴 · ${game.collectionSize}/${SiegeCard.entries.size}"
                         else "调整卡组 · ${opened.size} 张已开放", Modifier.weight(1f).semantics { heading() },
                         SpaceInk, 19)
                     GardenButton(if (pause) "继续战斗" else "返回战场", onClick = ::close)

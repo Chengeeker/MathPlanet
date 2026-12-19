@@ -94,7 +94,9 @@ class SiegeGameTest {
     }
 
     @Test fun reservesRefillOnlyOnTheGameClockAndNeverOverflow() {
-        val game = SiegeGame(1, 110)
+        // This check needs four full supply periods before either tower falls.
+        // Use the high-HP, fast-refill field instead of the short tutorial duel.
+        val game = SiegeGame(17, 110)
         repeat(3) { game.earn() }
         game.use(GUARD, 1, 0)
         val period = game.route.answerPeriod
@@ -118,9 +120,14 @@ class SiegeGameTest {
         assertEquals(10, game.energy)
         assertEquals(0, game.charges)
         repeat(3 * period) { game.advance() }
+        assertEquals(4 * period, game.battle.ticks)
+        assertTrue(game.running)
         assertEquals(3, game.charges)
         game.earn()
         assertEquals(10, game.energy)
+        assertEquals(3, game.charges)
+        repeat(period) { game.advance() }
+        assertEquals(5 * period, game.battle.ticks)
         assertEquals(3, game.charges)
     }
 

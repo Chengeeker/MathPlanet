@@ -91,42 +91,42 @@ internal object SiegeRoutes {
         stage("灯塔第一课", SiegeField.LAWN, "先答题，再选队员点左边发兵。拆掉右塔，或倒计时结束时塔血领先。",
             260, 80, 172, "hgbpm", "hhghbh")
         stage("空路突袭", SiegeField.BREEZE, "上路跑得快，防住第一波，再从空路冲锋。",
-            300, 85, 164, "hgbpm", "hphgbh")
+            330, 85, 164, "hgbpm", "hphgbh")
         stage("三人小队", SiegeField.LAWN, "铃铛队成群来袭。试试新伙伴南瓜炮。",
-            325, 90, 158, "hgbfm", "ppbgph")
+            375, 90, 158, "hgbfm", "ppbgph")
         stage("桥头堡", SiegeField.ARMOUR, "桥上受伤更轻，用护卫挡在羽弩手前面。",
-            350, 90, 153, "hgbpf", "gbghbp")
+            415, 90, 153, "hgbpf", "gbghbp")
         stage("犀车演练", SiegeField.LAWN, "铁犀车只打塔，先用小队围攻它。",
-            380, 95, 151, "pgbfr", "rbphgr")
+            460, 95, 151, "pgbfr", "rbphgr")
         stage("巨轮滚滚", SiegeField.BREEZE, "巨轮将军能震地，站远一点再打。",
-            400, 100, 150, "hgbfr", "xhpbgfr")
+            500, 100, 150, "hgbfr", "xhpbgfr")
         stage("冰灯迎客", SiegeField.SLOW, "浅滩会减慢下路地面队员，配合雪灯灵拖住快攻。",
-            400, 100, 148, "hgibr", "hrbgip")
+            510, 100, 148, "hgibr", "hrbgip")
         stage("鲸鼓合奏", SiegeField.LAWN, "鼓乐医会治疗同路伙伴，先派炉甲卫吸引火力。",
-            420, 100, 142, "pgbdr", "gdbpri")
+            540, 100, 142, "pgbdr", "gdbpri")
         stage("逆风急救", SiegeField.SLOW, "回旋风能把贴塔的对手推开，给防守争取时间。",
-            430, 100, 139, "pgirw", "rhgrbp")
+            550, 100, 139, "pgirw", "rhgrbp")
         stage("下路鼓点", SiegeField.RUSH, "下路出手快，派远程队员守住鼓点街。",
-            445, 100, 135, "hfbdr", "pfhgdb")
+            575, 100, 135, "hfbdr", "pfhgdb")
         stage("护送铁犀", SiegeField.ARMOUR, "护盾只保护伙伴，等队员会合再施放。",
-            455, 105, 132, "pgbrs", "bgrfpd")
+            595, 105, 132, "gfbrs", "bgrfpd")
         stage("潮歌来袭", SiegeField.SLOW, "鲸鼓船长会治疗附近同路伙伴，集中火力迎击。",
-            460, 105, 130, "hgbfm", "yghrpdif")
+            620, 105, 130, "hgbfm", "yghrpdif")
         stage("云翼初航", SiegeField.BREEZE, "飞行队员不怕近战，别忘了带上远射。",
-            470, 105, 132, "hgbar", "aghbpa")
+            630, 105, 132, "hgbar", "aghbpa")
         stage("天空卫队", SiegeField.LAWN, "对面有多艘飞行艇，轮流派出羽弩手和雪灯灵。",
-            475, 105, 126, "gbiam", "aarbgip")
+            640, 105, 126, "gbiam", "aarbgip")
         stage("双刃旋风", SiegeField.RUSH, "旋刃獾擅长近战横扫，能挡住小队。",
-            485, 110, 125, "hlbdr", "plphfgr")
-        stage("晶桥会战", SiegeField.ARMOUR, "布置前后排，过桥时用护盾保护队员。",
-            495, 110, 121, "lbars", "grbfadi")
+            650, 110, 130, "glbfr", "plphfgr")
+        stage("晶桥会战", SiegeField.ARMOUR, "布置前后排，也可换入星光盾保护过桥队员。",
+            660, 110, 130, "lgbar", "grbfadi")
         stage("星雨争夺", SiegeField.BOUNTY, "机会每 5 秒补充一次，别让能量一直攒满。",
-            510, 110, 102, "gfbri", "ahprbld")
+            680, 110, 94, "gfbri", "ahprbld")
         stage("雷云压境", SiegeField.BREEZE, "雷云舰长从空中来。远射要分开放，别挤在一起。",
-            520, 115, 120, "gbifa", "zpbhlard")
+            700, 115, 134, "gbifa", "zpbhlard")
         stage("双桥拉力赛", SiegeField.BOUNTY, "双路快攻，争夺两分钟。敌军会改变进攻方向。",
-            620, 120, 90, "hlbar", "rhpalgbfa")
+            755, 120, 90, "hlbar", "rhpalgbfa")
         stage("三将集结", SiegeField.BOUNTY, "三位首领轮番出击，保住我方灯塔。",
-            665, 130, 109, "gbfia", "xphydrbzlap")
+            810, 130, 109, "gbfia", "xphybzrlap")
     }
 }

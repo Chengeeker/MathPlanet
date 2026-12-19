@@ -212,7 +212,8 @@ private fun TribePlanOrders(s: TribeSession) {
     TribeText("${coast.title} · ${foe.title} ${g.hp(row)}", true)
     TribeText(when {
         !g.canSail -> "需要先在家园建一座建筑"
-        enrolled == 0 -> "援助 ${g.support(row)} · " + if (g.flags == 0) "答题得旗再选兵" else "选兵种，1 旗派 1 队"
+        g.notice.isNotEmpty() -> g.notice
+        enrolled == 0 -> "${foe.counter.title}克制 · " + if (g.flags == 0) "答题得旗再选兵" else "1 旗派 1 队"
         gap == 0 -> "战力 ${g.strength(row)} · 这一路够了"
         !open -> "还差 $gap，点小队撤回换兵"
         else -> "战力 ${g.strength(row)} · 还差 $gap"
@@ -222,16 +223,10 @@ private fun TribePlanOrders(s: TribeSession) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (unit in pair) {
                     val best = foe.counter == unit && open
-                    val hint = when {
-                        !open -> "已满"
-                        g.flags == 0 -> "答题"
-                        best -> "克制"
-                        else -> "派兵"
-                    }
-                    val amount = if (open) " +${g.power(row, enrolled, unit)}" else ""
-                    TribeTile(Modifier.weight(1f), unit.title, hint + amount, chosen = best, enabled = open,
+                    val hint = if (open) "战力 +${g.power(row, enrolled, unit)}" else "已满"
+                    TribeTile(Modifier.weight(1f), unit.title, hint, highlight = best, enabled = open,
                         icon = { tribeWarrior(unit, center, size.minDimension) }) {
-                        if (g.flags == 0) s.controls.ask() else s.change { add(row, unit) }
+                        if (g.flags == 0) s.ask() else s.change { add(row, unit) }
                     }
                 }
             }

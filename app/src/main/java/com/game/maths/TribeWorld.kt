@@ -69,6 +69,10 @@ internal object TribeWorld : OrbitWorld {
 
 internal class TribeSession(val game: TribeGame, val controls: OrbitControls) {
     fun change(block: TribeGame.() -> Unit) = controls.change { game.block() }
+    fun ask() {
+        controls.audio.tap()
+        controls.ask()
+    }
 }
 
 @Composable
@@ -82,25 +86,28 @@ internal fun TribeText(
 
 @Composable
 internal fun TribeTile(
-    modifier: Modifier, name: String, hint: String?, chosen: Boolean = false, enabled: Boolean = true,
+    modifier: Modifier, name: String, hint: String?, highlight: Boolean = false, enabled: Boolean = true,
+    tab: Boolean = false,
     icon: (DrawScope.() -> Unit)? = null, onClick: () -> Unit
 ) {
     val bg = when {
         !enabled -> Color(0xFF52627C)
-        chosen -> StarGold
+        highlight -> StarGold
         else -> TribeHarbor
     }
     val shape = RoundedCornerShape(12.dp)
     Row(modifier.heightIn(min = 48.dp).clip(shape).background(bg)
-        .border(1.5.dp, if (chosen) Color(0xFF9C6527) else SpaceInk, shape)
-        .semantics { selected = chosen }.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .border(1.5.dp, if (highlight) Color(0xFF9C6527) else SpaceInk, shape)
+        .semantics { if (tab) selected = highlight }
+        .clickable(enabled = enabled, role = if (tab) Role.Tab else Role.Button, onClick = onClick)
         .padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) Canvas(Modifier.size(36.dp), onDraw = icon)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(name, fontSize = 14.sp, fontWeight = FontWeight.Black, lineHeight = 18.sp,
-                textAlign = TextAlign.Center, color = if (chosen) SpaceInk else Color.White)
+            Text((if (tab && highlight) "› " else "") + name, fontSize = 14.sp,
+                fontWeight = FontWeight.Black, lineHeight = 18.sp,
+                textAlign = TextAlign.Center, color = if (enabled && highlight) SpaceInk else Color.White)
             if (hint != null) Text(hint, fontSize = 12.sp, lineHeight = 16.sp,
-                textAlign = TextAlign.Center, color = if (chosen) SpaceInk else TribeSand)
+                textAlign = TextAlign.Center, color = if (enabled && highlight) SpaceInk else TribeSand)
         }
     }
 }
@@ -121,7 +128,7 @@ private fun TribeScene(s: TribeSession, modifier: Modifier) {
         }
         if (overview) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (tab in listOf(TribePage.HOME, TribePage.TRAIN, TribePage.PLAN, TribePage.ROUTE)) {
-                TribeTile(Modifier.weight(1f), tab.title, null, g.page == tab, g.decision == null) {
+                TribeTile(Modifier.weight(1f), tab.title, null, g.page == tab, g.decision == null, tab = true) {
                     s.change { show(tab) }
                 }
             }
@@ -138,7 +145,7 @@ private fun TribePanel(s: TribeSession, modifier: Modifier) {
             .verticalScroll(rememberScrollState()).padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            if (g.notice.isNotEmpty() && g.page != TribePage.REPORT) {
+            if (g.notice.isNotEmpty() && g.page != TribePage.REPORT && g.page != TribePage.PLAN) {
                 TribeText(g.notice, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     .background(TribeMint, RoundedCornerShape(9.dp)).padding(4.dp))
             }
@@ -310,8 +317,8 @@ private fun TribeBuildActions(s: TribeSession) {
 private fun TribePurchase(s: TribeSession, action: String, price: TribeCost, buy: TribeGame.() -> Unit) {
     val enough = s.game.island.fits(price)
     GardenButton(if (enough) action else "答题采集", Modifier.fillMaxWidth(),
-        subtitle = "$action · ${price.label}") {
-        if (enough) s.change(buy) else s.controls.ask()
+        subtitle = if (enough) price.label else "$action · ${price.label}") {
+        if (enough) s.change(buy) else s.ask()
     }
 }
 

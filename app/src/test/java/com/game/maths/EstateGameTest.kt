@@ -218,10 +218,65 @@ class EstateGameTest {
         assertTrue(broke.players[0].coupon)
     }
 
+    @Test fun previewsUseThePostStationCashAndCappedShopsDoNotConsumeDiscounts() {
+        val g = EstateGame(12, 12)
+        g.earn()
+        val bank = g.tiles.indexOf(EstateTile.FUND)
+        val move = g.plans().maxBy { it.steps }
+        // Start from a route where reaching the bank crosses the station.
+        val approach = (bank + ESTATE_STOPS - move.steps) % ESTATE_STOPS
+        g.current.position = approach
+        val q = g.preview(move)
+        assertEquals(25, q.passIncome)
+        val balance = g.current.cash + q.passIncome
+        val interest = (balance / 10).coerceIn(5, 25)
+        assertEquals("储蓄 +$interest 元", q.message)
+        g.roll(move)
+        assertEquals(balance + interest, g.current.cash)
+
+        val capped = EstateGame(1, 3)
+        capped.earn()
+        capped.current.coupon = true
+        capped.lots[1].apply { owner = 0; level = 3 }
+        capped.roll(EstateMove(1))
+        assertEquals(REVIEW, capped.phase)
+        assertEquals(125, capped.current.cash)
+        assertTrue(capped.current.coupon)
+        assertEquals(3, capped.lots[1].level)
+    }
+
+    @Test fun familyPlayersHaveIndividualBudgetsAndPayOnlyTheActualRent() {
+        val g = EstateGame(17, 41)
+        g.begin()
+        g.earn()
+        val plan = g.plans().first { g.preview(it).tile.shop }
+        val price = g.preview(plan).tile.price
+        g.roll(plan)
+        g.invest()
+        g.finishTurn(REVIEW)
+        assertEquals(1, g.active)
+        assertEquals(WAIT, g.phase)
+        assertEquals(100, g.current.cash)
+        g.depart()
+        assertEquals(WAIT, g.phase)
+        g.earn()
+        val fee = g.preview(plan).tile.rent
+        g.roll(plan)
+        assertEquals(REVIEW, g.phase)
+        assertEquals(110 - price + fee, g.players[0].cash)
+        assertEquals(110 - fee, g.players[1].cash)
+        g.finishTurn(REVIEW)
+        assertEquals(0, g.active)
+        assertEquals(2, g.round)
+        assertTrue(g.hand.isEmpty())
+    }
+
     @Test fun familyHandsRotateWithoutAnExtraMoveAndTiesAreShared() {
+        assertFalse(EstateGame(1, 91).sharedPractice)
         var g = EstateGame(17, 91)
         g.configure(4, 6, EstateRegion.ALPINE)
         g = g.resume()
+        assertTrue(g.sharedPractice)
         assertEquals(4, g.players.size)
         assertNull(g.reward)
         g.begin()

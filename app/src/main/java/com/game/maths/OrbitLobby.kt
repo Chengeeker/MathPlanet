@@ -94,7 +94,7 @@ internal fun OrbitLobby(model: OrbitController, settings: GameSettings, audio: A
                     max = if (tight) 24 else 30)
                 if (showRange) {
                     val ops = settings.operations.sortedBy { it.ordinal }.joinToString(" ") { it.symbol }
-                    OrbitFit("0～${settings.maxNumber}  $ops  ·  ${settings.answerMode.label}",
+                    OrbitFit("${settings.minNumber}～${settings.maxNumber}  $ops  ·  ${settings.answerMode.label}",
                         Modifier.weight(1.35f).padding(end = 12.dp), SpaceInk, 14)
                 }
                 if (BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) {
@@ -243,7 +243,8 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
                     Column(Modifier.fillMaxWidth(.34f).widthIn(max = 350.dp).fillMaxHeight()
                         .clip(RoundedCornerShape(17.dp)).background(SpaceInk).padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                        val detailsScroll = key(stage) { rememberScrollState() }
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(detailsScroll),
                             verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             if (!short) book.kind.Emblem(Modifier.size(76.dp).align(Alignment.CenterHorizontally))
                             StageDetails(book, stage, open)
@@ -253,8 +254,9 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
                 }
             }
             if (!side) {
+                val detailsScroll = key(stage) { rememberScrollState() }
                 Column(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * .38f)
-                    .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    .verticalScroll(detailsScroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     StageDetails(book, stage, open)
                 }
                 StartStage(model, book, open, audio)

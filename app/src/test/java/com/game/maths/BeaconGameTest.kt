@@ -134,6 +134,9 @@ class BeaconGameTest {
         g.build(ICE, 1)
         assertEquals(3, g.battle.crystals)
         assertEquals(1, g.battle.cleared)
+        val reopened = g.resume()
+        assertNull(reopened.battle.blocks[1])
+        assertEquals(ICE, reopened.battle.towers.getValue(1).kind)
     }
 
     @Test fun upgradeAndTwoStepSaleIgnoreStaleInputsAndDoNotMoveOtherTowers() {
@@ -235,6 +238,63 @@ class BeaconGameTest {
         assertEquals(0, b.lives)
         assertFalse(g.running)
         assertNull(g.reward)
+    }
+
+    @Test fun aMarkedTargetCanBeChangedAndAHiddenWaveCannotRunDuringSaleConfirmation() {
+        val g = BeaconGame(1, 29)
+        g.earn()
+        g.build(ARROW, 0)
+        g.tap(1)
+        assertEquals(1, g.battle.markedCell)
+        g.launch()
+        assertNull(g.battle.markedCell)
+        g.advance()
+        val enemy = g.battle.enemies.single()
+        g.tap(enemy.cell)
+        assertEquals(enemy.id, g.battle.markedId)
+        g.tap(1)
+        assertNull(g.battle.markedId)
+        assertEquals(1, g.battle.markedCell)
+        g.tap(1)
+        g.tap(0)
+        g.offerSale(0)
+        assertTrue(g.sale)
+        val frozen = g.bytes()
+        repeat(31) { g.advance() }
+        g.tap(1)
+        g.earn()
+        assertArrayEquals(frozen, g.bytes())
+        assertTrue(g.cancel())
+        assertTrue(g.running)
+        g.advance()
+        assertTrue(enemy.age > 1)
+    }
+
+    @Test fun aHealerRestoresOnlyNearbyAlliesAndUnattendedDamageAloneCannotWin() {
+        val g = BeaconGame(15, 99)
+        val b = g.battle
+        val helper = b.make(MENDER, 0).apply { age = 39; hp -= 12 }
+        val near = b.make(SHELL, 0).apply { hp -= 20; distance = 1f }
+        val far = b.make(PUFF, 0).apply { hp -= 20; distance = 4f }
+        b.enemies.addAll(listOf(helper, near, far))
+        b.start()
+        b.spawned = b.script.size
+        b.tick()
+        assertEquals(helper.maxHp - 12, helper.hp)
+        assertEquals(near.maxHp - 8, near.hp)
+        assertEquals(far.maxHp - 20, far.hp)
+
+        val unattended = BeaconGame(1, 12)
+        unattended.earn()
+        unattended.build(ARROW, 0)
+        unattended.launch()
+        repeat(1000) { unattended.advance() }
+        assertFalse(unattended.running)
+        assertEquals(OrbitResult.PLAYING, unattended.result)
+        assertEquals(2, unattended.battle.wave)
+        assertEquals(0, unattended.answers)
+        unattended.launch()
+        assertFalse(unattended.running)
     }
 
     @Test fun realTimeAndDoubleSpeedResolveTheSameBoardIncludingAfterReloadAndGuideMerge() {

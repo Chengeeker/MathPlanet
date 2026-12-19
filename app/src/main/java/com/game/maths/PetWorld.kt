@@ -62,7 +62,7 @@ internal object PetWorld : OrbitWorld {
                     PetPanel(session, Modifier.fillMaxWidth().weight(1f))
                 }
             } else {
-                val width = (maxWidth * .37f).coerceIn(minOf(205.dp, maxWidth * .6f), 370.dp)
+                val width = (maxWidth * .37f).coerceIn(minOf(222.dp, maxWidth * .6f), 370.dp)
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     PetSceneContent(session, Modifier.weight(1f).fillMaxHeight())
                     PetPanel(session, Modifier.width(width).fillMaxHeight())
@@ -78,8 +78,10 @@ internal class PetSession(val game: PetGame, val controls: OrbitControls) {
     }
 
     fun spend(action: PetAction) {
-        if (game.energy < action.cost) controls.ask()
-        else change {
+        if (game.energy < action.cost) {
+            controls.audio.tap()
+            controls.ask()
+        } else change {
             if (scene == PetScene.REWARD && action == PetAction.INVITE) invite()
             else move(action)
         }
@@ -151,7 +153,7 @@ private fun PetMap(s: PetSession) {
     val rare = g.trail.route == PetRoute.RARE
     val cleared = PetStop.entries.filter(g::done)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val labelMaxWidth = with(LocalDensity.current) { 36.sp.toDp() + 13.dp }
+        val labelMaxWidth = with(LocalDensity.current) { 46.sp.toDp() + 13.dp }
         val labelHeight = with(LocalDensity.current) { 16.sp.toDp() + 4.dp }
         val small = maxWidth < 235.dp || maxHeight < 162.dp ||
             maxHeight * .48f < 48.dp + labelHeight || maxWidth * .28f < labelMaxWidth
@@ -219,7 +221,7 @@ private fun PetMarker(s: PetSession, stop: PetStop, modifier: Modifier, diameter
             if (hidden) Text("?", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
             else Canvas(Modifier.fillMaxSize(.94f)) { drawPet(pet, rank, center, size.minDimension) }
         }
-        Text(marker + stop.title, color = if (chosen) SpaceInk else Color.White, fontWeight = FontWeight.Bold,
+        Text((if (chosen) "› " else "") + marker + stop.title, color = if (chosen) SpaceInk else Color.White, fontWeight = FontWeight.Bold,
             fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.clearAndSetSemantics { }
                 .background(if (chosen) StarGold else SpaceInk, RoundedCornerShape(8.dp))
                 .padding(horizontal = 6.dp, vertical = 1.dp))
@@ -303,7 +305,8 @@ private fun PetBook(s: PetSession) {
                     drawCircle(scrollTint.copy(if (known) .96f else .4f))
                     drawPet(pet, form, center, size.minDimension)
                 }
-                Text(pet.name(form), color = text, fontWeight = FontWeight.Black, fontSize = 14.sp, lineHeight = 18.sp)
+                Text((if (current) "› " else "") + pet.name(form), color = text,
+                    fontWeight = FontWeight.Black, fontSize = 14.sp, lineHeight = 18.sp)
                 Text("${pet.type.title}系 · $label", color = if (current) SpaceInk else mint,
                     fontSize = 12.sp, lineHeight = 16.sp)
             }

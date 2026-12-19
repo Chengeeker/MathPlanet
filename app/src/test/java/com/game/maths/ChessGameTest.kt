@@ -254,24 +254,28 @@ class ChessGameTest {
         assertEquals(2, ChessWorld.stages.count { it.bonus })
         for (stage in 1..ChessWorld.stages.size) {
             val outcomes = (1L..16L).map { seed -> play(stage, seed) }
-            val wins = outcomes.count { it.result == OrbitResult.WON }
+            val wins = outcomes.count { it.first.result == OrbitResult.WON }
             println("chess stage $stage: $wins/16 clear, " +
-                "${outcomes.count { it.rescued }} used shield")
+                "${outcomes.count { it.first.rescued }} used shield, answers=${outcomes.sumOf { it.second } / 16.0}")
             assertTrue("No public path for stage $stage", wins > 0)
         }
     }
 
     /** Modest shop policy with no look-ahead or injected combat state. Every change
      * uses the same action guards and the same answer budget as a child playing. */
-    private fun play(stage: Int, seed: Long): ChessGame {
+    private fun play(stage: Int, seed: Long): Pair<ChessGame, Int> {
         val game = ChessGame(stage, seed)
         var attempts = 0
+        var answered = 0
         while (game.result == OrbitResult.PLAYING && attempts++ < 12) {
             if (game.choosing) {
                 val priorities = listOf(ChessCharm.SABRE, ChessCharm.APRON, ChessCharm.BUCKLER, ChessCharm.LANCE)
                 game.equip(priorities.firstOrNull { it in game.prizes } ?: game.prizes.first())
             }
-            repeat(3) { game.earn() }
+            repeat(if (seed % 2 == 0L) 3 else 2) {
+                game.earn()
+                answered++
+            }
             var decisions = 0
             while (game.coins > 0 && decisions++ < 16) {
                 val party = game.party.filterNotNull().map { it.beast }
@@ -309,7 +313,7 @@ class ChessGameTest {
         }
         assertNotEquals(OrbitResult.PLAYING, game.result)
         if (game.result == OrbitResult.WON) assertTrue(game.score >= game.route.waves.size * 100)
-        return game
+        return game to answered
     }
 
     @Test fun fuzzedPlanningCannotProduceOrphanedSelectionOrOverspend() {

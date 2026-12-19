@@ -336,13 +336,8 @@ internal class BeaconGame(override val stage: Int, seed: Long, profile: String =
             b.markedId = optional { readInt() }
             b.notice = readUTF().also { require(it.length <= 128) }
             b.noticeUntil = intIn(0..b.clock + 42)
+            // The stream stores towers before remaining obstacles. A cleared tile may now hold a tower.
             b.blocks.clear()
-            items {
-                val cell = readInt()
-                val ore = BeaconOre(cell, requireNotNull(map.blocks[cell]))
-                ore.hp = intIn(1..ore.kind.hp)
-                require(b.blocks.put(cell, ore) == null)
-            }
             items {
                 val cell = intIn(0 until BEACON_SIZE)
                 val kind = enum<BeaconKind>()
@@ -354,6 +349,12 @@ internal class BeaconGame(override val stage: Int, seed: Long, profile: String =
                 t.fired = readBoolean()
                 t.heading = readFloat().also { require(it.isFinite()) }
                 b.towers[cell] = t
+            }
+            items {
+                val cell = readInt()
+                val ore = BeaconOre(cell, requireNotNull(map.blocks[cell]))
+                ore.hp = intIn(1..ore.kind.hp)
+                require(cell !in b.towers && b.blocks.put(cell, ore) == null)
             }
             b.enemies += items {
                 val id = intIn(1 until b.nextId)

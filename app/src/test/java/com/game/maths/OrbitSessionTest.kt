@@ -101,6 +101,23 @@ class OrbitSessionTest {
         assertEquals("2 × 3 = ?", parseRecordedQuestion(records.first().key)!!.expression)
     }
 
+    @Test fun menusCoverThePublishedCampaignsAndChallengesWithoutAmbiguousStages() {
+        val expected = mapOf(
+            OrbitKind.CHESS to (18 to 2), OrbitKind.PET to (24 to 1),
+            OrbitKind.TRIBE to (20 to 1), OrbitKind.SIEGE to (18 to 2),
+            OrbitKind.ESTATE to (16 to 2), OrbitKind.BEACON to (20 to 2)
+        )
+        assertEquals(OrbitKind.entries.toSet(), expected.keys)
+        expected.forEach { (kind, count) ->
+            val book = OrbitBook(kind)
+            val labels = book.stages.map { it.name }
+            assertEquals(kind.title, count.first, book.campaign.size)
+            assertEquals(kind.title, count.second, book.stages.count { it.bonus })
+            assertEquals(kind.title, labels.size, labels.distinct().size)
+            assertTrue(book.stages.first().bonus.not())
+        }
+    }
+
     @Test fun ordinaryPlayersUnlockInOrderAndReplaysNeverEraseTheBestScore() {
         OrbitKind.entries.forEach { kind ->
             var book = OrbitBook(kind)
@@ -199,5 +216,28 @@ class OrbitSessionTest {
         assertTrue(regular.read(kind).recovered)
         dir.resolve("orbit/ESTATE_1.sav").writeBytes(byteArrayOf(42))
         assertTrue(runCatching { regular.read(kind) }.isFailure)
+    }
+
+    @Test fun rapidAutosavesFollowedByAManualExitLeaveTheNewestBoardReadable() = runBlocking {
+        val archive = OrbitArchive(folder.newFolder(), developer = false)
+        val kind = OrbitKind.CHESS
+        var book = OrbitBook(kind)
+        val run = OrbitSession(kind.world.start(1, 521L, ""))
+        assertTrue(run.open(GameSettings(), 0L))
+        val pending = checkNotNull(run.pending)
+        repeat(40) {
+            pending.draft = it.toString()
+            book = book.capture(run, it.toLong())
+            archive.write(book, automatic = true)
+        }
+        pending.draft = "8×3+1"
+        run.defer(45L)
+        book = book.capture(run, 500L)
+        archive.write(book, automatic = false).await().getOrThrow()
+        val disk = archive.read(kind)
+        val draft = checkNotNull(disk.resume(1).pending)
+        assertEquals(41L, disk.generation)
+        assertEquals(pending, draft)
+        assertEquals(45L, draft.elapsed)
     }
 }

@@ -142,7 +142,13 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
             alert -> 865
             else -> 785 + random.nextInt(180)
         }
-        val gap = (if (seconds <= 25) route.interval * 4 / 5 else route.interval)
+        // The child may stock three answers before deploying. Match that opening
+        // reserve with a visible three-unit sequence, then use the regional tempo.
+        val gap = when {
+            orders < 3 -> 60
+            seconds <= 25 -> route.interval * 4 / 5
+            else -> route.interval
+        }
         next = SiegeOrder(card, lane, x, ticks + gap)
     }
 
@@ -176,12 +182,12 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
     }
 
     private fun shootTower(foe: Boolean) {
-        if (ticks < if (foe) rivalReady else homeReady) return
+        if (ticks < (if (foe) rivalReady else homeReady)) return
         val x = if (foe) LENGTH else 0
         val enemy = units.filter { it.foe != foe && abs(it.x - x) <= TOWER_RANGE }
             .minByOrNull { abs(it.x - x) } ?: return
-        shots += SiegeShot(null, foe, enemy.lane, x, enemy.x, enemy.id, 14, ticks, ticks + 5)
-        if (foe) rivalReady = ticks + 20 else homeReady = ticks + 20
+        shots += SiegeShot(null, foe, enemy.lane, x, enemy.x, enemy.id, 17, ticks, ticks + 5)
+        if (foe) rivalReady = ticks + 19 else homeReady = ticks + 19
     }
 
     private fun support(unit: SiegeFighter) {

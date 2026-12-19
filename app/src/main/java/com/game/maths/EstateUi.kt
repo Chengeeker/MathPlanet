@@ -191,13 +191,29 @@ private fun EstateLedgerHeader(g: EstateGame, controls: OrbitControls, modifier:
         .clickable(enabled = g.canInspect, role = Role.Button, onClickLabel = "打开账本") { controls.change { g.inspect(-1) } }) {
         Canvas(Modifier.fillMaxSize()) { estateLandscape(region) }
         val cramped = maxHeight < 112.dp || LocalDensity.current.fontScale > 1.35f
+        if (g.phase == SETUP) {
+            Column(Modifier.fillMaxSize().padding(5.dp).clip(RoundedCornerShape(10.dp))
+                .background(SpaceInk.copy(.82f)).padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                EstateFit("${region.title} · $count 人轮流玩 ${g.turns} 轮", StarGold, Modifier.fillMaxWidth(), 15)
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    repeat(count) { i ->
+                        Canvas(Modifier.weight(1f).fillMaxHeight()) {
+                            estateSprite(center, size.minDimension * .47f) { pawn(i, false) }
+                        }
+                    }
+                }
+                EstateFit("同屏答题不计入个人练习统计", Color.White, Modifier.fillMaxWidth())
+            }
+            return@BoxWithConstraints
+        }
         val headerHeight = if (cramped) 22.dp else 28.dp
         Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.Center) {
             Row(Modifier.fillMaxWidth().height(headerHeight).clip(RoundedCornerShape(8.dp))
                 .background(SpaceInk.copy(.94f)).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                EstateFit(if (g.phase == SETUP) g.region.title else g.progressText, StarGold, Modifier.weight(1f), 15, TextAlign.Start)
+                EstateFit(g.progressText, StarGold, Modifier.weight(1f), 15, TextAlign.Start)
                 if (g.canInspect) EstateFit("账本 ›", Color.White, Modifier.width(47.dp), 12)
             }
             Spacer(Modifier.height(3.dp))
@@ -237,7 +253,8 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifi
     key(g.round, g.active, phase, inspected) {
         val scroll = rememberScrollState()
         Column(modifier.clip(RoundedCornerShape(16.dp)).background(SpaceInk)
-            .verticalScroll(scroll).padding(9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            .verticalScroll(scroll).padding(horizontal = 9.dp, vertical = if (phase == SETUP) 5.dp else 9.dp),
+            verticalArrangement = Arrangement.spacedBy(if (phase == SETUP) 4.dp else 6.dp)) {
             when {
                 inspected != null -> EstateInspect(g, inspected, controls)
                 phase == SETUP -> EstateSetup(g, controls)
@@ -371,7 +388,6 @@ private fun EstateSetup(g: EstateGame, controls: OrbitControls) {
     GardenButton("换地图 · ${g.region.title}", Modifier.fillMaxWidth(), primary = false) {
         controls.change { g.configure(map = EstateRegion.entries[(g.region.ordinal + 1) % EstateRegion.entries.size]) }
     }
-    EstateLine("同屏答题不计入个人练习统计。", estateMint)
     GardenButton("开始轮流玩", Modifier.fillMaxWidth()) { controls.change { g.begin() } }
     EstateLine(g.region.specialty, estateSky)
 }

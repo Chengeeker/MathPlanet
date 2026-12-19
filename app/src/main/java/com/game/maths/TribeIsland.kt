@@ -28,7 +28,7 @@ internal enum class TribeBuilding(
         HALL -> "建筑最高可升到 $level 级"
         MILL -> "每答对一题，多采 $level 木材"
         MINE -> "每答对一题，多采 $level 石料"
-        CAMP -> "可把各兵种训练至 ${level + 1} 级，拆除后已练等级仍保留"
+        CAMP -> "可把各兵种训练至 ${level + 1} 级，回收后保留已练等级"
         PORT -> "攻岛时，每一路援助 +$level"
         WALL -> "守岛时，本路对钳甲蟹和岩壳龟援助 +${2 * level}"
         TOWER -> "守岛时，本路援助 +${level + 1}"

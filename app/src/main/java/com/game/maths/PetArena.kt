@@ -121,8 +121,16 @@ internal fun PetArena(s: PetSession) {
             .padding(horizontal = 6.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(line, color = StarGold, fontSize = 14.sp, lineHeight = 18.sp,
                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            if (!won && g.feedback.isNotEmpty() && !g.running) {
-                Text(g.feedback, color = skyText, fontSize = 12.sp, lineHeight = 16.sp,
+            if (!won) {
+                // Keep both lines throughout the turn so the sprites do not
+                // jump or change size when the previous result is replaced.
+                val detail = when {
+                    action == PetAction.INVITE -> "消耗 ${action.cost} 能量"
+                    forecast != null -> "本次打出 ${forecast.hit}，受到 ${forecast.taken}"
+                    g.feedback.isNotEmpty() -> g.feedback
+                    else -> "反击能挡 10 点，换宠不费能量"
+                }
+                Text(detail, color = skyText, fontSize = 12.sp, lineHeight = 16.sp,
                     textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
         }
@@ -187,22 +195,24 @@ internal fun PetDuelActions(s: PetSession) {
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         PetSkill(s, PetAction.GIFT, g.active.gift.title, primary, Modifier.weight(1f))
-        if (invite) {
-            GardenButton("邀请 −3", Modifier.weight(1f), subtitle = if (g.energy >= 3) "直接结伴" else "点此答题") {
-                s.spend(PetAction.INVITE)
-            }
-        } else {
-            GardenButton("图鉴", Modifier.weight(1f), primary = false, enabled = !g.running, subtitle = "换星宠") {
-                s.change { inspect(active.id) }
-            }
+        GardenButton("图鉴", Modifier.weight(1f), primary = false, enabled = !g.running, subtitle = "换星宠") {
+            s.change { inspect(active.id) }
         }
     }
-    if (invite) {
-        GardenButton("图鉴与换宠", Modifier.fillMaxWidth(), primary = false) { s.change { inspect(active.id) } }
+    // A low-HP target opens the same invitation slot. It must never replace
+    // an existing control under the player's finger during the opponent's turn.
+    if (!know && g.selected != PetStop.PEAK) {
+        val label = when {
+            g.running -> "出招中"
+            !invite -> "体力降到 ${g.maxTargetHp / 2} 可邀请"
+            g.energy < PetAction.INVITE.cost -> "答题攒能量"
+            else -> "邀请结伴 −${PetAction.INVITE.cost}"
+        }
+        GardenButton(label, Modifier.fillMaxWidth(), enabled = invite) { s.spend(PetAction.INVITE) }
     }
     PetLabel("${g.active.gift.title} · ${g.active.gift.detail}")
-    if (!know) PetLabel(if (g.selected == PetStop.PEAK) "先击败首领，才能邀请它。"
-        else "打到一半体力或获胜后都能邀请它。")
+    if (!know) PetLabel(if (g.selected == PetStop.PEAK) "击败首领后，花 3 能量邀请它。"
+        else "邀请花 3 能量，获胜后也能邀请。")
     GardenButton("撤回地图", Modifier.fillMaxWidth(), primary = false, enabled = !g.running) {
         s.change { leave() }
     }
@@ -219,7 +229,7 @@ private fun PetSkill(
         action == PetAction.GIFT && g.cooling -> "冷却 1 回合"
         g.energy < action.cost -> "点此答题"
         f.hit >= g.targetHp -> "打 ${f.hit} · 制胜"
-        else -> "打 ${f.hit} 受 ${f.taken}"
+        else -> "打${f.hit}  受${f.taken}"
     }
     GardenButton("$name −${action.cost}", modifier, primary == action,
         enabled = g.available(action), subtitle = hint) { s.spend(action) }
