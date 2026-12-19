@@ -10,7 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -25,18 +25,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 
-// Compose also asks the host view for Android's touch tick. Only the game should
-// score these taps, especially on the keypad and when interaction sounds are off.
-@Composable
-private fun UseGameSoundsOnly() {
-    val view = LocalView.current
-    DisposableEffect(view) {
-        val original = view.isSoundEffectsEnabled
-        view.isSoundEffectsEnabled = false
-        onDispose { view.isSoundEffectsEnabled = original }
-    }
-}
-
 @Composable
 internal fun BoardDialog(
     onDismissRequest: () -> Unit,
@@ -44,9 +32,8 @@ internal fun BoardDialog(
     content: @Composable () -> Unit
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
-        // Dialog content has its own AndroidComposeView.
-        UseGameSoundsOnly()
-        content()
+        // Dialogs install their own Android composition locals, including click sounds.
+        SoundEffectOnInteraction(enabled = false, content = content)
     }
 }
 
@@ -55,8 +42,8 @@ internal fun OrbitScreen(
     settings: GameSettings, audio: AudioDirector, onSettings: () -> Unit, onBack: () -> Unit,
     destination: OrbitKind,
     model: OrbitController = viewModel<OrbitViewModel>().controller
-) {
-    UseGameSoundsOnly()
+) = SoundEffectOnInteraction(enabled = false) {
+    // Keep only the game's feedback, controlled by the interaction sounds setting.
     LaunchedEffect(model, destination, model.loaded) {
         if (model.loaded) model.select(destination)
     }

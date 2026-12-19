@@ -84,7 +84,10 @@ private enum class ExitPrompt { NONE, LEAVE_ROUND, EXIT_APP }
 
 @Composable
 private fun MathPlanetApp(model: MathViewModel = viewModel()) {
-    val adventureList = rememberLazyListState()
+    // Leaving a landscape game can measure the hub for a frame before rotation.
+    // Its shorter list must not clamp the saved position of the portrait list.
+    val portraitAdventures = rememberLazyListState()
+    val landscapeAdventures = rememberLazyListState()
     val context = LocalContext.current
     val activity = context as? Activity
     val lifecycle = LocalLifecycleOwner.current
@@ -196,7 +199,7 @@ private fun MathPlanetApp(model: MathViewModel = viewModel()) {
                 onSettings = { audio.tap(); model.settings() }
             )
             Screen.HUB -> AdventureHub(
-                settings = settings, state = adventureList,
+                settings = settings, portraitState = portraitAdventures, landscapeState = landscapeAdventures,
                 onBack = { audio.tap(); model.home() },
                 onSolo = { audio.tap(); model.launchSolo(it) },
                 onClassic = { audio.tap(); model.start() },

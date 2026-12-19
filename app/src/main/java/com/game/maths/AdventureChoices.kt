@@ -47,7 +47,7 @@ internal fun GameSettings.arithmeticSummary(): String {
 
 @Composable
 internal fun AdventureHub(
-    settings: GameSettings, state: LazyListState,
+    settings: GameSettings, portraitState: LazyListState, landscapeState: LazyListState,
     onBack: () -> Unit, onSolo: (SoloGame) -> Unit,
     onClassic: () -> Unit, onDuel: () -> Unit,
     onPractice: () -> Unit, onSettings: () -> Unit, onParents: () -> Unit,
@@ -68,7 +68,8 @@ internal fun AdventureHub(
         val rows = remember(columns) { adventureChoices.chunked(columns) }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                state = state, modifier = Modifier.width(width).fillMaxHeight(),
+                state = if (maxWidth > maxHeight) landscapeState else portraitState,
+                modifier = Modifier.width(width).fillMaxHeight(),
                 contentPadding = PaddingValues(horizontal = pad, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(gap)
             ) {
