@@ -28,6 +28,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,8 +40,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -48,6 +52,26 @@ internal val AdventureInk = Color(0xFF294369)
 internal val AdventureCard = Color(0xFFFFFDF7)
 internal val AdventureBlue = Color(0xFF5E99F2)
 internal val AdventureOrange = Color(0xFFFFB64C)
+
+// Only the two launch menus use this density. Reading and game screens
+// choose their own typography, without changing the user's system settings.
+internal fun adventureMenuScale(shortSide: Int, preferred: Float) = when {
+    shortSide < 350 -> minOf(preferred, 1.15f)
+    shortSide < 480 -> minOf(preferred, 1.25f)
+    else -> preferred
+}
+
+@Composable
+internal fun AdventureMenu(content: @Composable (Dp, Dp) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val width = maxWidth
+        val height = maxHeight
+        val base = LocalDensity.current
+        val scale = adventureMenuScale(minOf(width, height).value.toInt(), base.fontScale)
+        val density = if (scale == base.fontScale) base else Density(base.density, scale)
+        CompositionLocalProvider(LocalDensity provides density) { content(width, height) }
+    }
+}
 
 @Composable
 internal fun AdventureChip(text: String, active: Boolean, onClick: () -> Unit) {
@@ -61,35 +85,51 @@ internal fun AdventureChip(text: String, active: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun AdventureCardBlock(title: String, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun AdventureCardBlock(
+    title: String, description: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+    rounds: Int? = null
+) {
+    val compact = LocalConfiguration.current.screenWidthDp < 600
     Column(
         modifier.clip(RoundedCornerShape(23.dp)).background(AdventureCard)
             .border(2.dp, Color.White, RoundedCornerShape(23.dp))
-            .clickable(onClick = onClick).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+            .clickable(onClick = onClick).padding(horizontal = if (compact) 16.dp else 22.dp,
+                vertical = if (compact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 9.dp)
     ) {
-        PinyinText(title, color = AdventureInk, fontSize = 20.sp, fontWeight = FontWeight.Black)
-        PinyinText(description, color = Color(0xFF6B809D), fontSize = 13.sp, lineHeight = 19.sp)
-        PinyinText("点这里开始 →", color = Color(0xFFBC6730), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PinyinText(title, Modifier.weight(1f), color = AdventureInk,
+                fontSize = if (compact) 18.sp else 22.sp, lineHeight = if (compact) 26.sp else 30.sp,
+                fontWeight = FontWeight.Bold)
+            PinyinText(if (rounds == null) "→" else "每局 $rounds 题 →",
+                color = Color(0xFF99501E), fontSize = if (compact) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
+        }
+        PinyinText(description, color = Color(0xFF516986),
+            fontSize = if (compact) 13.sp else 16.sp, lineHeight = if (compact) 19.sp else 23.sp)
     }
 }
 
 @Composable
 internal fun AdventureHub(
-    rounds: Int, maxNumber: Int,
+    settings: GameSettings,
     onBack: () -> Unit, onSolo: (SoloGame) -> Unit,
     onClassic: () -> Unit, onDuel: () -> Unit,
     onPractice: () -> Unit, onSettings: () -> Unit, onParents: () -> Unit,
     onDefense: () -> Unit, onOrbit: (OrbitKind?) -> Unit
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+    AdventureMenu { maxWidth, maxHeight ->
         val wide = maxWidth > 700.dp && maxWidth > maxHeight
+        val compact = maxWidth < 600.dp
+        val titleRoom = maxWidth / LocalDensity.current.fontScale
+        val stackTitle = titleRoom < 318.dp ||
+            PinyinLayoutPolicy.useStackedPageHeading(LocalPinyinEnabled.current, titleRoom.value)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(horizontal = if (wide) 28.dp else 15.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if(PinyinLayoutPolicy.useStackedPageHeading(LocalPinyinEnabled.current,this@BoxWithConstraints.maxWidth.value)) {
+            if (stackTitle) {
                 Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                     Row {SmallPill("← 星球首页",onBack)}
                     PinyinText("🪐 选择数学冒险",color=AdventureInk,fontSize=20.sp,
@@ -100,7 +140,7 @@ internal fun AdventureHub(
                     SmallPill("← 星球首页", onBack)
                     Spacer(Modifier.width(10.dp))
                     PinyinText("🪐 选择数学冒险", color = AdventureInk,
-                        fontSize = PinyinLayoutPolicy.pageTitleSp(24f,LocalPinyinEnabled.current).sp,
+                        fontSize = PinyinLayoutPolicy.pageTitleSp(if (compact) 20f else 24f, LocalPinyinEnabled.current).sp,
                         fontWeight = FontWeight.Black,modifier=Modifier.weight(1f))
                 }
             }
@@ -108,20 +148,23 @@ internal fun AdventureHub(
                 .background(Color.White.copy(alpha = .68f), RoundedCornerShape(16.dp))
                 .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                PinyinText("📚 学习范围 0～$maxNumber · 单人 $rounds 题/局",
-                    color = AdventureInk, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                val range = "${settings.minNumber}～${settings.maxNumber}"
+                val breakLine = titleRoom < 360.dp && range.length > 6
+                PinyinText("📚 学习范围" + (if (breakLine) "\n" else " ") + range,
+                    color = AdventureInk, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
                 SmallPill("⚙️ 调整", onSettings)
             }
-            PinyinText("🎒 单人训练场", color = AdventureInk, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            PinyinText("🎒 练习与游戏", color = AdventureInk,
+                fontSize = if (compact) 19.sp else 22.sp, fontWeight = FontWeight.Bold)
             AdventureCardBlock("🔢 算数探险",
-                "加减乘除、四选一与数字填空，遵守统一学习范围",
-                onClassic, Modifier.fillMaxWidth())
+                "练习加减乘除，可以选答案或填空",
+                onClassic, Modifier.fillMaxWidth(), rounds = settings.roundLength)
             AdventureCardBlock("📚 综合数学练习",
-                "新增独立题型 · 默认幼小衔接 · 应用题、看图、图形与规律",
+                "幼小衔接 · 看图、图形、规律与应用题",
                 onPractice, Modifier.fillMaxWidth())
             AdventureCardBlock("🛒 小小商店",
-                "顾客付款或店长找零 · 1、5、10、20、50、100 元",
-                { onSolo(SoloGame.SHOP) }, Modifier.fillMaxWidth())
+                "付钱与找零 · 1、5、10、20、50、100 元",
+                { onSolo(SoloGame.SHOP) }, Modifier.fillMaxWidth(), rounds = settings.roundLength)
             AdventureCardBlock("🌻 花园保卫战",
                 "草坪布防与波次防守 · 答题收集阳光",
                 onDefense, Modifier.fillMaxWidth())

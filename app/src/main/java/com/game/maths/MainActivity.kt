@@ -184,8 +184,7 @@ private fun MathPlanetApp(model: MathViewModel = viewModel()) {
                 onSettings = { audio.tap(); model.settings() }
             )
             Screen.HUB -> AdventureHub(
-                rounds = model.soloRounds,
-                maxNumber = settings.maxNumber,
+                settings = settings,
                 onBack = { audio.tap(); model.home() },
                 onSolo = { audio.tap(); model.launchSolo(it) },
                 onClassic = { audio.tap(); model.start() },

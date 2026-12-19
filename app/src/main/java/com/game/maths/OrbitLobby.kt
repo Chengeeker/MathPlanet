@@ -78,7 +78,9 @@ internal fun OrbitEntrance(onOpen: (OrbitKind?) -> Unit) {
     val shape = RoundedCornerShape(23.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().clip(shape).background(AdventureCard).border(2.dp, Color.White, shape)
         .padding(horizontal = 10.dp, vertical = 6.dp)) {
-        val cell = 86.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.65f)
+        val cell = (if (LocalPinyinEnabled.current) 86.dp else 80.dp) *
+            LocalDensity.current.fontScale.coerceIn(1f, 1.8f)
+        val compact = maxWidth < 480.dp
         val columns = when {
             maxWidth >= cell * 6 -> 6
             maxWidth >= cell * 3 -> 3
@@ -89,8 +91,8 @@ internal fun OrbitEntrance(onOpen: (OrbitKind?) -> Unit) {
                 .clickable(role = Role.Button, onClickLabel = "进入星球乐园") { onOpen(null) }
                 .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PinyinText("星球乐园", Modifier.weight(1f), color = AdventureInk, fontSize = 20.sp,
-                    fontWeight = FontWeight.Black)
+                PinyinText("星球乐园", Modifier.weight(1f), color = AdventureInk,
+                    fontSize = if (compact) 18.sp else 20.sp, fontWeight = FontWeight.Bold)
                 PinyinText("进入乐园 →", color = Color(0xFF99501E), fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
             OrbitKind.entries.chunked(columns).forEach { row ->
@@ -99,9 +101,10 @@ internal fun OrbitEntrance(onOpen: (OrbitKind?) -> Unit) {
                         Column(Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
                             .clickable(role = Role.Button) { onOpen(kind) }
                             .padding(top = 3.dp, bottom = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            kind.Emblem(Modifier.size(if (columns == 6) 62.dp else 52.dp))
-                            PinyinText(kind.title, color = AdventureInk, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                                lineHeight = 20.sp, textAlign = TextAlign.Center)
+                            kind.Emblem(Modifier.size(if (columns == 6) 74.dp else 52.dp))
+                            PinyinText(kind.title, color = AdventureInk, fontWeight = FontWeight.Bold,
+                                fontSize = if (columns == 6) 15.sp else 14.sp,
+                                lineHeight = if (columns == 6) 22.sp else 20.sp, textAlign = TextAlign.Center)
                         }
                     }
                 }

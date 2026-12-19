@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OrbitInteractionTest {
+    @Test fun launchMenusOnlyLimitEnlargedTextOnNarrowDevices() {
+        assertEquals(.9f, adventureMenuScale(320, .9f), .001f)
+        assertEquals(1f, adventureMenuScale(360, 1f), .001f)
+        assertEquals(1.15f, adventureMenuScale(320, 2f), .001f)
+        assertEquals(1.25f, adventureMenuScale(360, 2f), .001f)
+        assertEquals(1.2f, adventureMenuScale(430, 1.2f), .001f)
+        assertEquals(2f, adventureMenuScale(600, 2f), .001f)
+    }
+
     @Test fun labelsRespectShortLandscapeWithoutResizingTabletText() {
         assertEquals(.9f, orbitLabelScale(640, 360, .9f), .001f)
         assertEquals(1f, orbitLabelScale(640, 360, 1f), .001f)

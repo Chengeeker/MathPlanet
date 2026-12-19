@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -85,7 +86,7 @@ fun HomeScreen(
     onStart: () -> Unit,
     onSettings: () -> Unit
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+    AdventureMenu { maxWidth, maxHeight ->
         val wide = WideScreen(maxWidth, maxHeight)
         if (wide) {
             Row(
@@ -94,7 +95,7 @@ fun HomeScreen(
             ) {
                 MascotShowcase(
                     modifier = Modifier.weight(0.95f).fillMaxHeight(),
-                    photoSize = minOf(230.dp, this@BoxWithConstraints.maxHeight * .47f)
+                    photoSize = minOf(230.dp, maxHeight * .47f)
                 )
                 Column(
                     Modifier.weight(1.05f).fillMaxHeight().verticalScroll(rememberScrollState()),
@@ -115,13 +116,16 @@ fun HomeScreen(
                 }
             }
         } else {
+            val compact = maxWidth < 480.dp
+            val titleRoom = (maxWidth - 36.dp) / LocalDensity.current.fontScale
+            val short = compact && maxHeight < 700.dp
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 15.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 HeaderLine(onSettings)
-                Spacer(Modifier.height(17.dp))
+                Spacer(Modifier.height(if (short) 10.dp else 17.dp))
                 if (LocalPinyinEnabled.current) {
                     // Keep the hero heading readable rather than letting a
                     // native TextView choose awkward word-by-word breaks.
@@ -130,7 +134,7 @@ fun HomeScreen(
                         color = Deep, textAlign = TextAlign.Center, maxLines=1)
                     Spacer(Modifier.height(3.dp))
                     PinyinText("玩转数学魔法！", modifier=Modifier.fillMaxWidth(),
-                        fontSize = 26.sp, fontWeight = FontWeight.Black,
+                        fontSize = if (compact) 22.sp else 26.sp, fontWeight = FontWeight.Black,
                         color = Deep, textAlign = TextAlign.Center, maxLines=1)
                     Spacer(Modifier.height(6.dp))
                     PinyinText("点一点，算一算，",modifier=Modifier.fillMaxWidth(),
@@ -138,14 +142,17 @@ fun HomeScreen(
                     PinyinText("星星奖励等你拿！ 🌈",modifier=Modifier.fillMaxWidth(),
                         fontSize=14.sp,color=Muted,textAlign=TextAlign.Center,maxLines=1)
                 } else {
-                    PinyinText("和小恐龙一起，玩转数学魔法！", fontSize = 27.sp,
+                    val size = if (compact) 21 else 27
+                    val title = if (titleRoom < (size * 14).dp) "和小恐龙一起，\n玩转数学魔法！"
+                        else "和小恐龙一起，玩转数学魔法！"
+                    PinyinText(title, fontSize = size.sp, lineHeight = (size + 7).sp,
                         fontWeight = FontWeight.Black, color = Deep, textAlign = TextAlign.Center)
                     PinyinText("点一点，算一算，星星奖励等你拿！ 🌈",
-                        fontSize = 14.sp, color = Muted, textAlign = TextAlign.Center)
+                        fontSize = 14.sp, lineHeight = 20.sp, color = Muted, textAlign = TextAlign.Center)
                 }
                 Spacer(Modifier.height(13.dp))
-                MascotShowcase(Modifier.fillMaxWidth(), 175.dp)
-                Spacer(Modifier.height(18.dp))
+                MascotShowcase(Modifier.fillMaxWidth(), if (short) maxHeight * .24f else 175.dp)
+                Spacer(Modifier.height(if (short) 12.dp else 18.dp))
                 KidMainButton("🚀 开始数学冒险", onStart, Orange)
                 Spacer(Modifier.height(15.dp))
                 InfoRow(settings, totalStars, completedRounds)
@@ -222,11 +229,10 @@ private fun MiniStat(icon: String, value: String, name: String, modifier: Modifi
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         PinyinText(icon, fontSize = 22.sp)
-        PinyinText(value, fontWeight = FontWeight.Black, fontSize = if(value.length > 9) 12.sp else 17.sp,
-            color = Deep, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        OrbitFit(value, color = Deep, max = 17, min = 9, weight = FontWeight.Black)
         PinyinText(name, modifier=Modifier.fillMaxWidth(),
             fontSize = if (LocalPinyinEnabled.current) 12.sp else 11.sp,
-            color = Muted, textAlign=TextAlign.Center, maxLines=1,
+            color = Muted, textAlign=TextAlign.Center, maxLines=2,
             overflow=TextOverflow.Ellipsis)
     }
 }
