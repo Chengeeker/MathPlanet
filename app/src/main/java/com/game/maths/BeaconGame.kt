@@ -23,7 +23,7 @@ internal class BeaconGame(
         private set
     val tower get() = towerCell?.let(battle.towers::get)
     val maxAnswers get() = if (battle.wave == 1 && stage >= 7) 3 else 2
-    val ready get() = !battle.live && battle.towers.isNotEmpty() && answers > 0
+    val ready get() = editable && !battle.live && battle.towers.isNotEmpty() && answers > 0
     val reinforce get() = !battle.live && stage <= 2 && battle.wave > 1 &&
         battle.towers.values.singleOrNull()?.level == 1
     private val playable get() = result == OrbitResult.PLAYING && !guide
@@ -194,7 +194,7 @@ internal class BeaconGame(
     }
 
     fun launch() {
-        if (!editable || !ready) return
+        if (!ready) return
         towerCell = null
         preview = null
         card = null

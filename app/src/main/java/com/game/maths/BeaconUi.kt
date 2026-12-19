@@ -217,6 +217,10 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
                     }
                 }
             }
+        }
+        // Keep the wave controls at the same height while inspecting and upgrading towers.
+        // A pending sale is a separate confirmation that freezes the battlefield.
+        if (!g.sale) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 // The right-hand launch target becomes a non-interactive

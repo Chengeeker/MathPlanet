@@ -116,6 +116,36 @@ class BeaconGameTest {
         assertArrayEquals(before, g.bytes())
     }
 
+    @Test fun startWorksFromUpgradedTowerButCannotDismissOrBypassASale() {
+        val g = BeaconGame(1, 17)
+        repeat(2) { g.earn() }
+        val cell = 2 * BEACON_W + 1
+        g.build(ARROW, cell)
+        g.tap(cell)
+        g.upgrade(cell, 1)
+        assertEquals(2, g.tower?.level)
+        assertEquals(2, g.battle.crystals)
+        assertTrue(g.ready)
+        g.offerSale(cell)
+        assertTrue(g.sale)
+        assertFalse(g.ready)
+        val pending = g.bytes()
+        g.launch()
+        g.speed()
+        assertArrayEquals(pending, g.bytes())
+        assertTrue(g.cancel())
+        assertTrue(g.ready)
+        assertEquals(cell, g.towerCell)
+        g.launch()
+        assertTrue(g.battle.live)
+        assertFalse(g.ready)
+        assertNull(g.towerCell)
+        assertEquals(2, g.battle.towers[cell]?.level)
+        val started = g.bytes()
+        g.launch()
+        assertArrayEquals(started, g.bytes())
+    }
+
     @Test fun anUnpaidPreviewKeepsThePadEmptyAndGivesActionableFeedback() {
         val g = BeaconGame(1, 8)
         g.choose(ARROW)

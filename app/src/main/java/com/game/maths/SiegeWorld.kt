@@ -34,8 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 internal object SiegeWorld : OrbitWorld {
     override val stages = SiegeRoutes.all.map { it.mapEntry }
@@ -329,7 +327,7 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
         controls.audio.tap()
     }
 
-    Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    BoardDialog(onDismissRequest = ::close) {
         BoxWithConstraints(Modifier.widthIn(max = 860.dp).fillMaxWidth(.96f).heightIn(max = wideHeight)
             .gardenSurface().padding(horizontal = 13.dp, vertical = 8.dp)) {
             val dual = maxWidth >= 486.dp

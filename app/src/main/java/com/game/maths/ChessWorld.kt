@@ -29,8 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 internal object ChessWorld : OrbitWorld {
     override val stages = ChessRoutes.all.map { it.mapEntry }
@@ -421,7 +419,7 @@ private fun ChessReport(game: ChessGame, ticks: Int, modifier: Modifier) {
 @Composable
 private fun ChessModal(title: String, close: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
     val height = (LocalConfiguration.current.screenHeightDp.dp - 24.dp).coerceAtLeast(162.dp)
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    BoardDialog(onDismissRequest = close) {
         Column(Modifier.widthIn(max = 590.dp).fillMaxWidth(.94f).heightIn(max = height)
             .gardenSurface()
             .padding(horizontal = 16.dp, vertical = 9.dp)) {

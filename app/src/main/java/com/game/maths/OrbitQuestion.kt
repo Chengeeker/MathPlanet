@@ -23,8 +23,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 @Composable
 internal fun OrbitQuestion(
@@ -54,7 +52,7 @@ internal fun OrbitQuestion(
         if (settings.voiceEnabled) audio.sayQuestion(prompt.problem, run.answered + 1)
     }
     DisposableEffect(prompt) { onDispose { audio.stopVoice() } }
-    Dialog(onDismissRequest = { dismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    BoardDialog(onDismissRequest = { dismiss() }) {
         val page = remember(prompt, explaining) { Any() }
         BoxWithConstraints(Modifier.orbitTapBoundary(taps) { page }
             .widthIn(max = 960.dp).fillMaxWidth(.95f).padding(vertical = 6.dp)) {
