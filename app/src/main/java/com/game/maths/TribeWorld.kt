@@ -148,7 +148,7 @@ private fun TribePanel(s: TribeSession, modifier: Modifier) {
     val shape = RoundedCornerShape(17.dp)
     key(g.page, g.cell, g.recipe, g.trainee, g.lane, g.decision) {
         Column(modifier.clip(shape).background(TribeSand).border(2.dp, StarGold, shape)
-            .verticalScroll(rememberScrollState()).padding(8.dp),
+            .orbitScroll(rememberScrollState(), light = true, innerPadding = true).padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             if (g.notice.isNotEmpty() && g.page != TribePage.REPORT && g.page != TribePage.PLAN) {
@@ -246,7 +246,9 @@ private fun TribeBuildActions(s: TribeSession) {
             val large = LocalDensity.current.fontScale >= 1.7f
             val home = "${island.hall} 级家园"
             TribeText(if (large) home else "${g.voyage.title} · $home", true)
-            TribeText(if (large) g.incomeLine.replace(" ", "") else g.incomeLine)
+            if (large) {
+                OrbitFit(g.incomeLine.replace(" ", ""), color = SpaceInk, max = 13, min = 9)
+            } else TribeText(g.incomeLine)
             if (!g.canSail) {
                 TribeText(if (large) "先建箭塔，再派盾卫守北岸。" else "先建一座箭塔，再招募盾卫守住北岸。")
                 GardenButton("在北岸建箭塔", Modifier.fillMaxWidth()) { s.change { locate(TribeBuilding.TOWER) } }

@@ -339,11 +339,11 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
                 if (dual) {
                     Row(Modifier.weight(1f, fill = false).fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        catalog(Modifier.weight(1f).verticalScroll(rememberScrollState()))
-                        details(Modifier.weight(1.18f).verticalScroll(rememberScrollState()))
+                        catalog(Modifier.weight(1f).orbitScroll(rememberScrollState(), light = true))
+                        details(Modifier.weight(1.18f).orbitScroll(rememberScrollState(), light = true))
                     }
                 } else {
-                    Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    Column(Modifier.weight(1f, fill = false).fillMaxWidth().orbitScroll(rememberScrollState(), light = true),
                         verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         details(Modifier.fillMaxWidth())
                         catalog(Modifier.fillMaxWidth())

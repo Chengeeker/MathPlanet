@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -107,7 +106,7 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
             }
         } else {
             key(battle.wave) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                Column(Modifier.weight(1f).fillMaxWidth().orbitScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     BeaconLabels(1.25f) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -191,7 +190,7 @@ private fun BeaconTowerMenu(
     g: BeaconGame, controls: OrbitControls, t: BeaconTower, credits: String, modifier: Modifier
 ) {
     val level = t.level
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(modifier.orbitScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         BeaconLabels(1.25f) { BeaconText("${t.kind.title} ${level} 星 · $credits", StarGold, true) }
         if (g.sale) {
             BeaconText("拆除这座塔吗？战场已暂停。", beaconPale)
@@ -274,7 +273,7 @@ private fun BeaconGuide(g: BeaconGame, controls: OrbitControls) {
             BeaconText("星灯图鉴 · 战场已暂停", StarGold, true, Modifier.weight(1f).semantics { heading() })
             GardenButton("返回战场", primary = false) { controls.change { g.guide(false) } }
         }
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(content), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().weight(1f).orbitScroll(content), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val script = b.script.drop(b.spawned)
             BeaconText("第 ${b.wave} 波 · " + if (script.isEmpty()) "全部来敌已入场" else
                 script.groupingBy { it }.eachCount().entries.joinToString("　") { "${it.key.title} × ${it.value}" }, beaconMint)

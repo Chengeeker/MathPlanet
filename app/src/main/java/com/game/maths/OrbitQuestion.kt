@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -134,7 +133,7 @@ internal fun OrbitQuestion(
             } else {
                 val shape = RoundedCornerShape(23.dp)
                 val panel = Modifier.fillMaxWidth().clip(shape).background(Color(0xFFF8F2E2))
-                    .border(3.dp, StarGold, shape).verticalScroll(rememberScrollState())
+                    .border(3.dp, StarGold, shape).orbitScroll(rememberScrollState(), light = true, innerPadding = true)
                     .padding(if (compact) 10.dp else 17.dp)
                 if (stacked) {
                     Column(panel, verticalArrangement = Arrangement.spacedBy(12.dp),

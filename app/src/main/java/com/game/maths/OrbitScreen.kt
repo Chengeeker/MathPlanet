@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -300,7 +299,7 @@ internal fun OrbitSheetPanel(
     // Long help, explanations and statistics scroll independently of the controls.
     Column(modifier.gardenSurface().padding(horizontal = 15.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().orbitScroll(rememberScrollState(), light = true),
             horizontalAlignment = Alignment.CenterHorizontally, content = body)
         Spacer(Modifier.height(8.dp))
         actions()

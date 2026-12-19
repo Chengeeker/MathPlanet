@@ -1,5 +1,6 @@
 package com.game.maths
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,7 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -38,6 +42,24 @@ internal val OrbitPanel = Color(0xFF304569)
 internal val OrbitAqua = Color(0xFF8BF0DB)
 internal val OrbitPale = Color(0xFFCCD7EC)
 private val scrollEdge = Color(0xFF765D40)
+
+/** Keep long instructions discoverable without covering controls or adding a
+ * touch target. Some callers already provide a gutter outside the viewport. */
+internal fun Modifier.orbitScroll(
+    state: ScrollState, light: Boolean = false, innerPadding: Boolean = false
+): Modifier = drawWithContent {
+    drawContent()
+    val extent = state.maxValue
+    val inset = 12.dp.toPx()
+    val track = size.height - 2f * inset
+    if (extent == Int.MAX_VALUE || extent < 2.dp.toPx() || track <= 0f) return@drawWithContent
+    val x = size.width + (if (innerPadding) -4.5f else 3f) * density
+    val thumb = (track * size.height / (size.height + extent)).coerceIn(minOf(20.dp.toPx(), track), track)
+    val start = inset + (track - thumb) * (state.value.toFloat() / extent).coerceIn(0f, 1f)
+    val tint = if (light) SpaceInk else StarGold
+    drawLine(tint.copy(alpha = .15f), Offset(x, inset), Offset(x, inset + track), 3.dp.toPx(), StrokeCap.Round)
+    drawLine(tint.copy(alpha = .78f), Offset(x, start), Offset(x, start + thumb), 3.dp.toPx(), StrokeCap.Round)
+}.verticalScroll(state)
 
 @Composable
 internal fun OrbitKind.Emblem(modifier: Modifier) {
@@ -124,7 +146,7 @@ internal fun OrbitLobby(model: OrbitController, settings: GameSettings, audio: A
                 Spacer(Modifier.width(8.dp))
                 GardenButton(if (narrow) "返回" else "返回游戏大厅", primary = false) { audio.tap(); onBack() }
             }
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+            Column(Modifier.fillMaxWidth().weight(1f).orbitScroll(rememberScrollState(), light = true),
                 verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
                 OrbitKind.entries.chunked(columns).forEach { row ->
                     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
@@ -293,7 +315,7 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
                         .clip(RoundedCornerShape(17.dp)).background(SpaceInk).padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val detailsScroll = key(stage) { rememberScrollState() }
-                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(detailsScroll),
+                        Column(Modifier.weight(1f).fillMaxWidth().orbitScroll(detailsScroll),
                             verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             if (!short && scale <= 1.35f) book.kind.Emblem(Modifier.size(76.dp).align(Alignment.CenterHorizontally))
                             StageDetails(book, stage, open)
@@ -305,7 +327,7 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
             if (!side) {
                 val detailsScroll = key(stage) { rememberScrollState() }
                 Column(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * .38f)
-                    .verticalScroll(detailsScroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    .orbitScroll(detailsScroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     StageDetails(book, stage, open)
                 }
                 StartStage(model, book, open, audio)

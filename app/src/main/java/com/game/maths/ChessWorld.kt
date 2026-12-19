@@ -351,7 +351,7 @@ private fun ChessModal(title: String, close: () -> Unit, body: @Composable Colum
                     lineHeight = 24.sp, fontWeight = FontWeight.Black)
                 GardenButton("关闭", primary = false, onClick = close)
             }
-            Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())
+            Column(Modifier.weight(1f, fill = false).fillMaxWidth().orbitScroll(rememberScrollState(), light = true)
                 .padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(11.dp), content = body)
         }
     }

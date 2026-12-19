@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -125,7 +124,7 @@ private fun PetPanel(s: PetSession, modifier: Modifier) {
     val shape = RoundedCornerShape(17.dp)
     key(g.scene, g.selected, g.book, g.confirming) {
         Column(modifier.clip(shape).background(scrollTint).border(2.dp, StarGold, shape)
-            .verticalScroll(rememberScrollState()).padding(9.dp),
+            .orbitScroll(rememberScrollState(), light = true, innerPadding = true).padding(9.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             when {

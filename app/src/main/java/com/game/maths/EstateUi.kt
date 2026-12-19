@@ -275,7 +275,7 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifi
     key(g.round, g.active, phase, inspected) {
         val scroll = rememberScrollState()
         Column(modifier.clip(RoundedCornerShape(16.dp)).background(SpaceInk)
-            .verticalScroll(scroll).padding(horizontal = 9.dp, vertical = if (phase == SETUP) 5.dp else 9.dp),
+            .orbitScroll(scroll, innerPadding = true).padding(horizontal = 9.dp, vertical = if (phase == SETUP) 5.dp else 9.dp),
             verticalArrangement = Arrangement.spacedBy(if (phase == SETUP) 4.dp else 6.dp)) {
             when {
                 inspected != null -> EstateInspect(g, inspected, controls)
@@ -286,7 +286,7 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifi
                     when (phase) {
                         WAIT -> {
                             if (g.family) EstateLine("轮到 ${g.name(g.active)}，把设备交给这位玩家。", StarGold)
-                            EstateLine("点上方答题，领取三张步数牌和 10 元。", StarGold)
+                            EstateLine("点上方答题，领 3 张牌和 10 元。", StarGold)
                             EstateLine(g.trip.title)
                             if (g.canBuyOut) EstateLine("可付租后收购电脑的店。", estateMint)
                             if (g.previous.isNotEmpty()) EstateLine(g.previous, estateMint)
