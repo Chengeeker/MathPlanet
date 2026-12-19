@@ -27,6 +27,19 @@ class OrbitPinyinTest {
         assertEquals("_ _", corrected("只在"))
     }
 
+    @Test fun countingInWorkedSolutionsUsesTheVerbReading() {
+        val add = MathTeachingSteps.explainSingle(1, Operation.ADD, 3, 4)
+        val subtract = MathTeachingSteps.explainSingle(7, Operation.SUBTRACT, 2, 5)
+        for (example in listOf(add, subtract)) {
+            val syllables = corrected(example).split(" ")
+            val readings = example.indices.filter { example[it] == '数' }.map { syllables[it] }
+            assertEquals(listOf("shǔ", "shǔ"), readings)
+        }
+        assertEquals("dào zhe shǔ", corrected("倒着数"))
+        assertEquals("yí gè yí gè shǔ", corrected("一个一个数"))
+        assertEquals("shù liàng hái chà _ _", corrected("数量还差多少"))
+    }
+
     @Test fun establishedMathAndMusicReadingsStillApply() {
         assertEquals("shǔ yì shǔ shù zì fàn wéi", corrected("数一数数字范围"))
         assertEquals("yīn yuè lè yuán", corrected("音乐乐园"))
