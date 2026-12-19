@@ -34,6 +34,12 @@ internal val adventureChoices = listOf(
 internal fun adventureColumns(widthDp: Float, fontScale: Float) =
     if (widthDp >= 700f && widthDp / fontScale >= 630f) 2 else 1
 
+// Extra room on portrait tablets goes to the game scene, never to a fixed row count.
+internal fun adventureSceneWidth(width: Float, height: Float, cell: Float, columns: Int): Float =
+    if (columns == 2 && height >= 940 && height > width) {
+        minOf(cell * .43f, height * .135f, 207f)
+    } else 0f
+
 internal fun GameSettings.arithmeticSummary(): String {
     val signs = Operation.entries.filter { it in operations }.joinToString(" ") { it.symbol }
     return "$signs · 每题 ${terms} 个数 · ${answerMode.label}"
@@ -50,13 +56,14 @@ internal fun AdventureHub(
 ) {
     val context = LocalContext.current
     val unlocked = remember(context) { DefenseCampaignProgress.unlockedThrough(context) }
-    AdventureMenu { maxWidth, _ ->
+    AdventureMenu { maxWidth, maxHeight ->
         val scale = LocalDensity.current.fontScale
         val width = minOf(maxWidth, 1160.dp)
         val columns = adventureColumns(width.value, scale)
         val pad = if (width < 600.dp) 14.dp else 22.dp
         val gap = if (width < 600.dp) 10.dp else 14.dp
         val cellWidth = (width - pad * 2 - gap * (columns - 1)) / columns
+        val portraitScene = adventureSceneWidth(maxWidth.value, maxHeight.value, cellWidth.value, columns)
         val space = (width - pad * 2) / scale
         val rows = remember(columns) { adventureChoices.chunked(columns) }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -91,7 +98,7 @@ internal fun AdventureHub(
                         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                             horizontalArrangement = Arrangement.spacedBy(gap)) {
                             PracticeButton("算数探险", "每局 ${settings.roundLength} 题", onClassic)
-                            PracticeButton("综合数学练习", "看图、规律和应用题", onPractice)
+                            PracticeButton("综合数学练习", "看图 · 找规律", onPractice)
                             if (!twoRows) ShopAndDuel(settings.roundLength, onSolo, onDuel)
                         }
                         if (twoRows) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
@@ -112,7 +119,7 @@ internal fun AdventureHub(
                                 if (unlocked <= 1 || BuildConfig.UNLOCK_DEFENSE_CAMPAIGN)
                                     "${DefenseCampaign.levels.size} 关冒险" else "已解锁第 $unlocked 关"
                             } else adventureProgress(model.loaded, model.books[game.kind])
-                            AdventureCardButton(game, progress, cellWidth.value, scale) { onGame(game.kind) }
+                            AdventureCardButton(game, progress, cellWidth.value, scale, portraitScene) { onGame(game.kind) }
                         }
                     }
                 }
@@ -175,11 +182,13 @@ private fun RowScope.PracticeButton(title: String, line: String, onClick: () -> 
 
 @Composable
 private fun AdventureCardButton(
-    game: AdventureChoice, progress: String, width: Float, scale: Float, onClick: () -> Unit
+    game: AdventureChoice, progress: String, width: Float, scale: Float, portraitScene: Float, onClick: () -> Unit
 ) {
-    val large = width >= 450f
-    val stacked = width / scale < 308f || (LocalPinyinEnabled.current && width / scale < 380f)
+    val portraitTablet = portraitScene > 0
+    val large = width >= 450f || portraitTablet
+    val stacked = portraitTablet || width / scale < 308f || (LocalPinyinEnabled.current && width / scale < 380f)
     val sceneWidth = when {
+        portraitTablet -> portraitScene.dp
         stacked -> 92.dp
         large -> 148.dp
         width >= 360f -> 116.dp
@@ -192,22 +201,22 @@ private fun AdventureCardButton(
     Column(Modifier.width(width.dp).fillMaxHeight().clip(RoundedCornerShape(21.dp))
         .background(AdventureCard).clickable(role = Role.Button, onClick = onClick)
         .padding(if (large) 16.dp else 12.dp), verticalArrangement = Arrangement.Center) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (portraitTablet) 16.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             AdventureScene(game.kind, Modifier.size(sceneWidth, sceneWidth * .7f).clip(RoundedCornerShape(13.dp)))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (portraitTablet) 10.dp else 4.dp)) {
                 PinyinText(game.title, color = AdventureInk, fontSize = if (large) 20.sp else 17.sp,
                     lineHeight = if (large) 28.sp else 24.sp, fontWeight = FontWeight.Black)
                 if (!stacked) explanation()
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    PinyinText(progress, Modifier.weight(1f), color = ProgressInk, fontSize = 13.sp,
+                    PinyinText(progress, Modifier.weight(1f), color = ProgressInk, fontSize = if (large) 15.sp else 13.sp,
                         fontWeight = FontWeight.Bold)
                     Text("→", color = ProgressInk, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
             }
         }
         if (stacked) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(if (portraitTablet) 12.dp else 8.dp))
             explanation()
         }
     }

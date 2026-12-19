@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,7 +48,7 @@ internal val AdventureCard = Color(0xFFFFFDF7)
 internal val AdventureBlue = Color(0xFF5E99F2)
 internal val AdventureOrange = Color(0xFFFFB64C)
 
-// Only the two launch menus use this density. Reading and game screens
+// Only the launch menus and settings use this density. Reading and game screens
 // choose their own typography, without changing the user's system settings.
 internal fun adventureMenuScale(shortSide: Int, preferred: Float) = when {
     shortSide < 350 -> minOf(preferred, 1.15f)
@@ -58,8 +57,8 @@ internal fun adventureMenuScale(shortSide: Int, preferred: Float) = when {
 }
 
 @Composable
-internal fun AdventureMenu(content: @Composable (Dp, Dp) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+internal fun AdventureMenu(modifier: Modifier = Modifier, content: @Composable (Dp, Dp) -> Unit) {
+    BoxWithConstraints(modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         val width = maxWidth
         val height = maxHeight
         val base = LocalDensity.current

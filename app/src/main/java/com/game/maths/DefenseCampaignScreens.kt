@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,13 +64,23 @@ internal fun DefenseModeMenu(
         GardenSky()
         BoxWithConstraints(Modifier.fillMaxSize().gameSafeArea()) {
             val short = maxHeight < 420.dp || maxWidth < 720.dp
+            val roomy = orbitRoomy(maxWidth.value.toInt(), maxHeight.value.toInt())
+            val modeGap = if (roomy) 14.dp else 4.dp
             OrbitBoardText(maxWidth.value.toInt(), maxHeight.value.toInt()) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(if (short) 12.dp else 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
-                        Text("花园保卫战", color = CampaignCream, fontSize = if (short) 25.sp else 34.sp,
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = if (roomy) Alignment.CenterHorizontally else Alignment.Start) {
+                        if (roomy) {
+                            val frame = RoundedCornerShape(24.dp)
+                            AdventureScene(null, Modifier.widthIn(max = 310.dp).fillMaxWidth(.76f)
+                                .aspectRatio(1.5f).clip(frame).border(3.dp, CampaignCream, frame))
+                            Spacer(Modifier.height(16.dp))
+                        }
+                        Text("花园保卫战", color = CampaignInk, fontSize = if (short) 25.sp else 34.sp,
                             fontWeight = FontWeight.Black)
-                        Text("选择任务模式", color = CampaignInk, fontSize = if (short) 16.sp else 19.sp,
+                        Text(if (roomy) "答题收阳光，种植物守住家门" else "选择任务模式", color = CampaignInk, fontSize = if (short) 16.sp else 19.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
                         Spacer(Modifier.height(15.dp))
                         Text("50 关冒险 · 51 项独立挑战",
@@ -88,15 +100,15 @@ internal fun DefenseModeMenu(
                     }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        ModeStoneButton("冒险模式", "50 个逐步解锁的关卡", CampaignGold, onAdventure)
-                        Spacer(Modifier.height(4.dp))
-                        ModeStoneButton("迷你游戏", "20 个短局挑战", Color(0xFFF3D49B)) { audio.tap(); onGarden(GardenMode.MINI) }
-                        Spacer(Modifier.height(4.dp))
-                        ModeStoneButton("益智模式", "砸罐子、我是僵尸 · 各 10 关", Color(0xFFE8D2A8)) { audio.tap(); onGarden(GardenMode.PUZZLE) }
-                        Spacer(Modifier.height(4.dp))
-                        ModeStoneButton("生存模式", "五片战场 · 11 关", Color(0xFFE9C990)) { audio.tap(); onGarden(GardenMode.SURVIVAL) }
-                        Spacer(Modifier.height(6.dp))
-                        GardenButton("自由战斗", Modifier.fillMaxWidth(.92f), primary = false) {
+                        ModeStoneButton(roomy, "冒险模式", "50 个逐步解锁的关卡", CampaignGold, onAdventure)
+                        Spacer(Modifier.height(modeGap))
+                        ModeStoneButton(roomy, "迷你游戏", "20 个短局挑战", Color(0xFFF3D49B)) { audio.tap(); onGarden(GardenMode.MINI) }
+                        Spacer(Modifier.height(modeGap))
+                        ModeStoneButton(roomy, "益智模式", "砸罐子、我是僵尸 · 各 10 关", Color(0xFFE8D2A8)) { audio.tap(); onGarden(GardenMode.PUZZLE) }
+                        Spacer(Modifier.height(modeGap))
+                        ModeStoneButton(roomy, "生存模式", "五片战场 · 11 关", Color(0xFFE9C990)) { audio.tap(); onGarden(GardenMode.SURVIVAL) }
+                        Spacer(Modifier.height(modeGap))
+                        GardenButton("自由战斗", Modifier.fillMaxWidth(.92f).heightIn(min = if (roomy) 64.dp else 48.dp), primary = false) {
                             audio.tap()
                             onFreeBattle()
                         }
@@ -128,17 +140,17 @@ internal fun GardenSky() {
 }
 
 @Composable
-private fun ModeStoneButton(title: String, subtitle: String, tint: Color, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth(.92f).heightIn(min = 48.dp).clip(RoundedCornerShape(15.dp))
+private fun ModeStoneButton(roomy: Boolean, title: String, subtitle: String, tint: Color, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth(.92f).heightIn(min = if (roomy) 82.dp else 48.dp).clip(RoundedCornerShape(15.dp))
         .background(Brush.verticalGradient(listOf(tint, tint.copy(red = (tint.red * .82f).coerceAtLeast(0f))))
         ).border(2.dp, Color(0xFF755F46), RoundedCornerShape(15.dp))
-        .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 4.dp),
+        .clickable(onClick = onClick).padding(horizontal = if (roomy) 20.dp else 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = CampaignInk, fontWeight = FontWeight.Black, fontSize = 18.sp,
+            Text(title, color = CampaignInk, fontWeight = FontWeight.Black, fontSize = if (roomy) 21.sp else 18.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = CampaignInk.copy(alpha = .9f), fontSize = 12.sp,
-                lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = CampaignInk.copy(alpha = .9f), fontSize = if (roomy) 15.sp else 12.sp,
+                lineHeight = if (roomy) 21.sp else 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Text("›", color = CampaignInk, fontSize = 28.sp, fontWeight = FontWeight.Black)
     }

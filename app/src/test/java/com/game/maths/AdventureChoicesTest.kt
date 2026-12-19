@@ -18,6 +18,9 @@ class AdventureChoicesTest {
         assertEquals(2, adventureColumns(800f, 1.25f))
         assertEquals(1, adventureColumns(800f, 2f))
         assertEquals(2, adventureColumns(1150f, 1.4f))
+        assertEquals(0f, adventureSceneWidth(405f, 880f, 377f, 1), .01f)
+        assertEquals(0f, adventureSceneWidth(1280f, 800f, 540f, 2), .01f)
+        assertEquals(159.53f, adventureSceneWidth(800f, 1280f, 371f, 2), .01f)
     }
 
     @Test fun everyOldNameRemainsInTheParentReportAndKeepsItsLearningKey() {

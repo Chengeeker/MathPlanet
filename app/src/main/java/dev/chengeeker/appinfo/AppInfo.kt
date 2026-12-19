@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -40,6 +41,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import com.game.maths.AdventureMenu
 import com.game.maths.DefensePlant
 import com.game.maths.GardenButton
 import com.game.maths.OrbitSheetPanel
@@ -184,8 +186,8 @@ internal fun AppDocument(privacy: Boolean, close: () -> Unit) {
             }
         }
         // Keep the opaque artwork under both system bars. Only the reader is inset.
-        Box(Modifier.fillMaxSize().background(PlanetBackground).safeDrawingPadding(),
-            contentAlignment = Alignment.TopCenter) {
+        val readingDensity = LocalDensity.current
+        AdventureMenu(Modifier.fillMaxSize().background(PlanetBackground)) { _, _ ->
             Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SmallPill("返回", back)
@@ -219,22 +221,24 @@ internal fun AppDocument(privacy: Boolean, close: () -> Unit) {
                         Column(Modifier.fillMaxWidth().weight(1f).gardenSurface()
                             .orbitScroll(rememberScrollState(), light = true, innerPadding = true)
                             .padding(horizontal = 18.dp, vertical = 16.dp)) {
-                            SelectionContainer {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    if (privacy) {
-                                        Text("$appName 隐私政策", Modifier.semantics { heading() },
-                                            color = SpaceInk, fontSize = 21.sp, lineHeight = 28.sp,
-                                            fontWeight = FontWeight.Black)
-                                        content.orEmpty().split("\n\n").forEach { paragraph ->
-                                            val section = paragraph.firstOrNull()?.isDigit() == true && ". " in paragraph.take(4)
-                                            Text(paragraph,
-                                                if (section) Modifier.padding(top = 8.dp).semantics { heading() } else Modifier,
-                                                color = SpaceInk, fontSize = if (section) 18.sp else 16.sp,
-                                                lineHeight = if (section) 26.sp else 24.sp,
-                                                fontWeight = if (section) FontWeight.Bold else FontWeight.Normal)
+                            CompositionLocalProvider(LocalDensity provides readingDensity) {
+                                SelectionContainer {
+                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        if (privacy) {
+                                            Text("$appName 隐私政策", Modifier.semantics { heading() },
+                                                color = SpaceInk, fontSize = 21.sp, lineHeight = 28.sp,
+                                                fontWeight = FontWeight.Black)
+                                            content.orEmpty().split("\n\n").forEach { paragraph ->
+                                                val section = paragraph.firstOrNull()?.isDigit() == true && ". " in paragraph.take(4)
+                                                Text(paragraph,
+                                                    if (section) Modifier.padding(top = 8.dp).semantics { heading() } else Modifier,
+                                                    color = SpaceInk, fontSize = if (section) 18.sp else 16.sp,
+                                                    lineHeight = if (section) 26.sp else 24.sp,
+                                                    fontWeight = if (section) FontWeight.Bold else FontWeight.Normal)
+                                            }
+                                        } else {
+                                            Text(content.orEmpty(), color = SpaceInk, fontSize = 15.sp, lineHeight = 22.sp)
                                         }
-                                    } else {
-                                        Text(content.orEmpty(), color = SpaceInk, fontSize = 15.sp, lineHeight = 22.sp)
                                     }
                                 }
                             }

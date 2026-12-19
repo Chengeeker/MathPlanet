@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,11 +104,12 @@ fun SettingsScreen(
         ))
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+    AdventureMenu { maxWidth, maxHeight ->
         val wide = maxWidth >= 600.dp && maxWidth > maxHeight
-        val padding = if (wide) 20.dp else 15.dp
+        val compact = minOf(maxWidth, maxHeight) < 480.dp
+        val padding = if (compact) 12.dp else if (wide) 20.dp else 15.dp
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if(PinyinLayoutPolicy.useStackedPageHeading(LocalPinyinEnabled.current,this@BoxWithConstraints.maxWidth.value)) {
+            if(PinyinLayoutPolicy.useStackedPageHeading(LocalPinyinEnabled.current, maxWidth.value)) {
                 Column(Modifier.fillMaxWidth()) {
                     SmallPill("← 返回",onBack)
                     PinyinText("⚙️ 探险设置",color=SettingInk,
@@ -120,7 +120,7 @@ fun SettingsScreen(
                     SmallPill("← 返回",onBack)
                     Spacer(Modifier.width(12.dp))
                     PinyinText("⚙️ 探险设置",color=SettingInk,
-                        fontSize=PinyinLayoutPolicy.pageTitleSp(25f,LocalPinyinEnabled.current).sp,
+                        fontSize=PinyinLayoutPolicy.pageTitleSp(if (compact) 20f else 25f,LocalPinyinEnabled.current).sp,
                         fontWeight=FontWeight.Black,modifier=Modifier.weight(1f))
                 }
             }
@@ -164,7 +164,7 @@ fun SettingsScreen(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            KidMainButton("💾 保存设置", { audio.tap(); save() }, SunGold, if (wide) 58.dp else 62.dp)
+            KidMainButton("💾 保存设置", { audio.tap(); save() }, SunGold, if (compact) 54.dp else 62.dp)
         }
     }
 }

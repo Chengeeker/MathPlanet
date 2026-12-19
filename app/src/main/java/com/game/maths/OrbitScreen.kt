@@ -329,12 +329,17 @@ internal fun OrbitSheetPanel(
     modifier: Modifier, body: @Composable ColumnScope.() -> Unit, actions: @Composable ColumnScope.() -> Unit
 ) {
     // Long help, explanations and statistics scroll independently of the controls.
-    Column(modifier.gardenSurface().padding(horizontal = 15.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.weight(1f, fill = false).fillMaxWidth().orbitScroll(rememberScrollState(), light = true),
-            horizontalAlignment = Alignment.CenterHorizontally, content = body)
-        Spacer(Modifier.height(8.dp))
-        actions()
+    BoxWithConstraints(modifier) {
+        OrbitBoardText(maxWidth.value.toInt(), maxHeight.value.toInt()) {
+            Column(Modifier.fillMaxWidth().gardenSurface().padding(horizontal = 15.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f, fill = false).fillMaxWidth()
+                    .orbitScroll(rememberScrollState(), light = true),
+                    horizontalAlignment = Alignment.CenterHorizontally, content = body)
+                Spacer(Modifier.height(8.dp))
+                actions()
+            }
+        }
     }
 }
 
