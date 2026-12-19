@@ -54,23 +54,28 @@ internal fun OrbitScreen(
     val kind = model.kind
     val book = model.book
     val run = model.session
-    Box(Modifier.fillMaxSize().background(OrbitNight).windowInsetsPadding(WindowInsets.displayCutout)) {
-        when {
-            kind == null && shortcut != null -> {
-                GardenSky()
-                Text("正在进入${shortcut.title}…", color = SpaceInk, fontSize = 20.sp,
-                    fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.Center))
+    val taps = remember { OrbitTapGuard() }
+    val screen = remember(kind, run, book == null) { Any() }
+    BoxWithConstraints(Modifier.fillMaxSize().background(OrbitNight).windowInsetsPadding(WindowInsets.displayCutout)
+        .orbitTapBoundary(taps) { screen to run?.game?.touchPage() }) {
+        OrbitBoardText(maxWidth.value.toInt(), maxHeight.value.toInt()) {
+            when {
+                kind == null && shortcut != null -> {
+                    GardenSky()
+                    Text("正在进入${shortcut.title}…", color = SpaceInk, fontSize = 20.sp,
+                        fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.Center))
+                }
+                kind == null -> OrbitLobby(model, settings, audio, onSettings, back)
+                book == null -> RecoveryPanel(model, kind, audio, back)
+                run == null -> OrbitMap(book, model, audio, back)
+                else -> key(run) { OrbitPlay(run, kind, settings, model, audio) }
             }
-            kind == null -> OrbitLobby(model, settings, audio, onSettings, back)
-            book == null -> RecoveryPanel(model, kind, audio, back)
-            run == null -> OrbitMap(book, model, audio, back)
-            else -> key(run) { OrbitPlay(run, kind, settings, model, audio) }
         }
         if (book != null && model.sheet != OrbitSheet.NONE) {
             if (model.sheet == OrbitSheet.QUESTION && run != null) {
-                OrbitQuestion(model, run, settings, audio, back)
+                OrbitQuestion(model, run, settings, audio, back, taps)
             } else {
-                OrbitDialog(model, book, run, audio, onSettings, back)
+                OrbitDialog(model, book, run, audio, onSettings, back, taps)
             }
         }
     }
@@ -88,14 +93,15 @@ private fun BoxScope.RecoveryPanel(
         Spacer(Modifier.height(12.dp))
         if (confirm) {
             Hint("新开一局后，这款游戏的旧进度、收集和记录将被替换。其他游戏不受影响。")
-            DialogPair("新建进度", "取消", model.loaded,
+            ConfirmReplacement("新建进度", model.loaded,
                 { audio.tap(); model.freshMap() }, { audio.tap(); confirm = false })
         } else {
             Hint("可以重试，或先玩其他游戏。返回不会改动原存档。")
             DialogPair("返回乐园", if (model.loaded) "重新读取" else "读取中", model.loaded,
                 { audio.tap(); back() }, { audio.tap(); model.reload() })
             Spacer(Modifier.height(12.dp))
-            GardenButton("新建进度", primary = false, enabled = model.loaded) { audio.tap(); confirm = true }
+            GardenButton("新建进度", Modifier.align(Alignment.Start).fillMaxWidth(.48f),
+                primary = false, enabled = model.loaded) { audio.tap(); confirm = true }
         }
     }
 }
@@ -130,44 +136,61 @@ private fun OrbitPlay(
     }
     val controls = OrbitControls(audio, change = { action ->
         model.change(run) {
+            val hits = game.impactCount
             action()
-            if (game.result == OrbitResult.PLAYING) audio.tap()
+            if (game.result == OrbitResult.PLAYING) {
+                if (hits != game.impactCount) audio.plantHit() else audio.tap()
+            }
         }
     }, ask = { model.ask(run, settings) }, paused = paused)
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().background(OrbitNight).padding(horizontal = 7.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            GardenButton("暂停", primary = false) { audio.tap(); model.pause() }
-            BoxWithConstraints(Modifier.weight(1f)) {
-                val stage = kind.world.stages[game.stage - 1]
-                val name = if (waiting) "有题待答 · ${stage.name}" else stage.name
-                val large = LocalDensity.current.fontScale > 1.5f
-                if (maxWidth >= if (large) 460.dp else 370.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        kind.Emblem(Modifier.size(40.dp))
-                        OrbitFit(name, Modifier.weight(1f), StarGold, 17)
-                        OrbitFit(status, Modifier.weight(1.7f), OrbitAqua, 15)
-                    }
-                } else {
-                    Column {
-                        OrbitFit(name, color = StarGold, max = if (large) 12 else 14, min = 9)
-                        OrbitFit(status, color = OrbitAqua, max = if (large) 12 else 14, min = 9)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val roomy = orbitRoomy(maxWidth.value.toInt(), maxHeight.value.toInt())
+        val barButton = if (roomy) Modifier.heightIn(min = 54.dp).widthIn(min = 85.dp) else Modifier
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().background(OrbitNight)
+                .padding(horizontal = if (roomy) 14.dp else 7.dp, vertical = if (roomy) 5.dp else 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (roomy) 15.dp else 8.dp)) {
+                GardenButton("暂停", barButton, primary = false) { audio.tap(); model.pause() }
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    val stage = kind.world.stages[game.stage - 1]
+                    val name = if (waiting) "有题待答 · ${stage.name}" else stage.name
+                    val large = LocalDensity.current.fontScale > 1.5f
+                    if (roomy && maxWidth >= (if (large) 660.dp else 520.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            kind.Emblem(Modifier.size(50.dp))
+                            OrbitFit(name, Modifier.weight(1.15f), StarGold, 21)
+                            OrbitFit(status, Modifier.weight(1.45f), OrbitAqua, 19)
+                            OrbitFit("答对 ${run.answered} 题", Modifier.weight(.66f), OrbitPale, 16)
+                        }
+                    } else if (maxWidth >= if (large) 460.dp else 370.dp) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            kind.Emblem(Modifier.size(40.dp))
+                            OrbitFit(name, Modifier.weight(1f), StarGold, 16)
+                            OrbitFit(status, Modifier.weight(1.7f), OrbitAqua, 14)
+                        }
+                    } else {
+                        Column {
+                            OrbitFit(name, color = StarGold, max = if (large) 12 else 14, min = 9)
+                            OrbitFit(status, color = OrbitAqua, max = if (large) 12 else 14, min = 9)
+                        }
                     }
                 }
+                GardenButton(label ?: game.idleLabel, barButton, enabled = label != null && !paused) {
+                    audio.tap()
+                    controls.ask()
+                }
             }
-            GardenButton(label ?: game.idleLabel, enabled = label != null && !paused) {
-                audio.tap()
-                controls.ask()
-            }
+            Box(Modifier.weight(1f).fillMaxWidth()) { kind.world.Board(game, controls) }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) { kind.world.Board(game, controls) }
     }
 }
 
 @Composable
 private fun OrbitDialog(
     model: OrbitController, book: OrbitBook, run: OrbitSession?, audio: AudioDirector,
-    onSettings: () -> Unit, back: () -> Unit
+    onSettings: () -> Unit, back: () -> Unit, taps: OrbitTapGuard
 ) {
     val stage = book.stages[model.stage - 1]
     val current = model.sheet
@@ -207,7 +230,8 @@ private fun OrbitDialog(
     )) {
         key(current) {
             val wide = current == OrbitSheet.HELP || LocalDensity.current.fontScale > 1.15f
-            OrbitSheetPanel(Modifier.widthIn(max = if (wide) 660.dp else 510.dp)
+            OrbitSheetPanel(Modifier.orbitTapBoundary(taps) { current }
+                .widthIn(max = if (wide) 660.dp else 510.dp)
                 .fillMaxWidth(.95f).padding(vertical = 8.dp), body = {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     book.kind.Emblem(Modifier.size(46.dp))
@@ -265,7 +289,10 @@ private fun OrbitDialog(
                                 primary = false, enabled = !saving) { command(model::leave) }
                         }
                     }
-                    OrbitSheet.RESTART, OrbitSheet.SWITCH, OrbitSheet.BAD_SAVE ->
+                    OrbitSheet.RESTART ->
+                        ConfirmReplacement("确认重开", !saving,
+                            { command(model::confirmStart) }, { command(back) })
+                    OrbitSheet.SWITCH, OrbitSheet.BAD_SAVE ->
                         DialogPair(if (current == OrbitSheet.SWITCH) "确认换关" else "重新开始", "取消", !saving,
                             { command(model::confirmStart) }, { command(back) })
                     OrbitSheet.RESULT -> if (game != null) {
@@ -303,6 +330,16 @@ internal fun OrbitSheetPanel(
             horizontalAlignment = Alignment.CenterHorizontally, content = body)
         Spacer(Modifier.height(8.dp))
         actions()
+    }
+}
+
+@Composable
+private fun ConfirmReplacement(label: String, enabled: Boolean, confirm: () -> Unit, cancel: () -> Unit) {
+    // The initiating button is always on the left. Its old hit area must never
+    // overlap the destructive action, even after the text reflows.
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        GardenButton("取消", Modifier.weight(1f), enabled = enabled, onClick = cancel)
+        GardenButton(label, Modifier.weight(1f), primary = false, enabled = enabled, onClick = confirm)
     }
 }
 

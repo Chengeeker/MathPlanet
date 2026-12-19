@@ -106,11 +106,19 @@ internal class BeaconStage(
 }
 
 internal object BeaconStages {
-    val all = listOf(
+    // Legacy saves keep their original script, spawn interval and health,
+    // including a wave which was between two spawns when the app closed.
+    val originalOpening = listOf(
         BeaconStage("萤火小径", MEADOW, "A2 C2 C3 E3 E2 G2", "B1v F3x",
             "pppp ppspp ppsspp", 26, 2, 84),
         BeaconStage("三叶路口", MEADOW, "A1 B1 B3 E3 E2 G2 G4", "D2r B4x F1v",
-            "ppssp pspspp spssspp", 24, 2, 92),
+            "ppssp pspspp spssspp", 24, 2, 92)
+    )
+    val all = listOf(
+        BeaconStage("萤火小径", MEADOW, "A2 C2 C3 E3 E2 G2", "B1v F3x",
+            "pppp ppssppp pspsspps", 22, 2, 92),
+        BeaconStage("三叶路口", MEADOW, "A1 B1 B3 E3 E2 G2 G4", "D2r B4x F1v",
+            "ppssp pspsspp pppsspps", 22, 2, 94),
         BeaconStage("露珠弯道", MEADOW, "A4 C4 C2 E2 E4 G4", "A3v D3x G2r",
             "ppppp pppssp sppsspp ppssspsp", 23, 3, 96),
         BeaconStage("风车坡道", MEADOW, "A2 B2 B4 D4 D1 F1 F3 G3", "C2x E3r G2v F4x",

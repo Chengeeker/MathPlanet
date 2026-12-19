@@ -1,5 +1,6 @@
 package com.game.maths
 
+import androidx.compose.ui.geometry.Size
 import com.game.maths.ChessBeast.*
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -98,6 +99,33 @@ class ChessGameTest {
             }
         }
         assertEquals((0..11).toList(), indices.sorted())
+    }
+
+    @Test fun bridgesAreOutsideBothHitRegionsOnPhonesAndTablets() {
+        for ((width, height) in listOf(400 to 144, 479 to 153, 609 to 241, 999 to 610, 2047 to 1339)) {
+            val grid = ChessGrid(Size(width.toFloat(), height.toFloat()))
+            val bounds = (0..11).map(grid::bounds)
+            fun at(x: Int, y: Int) = bounds.indices.filter { i ->
+                val r = bounds[i]
+                x in r.left until r.right && y in r.top until r.bottom
+            }
+            for (row in 0..2) {
+                val center = (row * 2 + 1) * height / 6
+                val left = chessIndex(row, 1)
+                val right = chessIndex(row, 2)
+                val water = bounds[left].right until bounds[right].left
+                assertTrue(width / 2 in water)
+                assertTrue(water.all { at(it, center).isEmpty() })
+                assertEquals(listOf(left), at(water.first - 1, center))
+                assertEquals(listOf(right), at(water.last + 1, center))
+                for (col in 0..3) {
+                    val slot = chessIndex(row, col)
+                    val cell = bounds[slot]
+                    assertTrue(cell.width >= 48 && cell.height >= 48)
+                    assertEquals(listOf(slot), at(grid.at(slot).x.toInt(), center))
+                }
+            }
+        }
     }
 
     @Test fun recruitmentAndSwapDoNotChargeForMisplacedTaps() {
@@ -264,6 +292,23 @@ class ChessGameTest {
         assertArrayEquals(settled, rescued.bytes())
     }
 
+    @Test fun partialDefeatExplainsThatBothPartiesRestartAtFullHealth() {
+        val game = ChessGame(2, 2)
+        game.earn()
+        game.select(0)
+        game.tap(5)
+        game.deploy()
+        val first = checkNotNull(game.fight)
+        assertEquals(1, first.outstanding)
+        game.finishWave()
+        assertTrue(game.hint.contains("双方回满"))
+        assertFalse(game.hint.contains("还差"))
+        val saved = copy(game)
+        saved.earn()
+        saved.deploy()
+        assertArrayEquals(first.health, checkNotNull(saved.fight).rounds.first().before)
+    }
+
     @Test fun rosterMergesAcrossIndependentlySavedStagesAndNeverPowersUpANewRun() {
         val left = ChessGame(1, 32)
         left.earn()
@@ -372,6 +417,54 @@ class ChessGameTest {
         assertThrows(IllegalArgumentException::class.java) { ChessPiece(GOLEM, 2) }
     }
 
+    @Test fun eclipseBlocksOnlyHealingAndReplacesUnusablePendingRewardsInOldSaves() {
+        val team = listOf(ChessPiece(SEAL), ChessPiece(CRAB), ChessPiece(DEER), ChessPiece(BEAR))
+        assertEquals(setOf(ChessClan.GROVE, ChessClan.TIDE), chessBonds(team))
+        assertEquals(setOf(ChessClan.GROVE), chessBonds(team, ChessGround.ECLIPSE))
+        assertEquals(setOf(DEER, BAT), ChessBeast.entries.filter { it.healingBlocked(ChessGround.ECLIPSE) }.toSet())
+        val oldOptions = listOf(ChessCharm.DEW, ChessCharm.SABRE)
+        assertEquals(oldOptions, ChessGame(1, 1).usablePrizes(oldOptions))
+        for (stage in listOf(10, 16)) {
+            val data = ByteArrayOutputStream()
+            with(BattleWriter(data)) {
+                writeInt(1)
+                writeInt(stage)
+                writeLong(77)
+                writeInt(2)
+                writeInt(0)
+                writeInt(1)
+                writeBoolean(false)
+                items(team + listOf(null, null)) { p -> optional(p) { enum(it.beast); writeInt(it.stars) } }
+                items(listOf(SEAL, CRAB, DEER)) { enum(it) }
+                writeInt(-1)
+                writeInt(-1)
+                items(emptyList<ChessCharm>()) { enum(it) }
+                items(oldOptions) { enum(it) }
+                writeBoolean(false)
+                writeUTF("")
+                writeUTF("")
+                writeBoolean(false)
+                writeInt(0)
+                writeBoolean(false)
+                enum(OrbitResult.PLAYING)
+            }
+            val game = ChessGame.load(stage, BattleReader(ByteArrayInputStream(data.toByteArray())))
+            assertEquals(2, game.prizes.distinct().size)
+            assertEquals(ChessCharm.SABRE, game.prizes.last())
+            assertFalse(ChessCharm.DEW in game.prizes)
+            assertTrue(game.tideBlocked)
+            assertEquals(setOf(ChessClan.GROVE), game.bonds)
+            game.equip(ChessCharm.DEW)
+            assertTrue(game.choosing)
+            copy(game).apply {
+                equip(prizes.first())
+                earn()
+                deploy()
+                assertTrue(checkNotNull(fight).rounds.none { turn -> turn.strikes.any { it.healing } })
+            }
+        }
+    }
+
     @Test fun everyRouteCanBeClearedUsingOnlyPublicPlayerActions() {
         assertEquals(20, ChessWorld.stages.size)
         assertEquals(2, ChessWorld.stages.count { it.bonus })
@@ -392,6 +485,7 @@ class ChessGameTest {
         var attempts = 0
         while (game.result == OrbitResult.PLAYING && attempts++ < 12) {
             if (game.choosing) {
+                if (game.ground == ChessGround.ECLIPSE) assertFalse(ChessCharm.DEW in game.prizes)
                 val priorities = listOf(ChessCharm.SABRE, ChessCharm.APRON, ChessCharm.BUCKLER, ChessCharm.LANCE)
                 game.equip(priorities.firstOrNull { it in game.prizes } ?: game.prizes.first())
             }

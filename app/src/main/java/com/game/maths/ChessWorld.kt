@@ -37,7 +37,7 @@ internal object ChessWorld : OrbitWorld {
         "对手在右边。每轮至少答对 1 题才能出战，最多答 3 题。每题得 3 币，余币带到下一轮。",
         "选商店星兽，再点左半边空格才扣币。点自己的星兽可移位、交换或送回。靠河是前排，会先挨打。",
         "两种不同的同族伙伴能互相加强。买第 3 只同种星兽时，点亮框合成 2 星。3 只 2 星会合成 3 星。",
-        "点出战自动对战，打倒右边全部星兽就赢。下一轮恢复全队生命，每两轮挑一次装备，每局有一次护符救援。",
+        "点出战自动对战，击败右边全部星兽就赢。下一轮回满生命，每两轮选一次装备。每局可用一次护符，双方回满生命重战本轮。",
         "点图鉴查站位、关卡效果和技能。每局阵容独立，图鉴保留已招募的最高星级和击败过的首领。"
     )
     override fun start(stage: Int, seed: Long, profile: String) = ChessGame(stage, seed, profile)
@@ -73,8 +73,14 @@ private fun ChessLabel(
     large: Int = 15, lines: Int = 1, centered: Boolean = false
 ) {
     val minimum = if (LocalDensity.current.fontScale > 1.5f) 9.5.sp else 11.sp
-    val fit = remember(large, minimum) {
-        TextAutoSize.StepBased(minFontSize = minimum, maxFontSize = large.sp, stepSize = .5.sp)
+    val config = LocalConfiguration.current
+    val limit = when {
+        config.screenWidthDp >= 1150 && config.screenHeightDp >= 640 -> large + 5
+        config.screenWidthDp >= 840 && config.screenHeightDp >= 480 -> large + 3
+        else -> large
+    }
+    val fit = remember(limit, minimum) {
+        TextAutoSize.StepBased(minFontSize = minimum, maxFontSize = limit.sp, stepSize = .5.sp)
     }
     BasicText(text, modifier, style = TextStyle(color = color, fontWeight = FontWeight.Bold,
         textAlign = if (centered) TextAlign.Center else TextAlign.Start),
@@ -100,17 +106,19 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
     // Very tall text or portrait multi-window gets additional scroll space instead.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val stacked = maxWidth < 480.dp
+        val tablet = maxWidth >= 840.dp && maxHeight >= 410.dp
         val title = with(LocalDensity.current) { 17.sp.toDp() }
         val small = with(LocalDensity.current) { 11.sp.toDp() }
-        val control = maxOf(48.dp, title * 1.95f + 8.dp)
-        val message = maxOf(21.dp, title * 1.24f)
+        val control = maxOf(if (tablet) 62.dp else 48.dp, title * 1.95f + 8.dp)
+        val message = maxOf(if (tablet) 34.dp else 21.dp, title * 1.24f)
         // The arena needs three 48 dp touch rows. The shop needs three two-line
         // cards plus one button, not four copies of the full two-line toolbar.
         val shopButton = maxOf(48.dp, with(LocalDensity.current) { 20.sp.toDp() } + 14.dp)
-        val cardHeight = maxOf(44.dp, small * 2.5f)
+        val cardHeight = maxOf(48.dp, small * 2.5f)
         val minPane = maxOf(144.dp + control + 8.dp, cardHeight * 3 + shopButton + 16.dp) + message
         val paneHeight = maxOf(if (stacked) maxHeight * .54f else maxHeight, minPane)
-        val shopWidth = maxOf((maxWidth * .255f).coerceIn(152.dp, 260.dp),
+        val shopWidth = maxOf(if (tablet) (maxWidth * .28f).coerceIn(238.dp, 420.dp)
+            else (maxWidth * .255f).coerceIn(152.dp, 260.dp),
             minOf(maxWidth * .36f, small * 8.9f + 13.dp))
         val outer = if (maxHeight < minPane || stacked) Modifier.verticalScroll(rememberScrollState()) else Modifier
         val arena: @Composable (Modifier) -> Unit = { modifier ->
@@ -209,12 +217,16 @@ private fun ChessBar(
             }
             else -> {
                 GardenButton("图鉴", primary = false) { inspect(null) }
-                val bonds = chessBonds(game.party)
+                val bonds = game.bonds
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     ChessLabel("上阵 ${game.deployed}/${game.capacity} · 护符 ${if (game.rescued) 0 else 1}",
                         fog, Modifier.fillMaxWidth().weight(1f, fill = false), 13, centered = true)
-                    val support = if (bonds.isEmpty()) "${game.ground.label} · 靠河是前排"
-                        else bonds.joinToString("、") { it.label } + "族羁绊已生效"
+                    val support = when {
+                        game.tideBlocked && bonds.isNotEmpty() -> bonds.joinToString("、") { it.label } + "族生效 · 潮族禁疗"
+                        game.tideBlocked -> "无月夜 · 潮族禁疗"
+                        bonds.isEmpty() -> "${game.ground.label} · 靠河是前排"
+                        else -> bonds.joinToString("、") { it.label } + "族羁绊已生效"
+                    }
                     ChessLabel(support, sea, Modifier.fillMaxWidth().weight(1f, fill = false), 12, centered = true)
                 }
                 val label = when {
@@ -233,34 +245,55 @@ private fun ChessBar(
 
 @Composable
 private fun ChessShop(game: ChessGame, controls: OrbitControls, button: ChessButtonGuard, modifier: Modifier) {
+    val shelves = game.shelves
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        game.shelves.forEachIndexed { index, beast ->
+        shelves.forEachIndexed { index, beast ->
             val active = game.stock == index
             val canPay = game.coins >= beast.cost
             val rank = game.promotion(beast)
             val tone = if (active) SpaceInk else Color.White
+            val muted = beast.healingBlocked(game.ground)
             val subtitle = when {
-                active -> "✓ 已选 · ${beast.trick}"
+                active -> if (muted) "✓ 只攻击" else "✓ 已选 · ${beast.trick}"
                 rank > 1 -> "合成 $rank 星"
+                muted -> "${beast.clan.label}族 · 禁疗"
                 else -> "${beast.clan.label}族 · ${beast.trick}"
             }
-            Row(Modifier.weight(1f).fillMaxWidth().clip(rounding)
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clip(rounding)
                 .background(if (active) StarGold else deck)
                 .border(if (active) 2.dp else 1.dp, if (active) paper else beast.clan.tint.copy(.64f), rounding)
                 .semantics { selected = active }
                 .clickable(role = Role.Button, onClickLabel = if (active) "取消选择" else "选这只星兽") {
-                    controls.change { game.select(index) }
-                }.padding(horizontal = 5.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Canvas(Modifier.fillMaxWidth(.30f).fillMaxHeight(.94f)) {
-                    drawCircle(beast.clan.tint.copy(.25f), size.minDimension * .47f)
-                    drawChessBeast(beast, center, size.minDimension)
-                }
-                Column(Modifier.weight(1f)) {
-                    ChessLabel("${beast.label} ${beast.cost}币", if (active || !canPay) tone else StarGold,
-                        Modifier.fillMaxWidth().weight(1f, fill = false), 15)
-                    ChessLabel(subtitle, if (active) SpaceInk else if (rank > 1) sea else beast.clan.tint,
-                        Modifier.fillMaxWidth().weight(1f, fill = false), 13)
+                    if (game.shelves === shelves) controls.change { game.select(index) }
+                }.padding(horizontal = 5.dp)) {
+                val small = with(LocalDensity.current) { 13.sp.toDp() }
+                val stats = maxWidth >= maxOf(215.dp, small * 13) && maxHeight >= maxOf(95.dp, small * 5)
+                val details = stats && maxWidth >= maxOf(250.dp, small * 15) &&
+                    maxHeight >= maxOf(148.dp, small * 9)
+                Column(Modifier.fillMaxSize().padding(vertical = if (stats) 6.dp else 0.dp)) {
+                    Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (stats) 9.dp else 4.dp)) {
+                        Canvas(Modifier.fillMaxWidth(if (stats) .36f else .30f).fillMaxHeight(.94f)) {
+                            drawCircle(beast.clan.tint.copy(.25f), size.minDimension * .47f)
+                            drawChessBeast(beast, center, size.minDimension)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            ChessLabel("${beast.label} ${beast.cost}币", if (active || !canPay) tone else StarGold,
+                                Modifier.fillMaxWidth().weight(1f, fill = false), if (stats) 18 else 15)
+                            ChessLabel(subtitle, if (active) SpaceInk else if (rank > 1) sea else beast.clan.tint,
+                                Modifier.fillMaxWidth().weight(1f, fill = false), if (stats) 15 else 13)
+                            if (stats) {
+                                val piece = ChessPiece(beast, rank)
+                                ChessLabel("生命 ${piece.health} · 攻击 ${piece.power}", tone,
+                                    Modifier.fillMaxWidth().weight(1f, fill = false), 13)
+                            }
+                        }
+                    }
+                    if (details) {
+                        ChessLabel(if (muted) "无月夜无法回复，仍可攻击。" else beast.detail,
+                            if (active) SpaceInk else fog, Modifier.fillMaxWidth().padding(horizontal = 6.dp)
+                                .height(maxOf(48.dp, small * 3)).wrapContentHeight(), 12, 2)
+                    }
                 }
             }
         }
@@ -278,16 +311,33 @@ private fun ChessRewards(game: ChessGame, controls: OrbitControls, button: Chess
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         for (charm in choices) {
             val chosen = selectedItem == charm
-            Column(Modifier.fillMaxWidth().weight(1f).clip(rounding).background(if (chosen) StarGold else deck)
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clip(rounding).background(if (chosen) StarGold else deck)
+                .border(if (chosen) 2.dp else 1.dp, if (chosen) paper else sea.copy(.5f), rounding)
                 .semantics { selected = chosen }.clickable(role = Role.Button) {
                     controls.audio.tap()
                     selectedItem = charm
-                }.padding(horizontal = 9.dp, vertical = 3.dp),
-                verticalArrangement = Arrangement.Center) {
-                ChessLabel(if (chosen) "✓ ${charm.label}" else charm.label, if (chosen) SpaceInk else StarGold,
-                    Modifier.fillMaxWidth().weight(1f, fill = false), 16)
-                ChessLabel(charm.effect, if (chosen) SpaceInk else Color.White,
-                    Modifier.fillMaxWidth().weight(2f, fill = false), 13, lines = 2)
+                }.padding(horizontal = 7.dp, vertical = 3.dp)) {
+                val roomForText = maxOf(62.dp, with(LocalDensity.current) { 15.sp.toDp() } * 4.45f)
+                val imageHeight = (maxHeight - roomForText).coerceAtMost(136.dp)
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                    if (imageHeight >= 40.dp) {
+                        Canvas(Modifier.fillMaxWidth().height(imageHeight)) { drawChessCharm(charm) }
+                    }
+                    val label = if (chosen) "✓ ${charm.label}" else charm.label
+                    val ink = if (chosen) SpaceInk else StarGold
+                    if (imageHeight < 40.dp && maxHeight >= roomForText + 12.dp) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Canvas(Modifier.size(34.dp)) { drawChessCharm(charm) }
+                            Spacer(Modifier.width(6.dp))
+                            ChessLabel(label, ink, large = 16)
+                        }
+                    } else {
+                        ChessLabel(label, ink, Modifier.fillMaxWidth().weight(1f, fill = false), 16, centered = true)
+                    }
+                    ChessLabel(charm.effect, if (chosen) SpaceInk else Color.White,
+                        Modifier.fillMaxWidth().weight(2f, fill = false), 13, lines = 2, centered = true)
+                }
             }
         }
         GardenButton("装备并整备", Modifier.fillMaxWidth(), enabled = selectedItem != null) {
@@ -305,7 +355,7 @@ private fun ChessReport(game: ChessGame, ticks: Int, modifier: Modifier) {
     val dealt = beat.strikes.filterNot { it.healing }.filter { it.from < 6 }.sumOf { it.amount }
     val taken = beat.strikes.filterNot { it.healing }.filter { it.from >= 6 }.sumOf { it.amount }
     val hit = ticks % ChessFight.TICKS >= ChessFight.IMPACT
-    val boss = game.enemy.firstOrNull { it?.beast?.royal == true }?.beast
+    val boss = game.activeBoss
     Column(modifier.fillMaxWidth().clip(rounding).background(deck).padding(9.dp),
         verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
         ChessLabel("${game.ground.label} · 自动战斗", StarGold, Modifier.fillMaxWidth(), 14, centered = true)
@@ -361,29 +411,39 @@ private fun ChessModal(title: String, close: () -> Unit, body: @Composable Colum
 private fun ChessJournal(game: ChessGame, detail: ChessPiece?, close: () -> Unit) {
     val discovered = ChessBeast.entries.count { game.rank(it) > 0 }
     ChessModal(detail?.name ?: "星兽图鉴 · $discovered/${ChessBeast.entries.size}", close) {
-        if (detail != null) JournalEntry(detail, game.rank(detail.beast))
+        OrbitReadingText { ChessJournalBody(game, detail) }
+    }
+}
+
+@Composable
+private fun ChessJournalBody(game: ChessGame, detail: ChessPiece?) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        if (detail != null) JournalEntry(detail, game.rank(detail.beast), game.ground)
         Text("${game.ground.label} · ${game.ground.rule}。\n${game.route.hint}", color = SpaceInk,
             fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 21.sp)
-        if (game.charms.isNotEmpty()) Text(game.charms.joinToString("\n") { "${it.label} · ${it.effect}" },
+        val eclipse = game.ground == ChessGround.ECLIPSE
+        if (game.charms.isNotEmpty()) Text(game.charms.joinToString("\n") {
+            "${it.label} · " + if (eclipse && it == ChessCharm.DEW) "无月夜无法回复" else it.effect },
             color = SpaceInk, fontSize = 14.sp, lineHeight = 20.sp)
-        val active = chessBonds(game.party)
-        Text("同族不同种，至少两种组成羁绊。全场战斗中持续生效。\n" +
+        val active = game.bonds
+        Text("同族不同种，至少两种组成羁绊。无月夜和决胜拍无法回复。\n" +
             ChessClan.entries.filterNot { it == ChessClan.ROYAL }.joinToString("\n") {
-                (if (it in active) "✓ " else "") + it.label + "族 · " + it.effect
+                (if (it in active) "✓ " else "") + it.label + "族 · " +
+                    if (eclipse && it == ChessClan.TIDE) "无月夜无法回复" else it.effect
             }, color = SpaceInk, fontSize = 14.sp, lineHeight = 21.sp)
         Text("通常先找同一行前排，再找后排。前 12 拍可恢复已损失的生命，之后双方逐拍流失生命。同时倒下也算守住。" +
-            "每局可用一次护符再战，重来时原阵容满血回到本轮，重新获得 3 次答题机会。",
+            "每局可用一次护符再战，双方全员回满生命，重新获得 3 次答题机会。",
             color = SpaceInk, fontSize = 14.sp, lineHeight = 21.sp)
         Text("松果谷可招募林、焰两族，鲸歌湾加入潮族，逐风峰和特别挑战开放四族。图鉴记录招募和首领战绩。",
             color = SpaceInk, fontSize = 14.sp, lineHeight = 21.sp)
         for (beast in ChessBeast.entries) if (beast != detail?.beast) {
-            JournalEntry(ChessPiece(beast), game.rank(beast))
+            JournalEntry(ChessPiece(beast), game.rank(beast), game.ground)
         }
     }
 }
 
 @Composable
-private fun JournalEntry(piece: ChessPiece, rank: Int) {
+private fun JournalEntry(piece: ChessPiece, rank: Int, ground: ChessGround) {
     val beast = piece.beast
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(61.dp)) {
@@ -399,7 +459,8 @@ private fun JournalEntry(piece: ChessPiece, rank: Int) {
             }
             Text("${beast.label} · ${if (beast.royal) "首领" else "${beast.clan.label}族 ${beast.cost} 币"} · $mark",
                 color = SpaceInk, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
-            Text("基础生命 ${piece.health} · 攻击 ${piece.power}\n${beast.trick} · ${beast.detail}",
+            val ability = if (beast.healingBlocked(ground)) "无月夜，本轮只能攻击。" else beast.detail
+            Text("基础生命 ${piece.health} · 攻击 ${piece.power}\n${beast.trick} · $ability",
                 color = deck, fontSize = 13.sp, lineHeight = 18.sp)
         }
     }

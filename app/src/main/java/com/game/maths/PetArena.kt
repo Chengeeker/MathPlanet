@@ -133,7 +133,7 @@ internal fun PetArena(s: PetSession) {
                     action == PetAction.INVITE -> "消耗 ${action.cost} 能量"
                     forecast != null -> "本次打出 ${forecast.hit}，受到 ${forecast.taken}"
                     g.feedback.isNotEmpty() -> g.feedback
-                    else -> "反击能挡 10 点，换宠不费能量"
+                    else -> "反击遇重击挡10，平时挡2"
                 }
                 Text(if (enlarged) detail.replace(" ", "") else detail, color = skyText, fontSize = 12.sp, lineHeight = 16.sp,
                     textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -167,10 +167,9 @@ private fun DrawScope.petProjectile(
 
 @Composable
 private fun PetHealth(name: String, now: Int, maximum: Int, tint: Color, modifier: Modifier) {
-    val heading = if (LocalDensity.current.fontScale >= 1.25f) name.replace(" · ", "·") + "\n" else "$name  "
+    val heading = if (LocalDensity.current.fontScale > 1.05f) name.replace(" · ", "·") else name
     Column(modifier.background(skyPanel, RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {
-        Text("$heading$now/$maximum", color = Color.White, fontSize = 14.sp,
-            fontWeight = FontWeight.Bold, lineHeight = 18.sp)
+        OrbitFit("$heading  $now/$maximum", color = Color.White, max = 14, min = 10)
         Spacer(Modifier.height(3.dp))
         Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF495873))) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(now.toFloat() / maximum).background(tint))
@@ -181,54 +180,55 @@ private fun PetHealth(name: String, now: Int, maximum: Int, tint: Color, modifie
 @Composable
 internal fun PetDuelActions(s: PetSession) {
     val g = s.game
-    val enlarged = LocalDensity.current.fontScale >= 1.25f
     val invite = g.canInvite
     val know = g.journal.knows(g.target.id)
-    val primary = when {
-        invite -> PetAction.INVITE
-        g.intent == PetIntent.CRASH && g.forecast(PetAction.POKE).hit < g.targetHp -> PetAction.PARRY
-        else -> PetAction.POKE
-    }
-    PetLabel(when {
-        g.running -> "星宠正在出招…"
-        g.energy < 2 -> if (enlarged) "先答题攒能量" else "先答题攒能量，再选招式"
-        g.rally -> if (enlarged) "下招多打 8" else "同心舞生效 · 下招多打 8"
-        invite -> if (enlarged) "可以邀请结伴了" else "可以邀请它加入队伍了"
-        else -> if (enlarged) "看预告选招式" else "看预告选招式 · 消耗能量"
-    })
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        PetSkill(s, PetAction.POKE, "轻击", primary, Modifier.weight(1f))
-        PetSkill(s, PetAction.PARRY, "反击", primary, Modifier.weight(1f))
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        PetSkill(s, PetAction.GIFT, g.active.gift.title, primary, Modifier.weight(1f))
-        GardenButton("图鉴", Modifier.weight(1f), primary = false, enabled = !g.running, subtitle = "换星宠") {
-            s.change { inspect(active.id) }
+    val primary = g.suggestion
+    PetBattleScale {
+        PetLabel(when {
+            g.running -> "星宠正在出招…"
+            primary == null -> "出招会输，换宠或撤回"
+            g.energy < primary.cost -> "点金色按钮答题攒能量"
+            invite -> "可以邀请结伴了"
+            g.rally -> "同心舞 · 下招多打 8"
+            primary == PetAction.PARRY && g.intent == PetIntent.CRASH -> "重击来了！反击挡 10"
+            primary == PetAction.GIFT -> "试试${g.active.gift.title}"
+            else -> "看预告选招式"
+        })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            PetSkill(s, PetAction.POKE, "轻击", primary, Modifier.weight(1f))
+            PetSkill(s, PetAction.PARRY, "反击", primary, Modifier.weight(1f))
         }
-    }
-    // A low-HP target opens the same invitation slot. It must never replace
-    // an existing control under the player's finger during the opponent's turn.
-    if (!know && g.selected != PetStop.PEAK) {
-        val label = when {
-            g.running -> "出招中"
-            !invite -> "体力降到 ${g.maxTargetHp / 2} 可邀请"
-            g.energy < PetAction.INVITE.cost -> "答题攒能量"
-            else -> "邀请结伴 −${PetAction.INVITE.cost}"
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            PetSkill(s, PetAction.GIFT, g.active.gift.title, primary, Modifier.weight(1f))
+            GardenButton("图鉴", Modifier.weight(1f), primary = primary == null, enabled = !g.running, subtitle = "换星宠") {
+                s.change { inspect(active.id) }
+            }
         }
-        GardenButton(label, Modifier.fillMaxWidth(), enabled = invite) { s.spend(PetAction.INVITE) }
+        // A low-HP target opens the same invitation slot. It must never replace
+        // an existing control under the player's finger during the opponent's turn.
+        if (!know && g.selected != PetStop.PEAK) {
+            val label = when {
+                g.running -> "出招中"
+                !invite -> "体力降到 ${g.maxTargetHp / 2} 可邀请"
+                g.energy < PetAction.INVITE.cost -> "答题攒能量"
+                else -> "邀请结伴 −${PetAction.INVITE.cost}"
+            }
+            GardenButton(label, Modifier.fillMaxWidth(), enabled = invite) { s.spend(PetAction.INVITE) }
+        }
     }
     PetLabel("${g.active.gift.title} · ${g.active.gift.detail}")
-    if (!know) PetLabel(if (g.selected == PetStop.PEAK) "击败首领后，花 3 能量邀请它。"
-        else "邀请花 3 能量，获胜后也能邀请。")
     GardenButton("撤回地图", Modifier.fillMaxWidth(), primary = false, enabled = !g.running) {
         s.change { leave() }
     }
+    if (!know) PetLabel(if (g.selected == PetStop.PEAK) "击败首领后，花 3 能量邀请它。"
+        else "邀请花 3 能量，获胜后也能邀请。")
+    PetLabel("反击遇重击打 6 挡 10，平时打 2 挡 2。换宠不花能量。")
 }
 
 @Composable
 private fun PetSkill(
-    s: PetSession, action: PetAction, name: String, primary: PetAction, modifier: Modifier
+    s: PetSession, action: PetAction, name: String, primary: PetAction?, modifier: Modifier
 ) {
     val g = s.game
     val f = g.forecast(action)
@@ -236,21 +236,16 @@ private fun PetSkill(
     val hint = when {
         g.running -> "出招中"
         action == PetAction.GIFT && g.cooling -> if (enlarged) "冷却 1 轮" else "冷却 1 回合"
-        g.energy < action.cost -> "点此答题"
+        f.taken >= g.hp + f.heal -> "这招会输"
+        g.energy < action.cost -> "答题·打${f.hit}"
         f.hit >= g.targetHp -> if (enlarged) "打${f.hit}制胜" else "打 ${f.hit} · 制胜"
         enlarged -> "打${f.hit}受${f.taken}"
         else -> "打${f.hit}  受${f.taken}"
     }
-    if (!enlarged) {
-        GardenButton("$name −${action.cost}", modifier, primary == action,
-            enabled = g.available(action), subtitle = hint) { s.spend(action) }
-        return
-    }
-    // Keep a stable two-by-two command grid even when a two-digit forecast
-    // replaces the shorter prompt. Reserve one line for the cost.
+    // The cost and name share a line so invitations stay in reach on short screens.
     val best = action == primary
     val enabled = g.available(action)
-    Button(onClick = { s.spend(action) }, modifier = modifier, enabled = enabled,
+    Button(onClick = { s.spend(action) }, modifier = modifier.heightIn(min = 51.dp), enabled = enabled,
         shape = RoundedCornerShape(15.dp),
         border = if (!enabled) null else BorderStroke(1.5.dp, if (best) Color(0xFFBB7E27) else SpaceInk),
         colors = ButtonDefaults.buttonColors(
@@ -259,10 +254,11 @@ private fun PetSkill(
             disabledContainerColor = Color(0xFF52627C), disabledContentColor = Color.White),
         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(name, color = if (enabled && !best) StarGold else Color.Unspecified, fontWeight = FontWeight.Black,
-                fontSize = 14.sp, lineHeight = 18.sp)
-            Text("能量 −${action.cost}\n$hint", textAlign = TextAlign.Center,
-                fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 0.sp)
+            Text("$name −${action.cost}", color = if (enabled && !best) StarGold else Color.Unspecified,
+                fontWeight = FontWeight.Black, fontSize = if (enlarged) 13.sp else 15.sp,
+                lineHeight = 19.sp, letterSpacing = 0.sp)
+            Text(hint, textAlign = TextAlign.Center, fontSize = 12.sp,
+                lineHeight = 17.sp, letterSpacing = 0.sp)
         }
     }
 }

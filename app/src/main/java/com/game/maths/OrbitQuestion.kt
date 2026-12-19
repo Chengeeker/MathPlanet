@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -27,7 +28,8 @@ import androidx.compose.ui.window.DialogProperties
 
 @Composable
 internal fun OrbitQuestion(
-    model: OrbitController, run: OrbitSession, settings: GameSettings, audio: AudioDirector, back: () -> Unit
+    model: OrbitController, run: OrbitSession, settings: GameSettings, audio: AudioDirector, back: () -> Unit,
+    taps: OrbitTapGuard
 ) {
     @Suppress("UNUSED_VARIABLE") val revision = model.revision
     val prompt = run.pending ?: return
@@ -52,22 +54,31 @@ internal fun OrbitQuestion(
     }
     DisposableEffect(prompt) { onDispose { audio.stopVoice() } }
     Dialog(onDismissRequest = { dismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BoxWithConstraints(Modifier.widthIn(max = 790.dp).fillMaxWidth(.95f).padding(vertical = 6.dp)) {
-            val stacked = maxWidth < 485.dp
+        val page = remember(prompt, explaining) { Any() }
+        BoxWithConstraints(Modifier.orbitTapBoundary(taps) { page }
+            .widthIn(max = 960.dp).fillMaxWidth(.95f).padding(vertical = 6.dp)) {
+            val stacked = maxWidth < 464.dp && maxHeight > 420.dp
             val compact = maxHeight < 380.dp
+            val roomy = maxWidth >= 764.dp && maxHeight >= 488.dp
+            val largeText = LocalDensity.current.fontScale >= 1.4f
+            val spacing = if (roomy) 16.dp else if (compact) 7.dp else 10.dp
             val question: @Composable () -> Unit = {
-                Text(run.game.reward.orEmpty(), color = SpaceInk, fontSize = 15.sp, lineHeight = 20.sp,
+                Text(run.game.reward.orEmpty(), color = SpaceInk,
+                    fontSize = if (roomy) 20.sp else 15.sp, lineHeight = if (roomy) 27.sp else 20.sp,
                     fontWeight = FontWeight.Black, modifier = Modifier.semantics { heading() })
                 Text(prompt.problem.expression, color = SpaceInk,
-                    fontSize = if (compact) 22.sp else 27.sp, lineHeight = if (compact) 27.sp else 34.sp,
+                    fontSize = if (roomy) 34.sp else if (compact) 22.sp else 27.sp,
+                    lineHeight = if (roomy) 43.sp else if (compact) 27.sp else 34.sp,
                     fontWeight = FontWeight.Black, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(vertical = 4.dp))
+                    modifier = Modifier.padding(vertical = if (roomy) 12.dp else 4.dp))
                 if (attempts > 0) {
                     Text("再算一次 · 已试 $attempts 次",
-                        color = Color(0xFF993A24), fontSize = 13.sp, lineHeight = 18.sp,
+                        color = Color(0xFF993A24), fontSize = if (roomy) 17.sp else 13.sp,
+                        lineHeight = if (roomy) 23.sp else 18.sp,
                         fontWeight = FontWeight.Bold, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 } else {
-                    Text("游戏已暂停", fontSize = 13.sp, lineHeight = 18.sp, color = Color(0xFF50617E))
+                    Text("游戏已暂停", fontSize = if (roomy) 17.sp else 13.sp,
+                        lineHeight = if (roomy) 23.sp else 18.sp, color = Color(0xFF50617E))
                 }
                 if (numeric) {
                     val scroll = rememberScrollState()
@@ -80,7 +91,9 @@ internal fun OrbitQuestion(
                             modifier = Modifier.horizontalScroll(scroll))
                     }
                 }
-                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(Modifier.fillMaxWidth().padding(top = if (roomy) 16.dp else 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     GardenButton("稍后", primary = false) { audio.tap(); dismiss() }
                     if (attempts > 0) {
                         GardenButton("看讲解", primary = false) { audio.tap(); explaining = true }
@@ -94,16 +107,16 @@ internal fun OrbitQuestion(
             }
             val answers: @Composable () -> Unit = {
                 if (numeric) {
-                    OrbitKeypad(typed, compact, onKey = {
+                    OrbitKeypad(typed, compact, roomy, onKey = {
                         audio.keypadTap()
                         model.key(prompt, it)
                     }) {
                         AnswerExpression.evaluate(prompt.draft)?.let(::submit)
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
                         prompt.problem.choices.chunked(2).forEach { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
                                 row.forEach { value ->
                                     val missed = wrong == value
                                     val shape = RoundedCornerShape(14.dp)
@@ -111,10 +124,11 @@ internal fun OrbitQuestion(
                                         .background(if (missed) Color(0xFFFFE1DA) else Color.White)
                                         .border(1.5.dp, if (missed) Color(0xFFAE4329) else Color(0xFFD8C9A7), shape)
                                         .clickable(role = Role.Button) { submit(value.toDouble()) }
-                                        .heightIn(min = if (compact) 56.dp else 66.dp).padding(5.dp),
+                                        .heightIn(min = if (roomy) 102.dp else if (compact) 60.dp else 70.dp).padding(5.dp),
                                         contentAlignment = Alignment.Center) {
                                         OrbitFit((if (missed) "× " else "") + value.toString(),
-                                            color = if (missed) Color(0xFF993A24) else SpaceInk, max = 23, min = 12)
+                                            color = if (missed) Color(0xFF993A24) else SpaceInk,
+                                            max = if (roomy) 32 else 23, min = if (largeText) 9 else 11)
                                     }
                                 }
                             }
@@ -133,19 +147,24 @@ internal fun OrbitQuestion(
             } else {
                 val shape = RoundedCornerShape(23.dp)
                 val panel = Modifier.fillMaxWidth().clip(shape).background(Color(0xFFF8F2E2))
-                    .border(3.dp, StarGold, shape).orbitScroll(rememberScrollState(), light = true, innerPadding = true)
-                    .padding(if (compact) 10.dp else 17.dp)
+                    .border(3.dp, StarGold, shape)
+                val padding = if (roomy) 24.dp else if (compact) 9.dp else 15.dp
                 if (stacked) {
-                    Column(panel, verticalArrangement = Arrangement.spacedBy(12.dp),
+                    Column(panel.orbitScroll(rememberScrollState(), light = true, innerPadding = true)
+                        .padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         question()
                         answers()
                     }
                 } else {
-                    Row(panel, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    // A long expression or explanation must not push the keypad
+                    // and its submit button below the bottom of a short phone.
+                    Row(panel.padding(padding), horizontalArrangement = Arrangement.spacedBy(spacing + 3.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { question() }
-                        Box(Modifier.weight(1.08f)) { answers() }
+                        Column(Modifier.weight(1f).orbitScroll(rememberScrollState(), light = true),
+                            horizontalAlignment = Alignment.CenterHorizontally) { question() }
+                        Box(Modifier.weight(if (numeric) 1.15f else 1.08f)
+                            .orbitScroll(rememberScrollState(), light = true)) { answers() }
                     }
                 }
             }
@@ -154,11 +173,14 @@ internal fun OrbitQuestion(
 }
 
 @Composable
-private fun OrbitKeypad(typed: String, compact: Boolean, onKey: (String) -> Unit, submit: () -> Unit) {
+private fun OrbitKeypad(typed: String, compact: Boolean, roomy: Boolean,
+                        onKey: (String) -> Unit, submit: () -> Unit) {
     val answer = AnswerExpression.evaluate(typed)
-    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp)) {
+    val height = if (roomy) 68.dp else if (compact) 48.dp else 54.dp
+    val gap = if (roomy) 9.dp else if (compact) 4.dp else 6.dp
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         GardenKeyRows.forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 row.forEach { key ->
                     val fill = when (key) {
                         "+", "−", "×", "÷" -> Color(0xFFE4F2E9)
@@ -166,16 +188,16 @@ private fun OrbitKeypad(typed: String, compact: Boolean, onKey: (String) -> Unit
                         else -> Color.White
                     }
                     DefenseAnswerKey(key, fill, Color(0xFFB9AD91),
-                        Modifier.weight(1f).heightIn(min = if (compact) 48.dp else 54.dp),
+                        Modifier.weight(1f).heightIn(min = height),
                         enabled = if (key == "⌫") typed.isNotEmpty() else typed.length < AnswerExpression.MAX_LENGTH
                     ) { onKey(key) }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            DefenseAnswerKey("清空", Color(0xFFFFE8DF), Color(0xFFE9B29B), Modifier.weight(1f).heightIn(min = 48.dp),
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            DefenseAnswerKey("清空", Color(0xFFFFE8DF), Color(0xFFE9B29B), Modifier.weight(1f).heightIn(min = height),
                 enabled = typed.isNotEmpty()) { onKey("清空") }
-            DefenseAnswerKey("提交答案", StarGold, Color(0xFFE6AD3B), Modifier.weight(2f).heightIn(min = 48.dp),
+            DefenseAnswerKey("提交答案", StarGold, Color(0xFFE6AD3B), Modifier.weight(2f).heightIn(min = height),
                 enabled = answer != null, onClick = submit)
         }
     }

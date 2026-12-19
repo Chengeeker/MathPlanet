@@ -40,6 +40,8 @@ internal class TribeGame(
         private set
     private val enemies = IntArray(3) { wave.targets[it]?.hp ?: 0 }
     private val formation = List(3) { mutableListOf<TribeUnit>() }
+    // An old save may already have committed a sortie (or quoted its risks).
+    private var legacySortie = false
     var lane = enemies.indexOfFirst { it > 0 }
         private set
     var notice = ""
@@ -53,13 +55,22 @@ internal class TribeGame(
     private val planning get() = ready && page == TribePage.PLAN
     val canSail get() = !voyage.builder || island.buildings > 0
     val stock get() = island.stock
-    val collection get() = island.accepted(island.income)
+    val harvest get() = if (stage > 4) 2 else 1
+    val collection get() = island.accepted(island.income * harvest)
     val assigned get() = formation.sumOf { it.size }
-    private val gainFlag get() = flags + assigned < FLAGS
+    val gainFlag get() = minOf(harvest, FLAGS - flags - assigned)
+    val committed get() = used + assigned
+    val overBudget get() = committed > voyage.thrifty
+    // At least one squad must still visit every untouched coast, even where
+    // buildings could defeat the opponent. Reserve those flags before adding extras.
+    val minimumFlags get() = committed + enemies.indices.count { hp(it) > 0 && formation[it].isEmpty() } +
+        voyage.waves.drop(waveIndex + 1).sumOf { it.busiest }
+    fun nextExceedsBudget(row: Int) = needsSquad(row) &&
+        minimumFlags + (if (formation[row].isEmpty()) 0 else 1) > voyage.thrifty
     override val status get() = "木 ${stock.wood} 石 ${stock.stone} 旗 $flags"
     override val reward: String? get() = when {
         !ready || page == TribePage.REPORT -> null
-        gainFlag -> if (collection.wood + collection.stone > 0) "答题采集 +1旗" else "答题 +1 旗"
+        gainFlag > 0 -> if (collection.wood + collection.stone > 0) "答题采集 +${gainFlag}旗" else "答题 +$gainFlag 旗"
         collection.wood + collection.stone > 0 -> "答题采集"
         else -> null
     }
@@ -72,9 +83,9 @@ internal class TribeGame(
     }
 
     val incomeLine get() = when {
-        collection.wood + collection.stone == 0 && !gainFlag -> "仓库和令旗已满"
-        collection.wood + collection.stone == 0 -> "仓库已满，答对只得 1 旗"
-        else -> "答对 +${collection.wood} 木 +${collection.stone} 石" + if (gainFlag) " +1 旗" else "，旗已满"
+        collection.wood + collection.stone == 0 && gainFlag == 0 -> "仓库和令旗已满"
+        collection.wood + collection.stone == 0 -> "仓库已满，答对只得 $gainFlag 旗"
+        else -> "答对 +${collection.wood} 木 +${collection.stone} 石" + if (gainFlag > 0) " +$gainFlag 旗" else "，旗已满"
     }
 
     override val score get() = when {
@@ -92,8 +103,8 @@ internal class TribeGame(
 
     override fun earn() {
         if (reward == null) return
-        island.collect()
-        if (gainFlag) flags++
+        island.collect(harvest)
+        flags += gainFlag
         notice = ""
     }
 
@@ -187,8 +198,13 @@ internal class TribeGame(
         notice = ""
     }
 
+    fun covered(row: Int) = hp(row) > 0 && formation[row].isNotEmpty() && strength(row) >= hp(row)
+
+    fun needsSquad(row: Int) = planning && canSail && row == lane && hp(row) > 0 &&
+        formation[row].size < SQUADS && !covered(row)
+
     fun add(row: Int, unit: TribeUnit) {
-        if (!planning || row != lane || hp(row) <= 0 || formation[row].size == SQUADS || flags == 0) return
+        if (!needsSquad(row) || flags == 0) return
         flags--
         formation[row].add(unit)
         notice = ""
@@ -201,6 +217,19 @@ internal class TribeGame(
         notice = "已退回 1 面令旗"
     }
 
+    // A matching unit can follow a different squad for a combo. Off-target repeats
+    // lose power. Matching units always retain their old guaranteed minimum.
+    fun combo(row: Int, index: Int, unit: TribeUnit): Int {
+        if (legacySortie || index <= 0) return 0
+        val previous = formation[row].getOrNull(index - 1) ?: return 0
+        val matches = enemy(row)?.counter == unit
+        return when {
+            previous != unit && matches -> 3
+            previous == unit && !matches -> -2
+            else -> 0
+        }
+    }
+
     fun power(row: Int, index: Int, unit: TribeUnit): Int {
         val counter = enemy(row)?.counter == unit
         val talent = when (unit) {
@@ -209,7 +238,8 @@ internal class TribeGame(
             TribeUnit.RAM -> !wave.defending
             TribeUnit.RIDER -> wave.defending
         }
-        return 2 + island.rank(unit) + (if (counter) 4 else 0) + if (talent) 2 else 0
+        return 2 + island.rank(unit) + (if (counter) 4 else 0) + (if (talent) 2 else 0) +
+            combo(row, index, unit)
     }
 
     fun support(row: Int) = enemy(row)?.let { island.support(row, it, wave.defending) } ?: 0
@@ -281,6 +311,7 @@ internal class TribeGame(
             formation[row].clear()
         }
         frame = 0
+        legacySortie = false
         hearts = (hearts - misses.size).coerceAtLeast(0)
         when {
             hearts == 0 -> result = OrbitResult.LOST
@@ -307,6 +338,7 @@ internal class TribeGame(
 
     override fun cancel(): Boolean {
         if (running || result != OrbitResult.PLAYING || page == TribePage.REPORT) return false
+        legacySortie = false
         when {
             decision != null -> decision = null
             recipe != null -> recipe = null
@@ -320,7 +352,7 @@ internal class TribeGame(
     }
 
     override fun save(out: BattleWriter) = with(out) {
-        writeByte(1)
+        writeByte(if (legacySortie) 1 else 2)
         writeLong(seed)
         writeUTF(profile())
         enum(page)
@@ -348,13 +380,16 @@ internal class TribeGame(
         const val FRAMES = 6 * SHOT_FRAMES
 
         fun load(stage: Int, reader: BattleReader): TribeGame = with(reader) {
-            require(readUnsignedByte() == 1)
+            val version = readUnsignedByte()
+            require(version in 1..2)
             val game = TribeGame(stage, readLong(), readUTF())
             game.page = enum()
             game.cell = readInt()
             game.recipe = enumOrNull()
             game.trainee = enum()
             game.decision = enumOrNull()
+            game.legacySortie = version == 1 &&
+                (game.page == TribePage.BATTLE || game.decision == TribeDecision.RISK)
             game.waveIndex = readInt()
             game.hearts = readInt()
             game.flags = readInt()

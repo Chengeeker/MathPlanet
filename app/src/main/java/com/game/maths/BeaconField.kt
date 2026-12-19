@@ -154,7 +154,8 @@ private fun DrawScope.paintPieces(g: BeaconGame) {
                 val color = if (valid) SpaceInk else Color.White.copy(.77f)
                 for (axis in listOf(Offset(.109f, 0f), Offset(0f, .109f))) drawLine(color,
                     c - axis * u, c + axis * u, u * .05f, StrokeCap.Round)
-                if (selected == i && valid) beaconSprite(c, u * .414f) { tower(checkNotNull(card), 1) }
+                // A selected empty pad is only a range preview. Keep the plus
+                // visible until the tower has actually been paid for.
             }
         }
     }
@@ -197,11 +198,12 @@ private fun DrawScope.paintPieces(g: BeaconGame) {
             drawLine(c, a, z, u * .11f, StrokeCap.Round)
             drawLine(Color.White, a, z, u * .059f)
         } else {
-            val p = a + (z - a) * progress
-            val trail = a + (z - a) * maxOf(0f, progress - .31f)
-            drawLine(c, trail, p, u * .091f, StrokeCap.Round)
-            drawCircle(SpaceInk, u * .094f, p)
-            drawCircle(c, u * .069f, p)
+            // Hits resolve on this tick. Show contact now, then retract the
+            // trail instead of letting a projectile arrive at an empty tile.
+            val trail = a + (z - a) * (progress - .2f)
+            drawLine(c.copy(alpha = 1.15f - progress), trail, z, u * .081f, StrokeCap.Round)
+            drawCircle(SpaceInk, u * .094f, z)
+            drawCircle(c, u * .069f, z)
         }
         if (beam.kind == BeaconKind.BOMB) {
             drawCircle(c.copy(alpha = (1f - progress) * .43f), u * progress, z)

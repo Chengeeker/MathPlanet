@@ -55,7 +55,7 @@ internal fun TribeDeployment(s: TribeSession) {
                 val current = g.lane == row
                 val active = g.hp(row) > 0
                 val power = g.strength(row)
-                val ready = active && power >= g.hp(row) && g.team(row).isNotEmpty()
+                val ready = g.covered(row)
                 val text = when {
                     foe == null -> "平静"
                     !active -> "已拿下"
@@ -123,6 +123,15 @@ internal fun TribeDeployment(s: TribeSession) {
 internal fun TribeMap(s: TribeSession) {
     val g = s.game
     val area = g.voyage.area
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val rows = g.voyage.waves.size
+        val ship = minOf(maxWidth * .195f, maxHeight / rows.toFloat() - 40.dp).coerceIn(36.dp, 108.dp)
+        TribeRouteCards(g, area, ship)
+    }
+}
+
+@Composable
+private fun TribeRouteCards(g: TribeGame, area: Int, ship: androidx.compose.ui.unit.Dp) {
     Canvas(Modifier.fillMaxSize()) { tribeWater(area, false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -148,7 +157,7 @@ internal fun TribeMap(s: TribeSession) {
                             here -> g.hp(row).toString()
                             else -> target.hp.toString()
                         }
-                        if (target != null) Canvas(Modifier.size(36.dp).semantics { contentDescription = target.foe.title }) {
+                        if (target != null) Canvas(Modifier.size(ship).semantics { contentDescription = target.foe.title }) {
                             tribeMonster(target.foe, center, size.minDimension, wave.isChief(row))
                         }
                         Text("${coast.title} $title", fontSize = 12.sp, lineHeight = 16.sp, color = Color.White)
@@ -217,62 +226,118 @@ private fun TribePlanOrders(s: TribeSession) {
     val coast = TribeCoast.entries[row]
     val roster = g.team(row).toList()
     val enrolled = roster.size
-    val open = enrolled < TribeGame.SQUADS
+    val open = g.needsSquad(row)
+    val ready = g.covered(row)
     val gap = (g.hp(row) - g.strength(row)).coerceAtLeast(0)
-    val large = LocalDensity.current.fontScale >= 1.25f
-    TribeText(if (large) "${coast.title}·${foe.title} ${g.hp(row)}"
-        else "${coast.title} · ${foe.title} ${g.hp(row)}", true)
-    TribeText(when {
-        !g.canSail -> "需要先在家园建一座建筑"
-        g.notice.isNotEmpty() -> g.notice
-        large && enrolled == 0 -> "${foe.counter.title}克制，" + if (g.flags == 0) "先答题" else "1旗/队"
-        large && gap == 0 -> "战力${g.strength(row)}·已足够"
-        large && !open -> "差$gap，请换兵"
-        large -> "战力${g.strength(row)}·差$gap"
-        enrolled == 0 -> "${foe.counter.title}克制 · " + if (g.flags == 0) "答题得旗再选兵" else "1 旗派 1 队"
-        gap == 0 -> "战力 ${g.strength(row)} · 这一路够了"
-        !open -> "还差 $gap，点小队撤回换兵"
-        else -> "战力 ${g.strength(row)} · 还差 $gap"
-    })
-    if (g.canSail) {
-        for (pair in TribeUnit.entries.chunked(2)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (unit in pair) {
-                    val best = foe.counter == unit && open
-                    val prefix = if (large) "战力+" else "战力 +"
-                    val hint = if (open) prefix + g.power(row, enrolled, unit) else "已满"
-                    TribeTile(Modifier.weight(1f), unit.title, hint, highlight = best, enabled = open,
-                        icon = { tribeWarrior(unit, center, size.minDimension) }) {
-                        if (g.page == TribePage.PLAN && g.lane == row && g.team(row) == roster) {
-                            if (g.flags == 0) s.ask() else s.change { add(row, unit) }
+    val next = g.nextRow
+    val navigate = ready && next != null
+    val over = g.overBudget
+    val budget = g.voyage.thrifty
+    val short = g.minimumFlags > budget
+    val tooMany = g.nextExceedsBudget(row)
+    val replace = open && enrolled > 0 && g.support(row) + g.power(row, 0, foe.counter) >= g.hp(row)
+    val risk = g.atRisk.isNotEmpty()
+    val boost = g.combo(row, enrolled, foe.counter)
+    val headline = when {
+        !g.canSail -> "先回家园建造"
+        ready -> "战力够了"
+        !open -> "差$gap·换兵"
+        enrolled == 0 && gap == 0 -> "需派1队"
+        else -> "还差$gap"
+    }
+    TribeFieldScale {
+        OrbitFit("${coast.title}·${foe.title} $headline", color = SpaceInk, max = 16, min = 11)
+        val warning = when {
+            g.hearts < TribeGame.HEARTS -> "耐久 ${g.hearts}/3 · 点兵撤回"
+            over -> if (g.used > budget) "已超标" else "超标·可撤"
+            short -> "余旗不够"
+            tooMany -> "再派超标"
+            else -> "点兵撤回"
+        }
+        val limit = if (g.hearts == TribeGame.HEARTS) "三星 ${g.committed}/$budget 旗 · " else ""
+        OrbitFit(limit + warning, color = if (g.hearts == TribeGame.HEARTS && (short || tooMany))
+            Color(0xFF9B3024) else SpaceInk, max = 13, min = 10)
+        if (g.canSail) {
+            // Keep the launch button below the card grid even when the final squad
+            // fills a lane. A second tap lands on a non-interactive summary.
+            val height = if (LocalDensity.current.fontScale >= 1.25f) 57.dp else 50.dp
+            if (ready || !open) {
+                val detail = "建筑 ${g.support(row)}" + roster.mapIndexed { i, unit ->
+                    " + ${g.power(row, i, unit)}"
+                }.joinToString("")
+                Column(Modifier.fillMaxWidth().height(height * 2f + 5.dp)
+                    .background(if (ready) TribeMint else Color(0xFFFFD4AA), RoundedCornerShape(13.dp))
+                    .padding(horizontal = 3.dp), verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    TribeText(if (ready) "✓ ${g.strength(row)} / ${g.hp(row)} 已就位" else "三队已满，点兵撤回")
+                    OrbitFit(detail, color = SpaceInk, max = 13, min = 10)
+                    TribeText(if (ready) "已派 $enrolled 队" else "试试${foe.counter.title}克制")
+                }
+            } else for (pair in TribeUnit.entries.chunked(2)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (unit in pair) {
+                        val counter = foe.counter == unit
+                        val prefix = when {
+                            g.combo(row, enrolled, unit) > 0 -> "接力"
+                            g.combo(row, enrolled, unit) < 0 -> "重复"
+                            counter -> "克制"
+                            else -> "战力"
+                        }
+                        TribeTile(Modifier.weight(1f).height(height), unit.title,
+                            "$prefix+${g.power(row, enrolled, unit)}", highlight = counter && !replace,
+                            icon = { tribeWarrior(unit, center, size.minDimension) }) {
+                            if (g.needsSquad(row) && g.team(row) == roster) {
+                                if (g.flags == 0) s.ask() else s.change { add(row, unit) }
+                            }
                         }
                     }
                 }
             }
         }
-    }
-    val next = g.nextRow
-    val navigate = enrolled > 0 && gap == 0 && next != null
-    val label = when {
-        !g.canSail -> "先建家园"
-        navigate -> "去${TribeCoast.entries[checkNotNull(next)].title}配兵"
-        enrolled == 0 -> "先选兵种"
-        g.uncovered != null -> "查看未派兵处"
-        g.atRisk.isNotEmpty() -> "查看出发风险"
-        else -> if (g.wave.defending) "开始守岛" else "出发攻岛"
-    }
-    GardenButton(label, Modifier.fillMaxWidth(), enabled = !g.canSail || enrolled > 0) {
-        s.change {
-            if (page != TribePage.PLAN || lane != row || team(row) != roster) return@change
-            when {
-                !canSail -> show(TribePage.HOME)
-                navigate -> mark(checkNotNull(next))
-                else -> launch()
+        val label = when {
+            !g.canSail -> "先建家园"
+            navigate -> "去${TribeCoast.entries[checkNotNull(next)].title}配兵"
+            enrolled == 0 -> if (g.flags == 0) "答题得旗再选兵" else "1 旗派 1 队"
+            g.uncovered != null -> "查看未派兵处"
+            risk -> "查看出发风险"
+            short && g.hearts == TribeGame.HEARTS -> "出发 · 最多二星"
+            else -> if (g.wave.defending) "开始守岛" else "出发攻岛"
+        }
+        GardenButton(label, Modifier.fillMaxWidth(), enabled = !g.canSail || enrolled > 0,
+            primary = !g.canSail || ready || !open) {
+            s.change {
+                if (page != TribePage.PLAN || lane != row || team(row) != roster) return@change
+                when {
+                    !canSail -> show(TribePage.HOME)
+                    navigate -> mark(checkNotNull(next))
+                    else -> launch()
+                }
             }
         }
     }
+    if (g.notice.isNotEmpty()) TribeText(g.notice)
+    if (open) {
+        TribeText(when {
+            replace -> "撤回本路小队，只派${foe.counter.title}就够了。"
+            boost > 0 -> "${foe.counter.title}接力克制，再加 3 战力。"
+            g.flags == 0 -> "先答题得旗，再点兵种。"
+            else -> "每队用 1 旗，${foe.counter.title}克制${foe.title}。"
+        })
+    }
     TribeText("${g.phase} · 耐久 ${g.hearts}/${TribeGame.HEARTS}")
-    TribeText("本路建筑援助 ${g.support(row)}/${TribeIsland.SUPPORT}，已计入战力。点已派队员可退旗。")
+    if (short && !over && g.hearts == TribeGame.HEARTS) {
+        TribeText("给每条未布阵的海岸留 1 旗后，至少要 ${g.minimumFlags} 旗。可先撤回换兵。")
+    }
+    TribeText("本路建筑支援 ${g.support(row)}/${TribeIsland.SUPPORT}。点已派小队退旗，出发后不能撤回。")
+    if (!ready && g.island.rank(foe.counter) < TribeIsland.MAX_RANK) {
+        GardenButton("训练${foe.counter.title}", Modifier.fillMaxWidth(), primary = false,
+            subtitle = "升级后每队多 1 战力") {
+            s.change {
+                show(TribePage.TRAIN)
+                selectUnit(foe.counter)
+            }
+        }
+    }
 }
 
 private data class TribeLine(

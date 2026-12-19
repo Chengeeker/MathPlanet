@@ -60,7 +60,8 @@ internal data class EstateQuote(
     val preview get() = if (passIncome > 0) "过站 +$passIncome · $message" else message
 }
 
-internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
+internal class EstateGame private constructor(override val stage: Int, seed: Long, private val trial: Boolean) : OrbitGame {
+    constructor(stage: Int, seed: Long) : this(stage, seed, false)
     val trip = EstateTrips.at(stage)
     val family get() = trip.goal == FAMILY
     override val sharedPractice get() = family
@@ -106,9 +107,10 @@ internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
     override var result = OrbitResult.PLAYING
         private set
     override val running get() = phase == WALK || phase == THINK || phase == REVIEW && !human
-    override val reward get() = if (phase == WAIT && inspection == null) "答题领牌 +10元" else null
+    override val reward get() = if (phase == WAIT && inspection == null && !canClaim) "答题领牌 +10元" else null
     override val idleLabel get() = when {
         phase == FINISH -> "已结算"
+        canClaim -> "目标达成"
         phase == SETUP -> "准备开局"
         inspection != null -> "查看详情中"
         !human -> "电脑回合"
@@ -175,6 +177,21 @@ internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
         else -> true
     }
 
+    // Computer players cannot acquire a human shop. Only a wealth ranking
+    // can change after the player has fulfilled the displayed objective.
+    // WAIT and CHOOSE also cover games saved before early settlement existed.
+    val canClaim get() = active == 0 && !family && trip.goal != LEAD &&
+        (phase == WAIT || phase == CHOOSE || phase == OFFER || phase == REVIEW) && fulfilled
+
+    val distanceLeft get() = (trip.target * ESTATE_STOPS -
+        players[0].laps * ESTATE_STOPS - players[0].position).coerceAtLeast(0)
+
+    fun details(index: Int): String = when {
+        phase == REVIEW && current.position == index -> "本次 · $receipt"
+        phase == CHOOSE && move.steps > 0 && preview().index == index -> preview().preview
+        else -> quote(index, paidRent = phase == OFFER && index == current.position).message
+    }
+
     override val summary: String get() {
         val ranks = players.indices.sortedByDescending(::wealth).joinToString(" · ") { "${name(it)} ${wealth(it)}元" }
         return when {
@@ -218,6 +235,9 @@ internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
     override fun earn() {
         if (reward == null) return
         if (hand.isEmpty()) {
+            // An untouched v1 checkpoint also benefits from the route check.
+            // Never reroll a displayed hand or a race already in progress.
+            if (!trial && trip.goal == LAPS && round == 1) random.state = playableSeed(stage, random.state)
             hand = if (stage == 1 && round == 1) listOf(1, 2, 4)
                 else (1..6).shuffled(random).take(3).sorted()
         }
@@ -226,7 +246,7 @@ internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
     }
 
     fun select(number: Int) {
-        if (phase == CHOOSE && inspection == null && number in hand) move = move.toggle(number)
+        if (phase == CHOOSE && inspection == null && !canClaim && number in hand) move = move.toggle(number)
     }
 
     fun switchOperator() {
@@ -262,7 +282,9 @@ internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
                     if (price > funds) "（差 ${price - funds} 元）" else ""
                 lot.owner == active -> "${tile.title}满星 · 奖 15 元"
                 buyout -> "${tile.title} · " +
-                    (if (paidRent) "" else if (current.pass) "用券免租，" else "付租 $payment 元，") + "可收购 $price 元"
+                    (if (paidRent) "" else if (current.pass) "用券免租，" else "付租 $payment 元，") +
+                    if (price <= funds - payment) "可收购 $price 元"
+                    else "收购 $price 元（差 ${price - funds + payment} 元）"
                 current.pass -> "${tile.title} · 用券免租"
                 else -> "${tile.title} · 付${name(lot.owner)} $payment 元"
             }
@@ -281,7 +303,7 @@ internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
     private fun parade() = 10 + (round % 3) * 5
 
     fun depart() {
-        if (phase != CHOOSE || move.steps <= 0 || inspection != null) return
+        if (phase != CHOOSE || move.steps <= 0 || inspection != null || canClaim) return
         beginWalk()
     }
 
@@ -337,7 +359,7 @@ internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
     }
 
     fun invest() {
-        if (phase != OFFER || inspection != null) return
+        if (phase != OFFER || inspection != null || canClaim) return
         val q = quote(current.position, paidRent = true)
         if (!q.affordable) return
         val lot = lots[q.index]
@@ -352,7 +374,13 @@ internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
 
     /** A stale click from the buy panel must never end the newly opened turn. */
     fun finishTurn(confirmed: EstatePhase) {
-        if (inspection != null || !human || phase != confirmed || (phase != REVIEW && phase != OFFER)) return
+        if (inspection != null || !human || phase != confirmed) return
+        if (canClaim) {
+            phase = FINISH
+            result = OrbitResult.WON
+            return
+        }
+        if (phase != REVIEW && phase != OFFER) return
         if (phase == OFFER) receipt += "路过${tiles[current.position].title}"
         next()
     }
@@ -474,8 +502,25 @@ internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
     }
 
     companion object {
+        /**
+         * Accept a race only after a legal sequence has actually reached both
+         * goals. A total of 90 possible steps alone says nothing about open
+         * shops, rent or what the two opponents buy. The trial uses the real
+         * game with a private stream, so it never consumes the player's draws.
+         * Keep the original deal whenever the simple route works. Seed 0 is
+         * also replayed in the regression for both maps as a bounded fallback.
+         */
+        private fun playableSeed(stage: Int, seed: Long): Long {
+            repeat(8) { attempt ->
+                val candidate = seed + attempt
+                if (EstateGame(stage, candidate, true).hasRaceRoute()) return candidate
+            }
+            return 0L
+        }
+
         fun load(stage: Int, input: BattleReader): EstateGame = with(input) {
             require(readInt() == 1)
+            // The saved value is the stream at this exact tick, never a new deal.
             val g = EstateGame(stage, readLong())
             g.region = enum()
             g.turns = readInt()
@@ -507,7 +552,7 @@ internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
             g.timer = readInt()
             g.remaining = readInt()
             g.result = enum()
-            require(g.hand.isEmpty() && g.phase in listOf(WAIT, SETUP) ||
+            require(g.hand.isEmpty() && g.phase in listOf(WAIT, SETUP, FINISH) ||
                 g.hand.size == 3 && g.hand.distinct() == g.hand && g.hand.all { it in 1..6 })
             require(g.move.valid(g.hand) && (g.timer in 0..30) && (!g.running || g.timer > 0))
             require(g.phase != SETUP || g.family)
@@ -519,5 +564,27 @@ internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
             require((g.phase == FINISH) == (g.result != OrbitResult.PLAYING))
             g
         }
+    }
+
+    private fun hasRaceRoute(): Boolean {
+        repeat(turns) {
+            earn()
+            val needShop = shops(0) < 2
+            val best = plans().maxBy { plan ->
+                val q = preview(plan)
+                // Exchange at most one step for an affordable, unoccupied shop.
+                2 * plan.steps + if (needShop && q.level == 0 && q.affordable) 3 else 0
+            }
+            select(best.first)
+            if (best.second != 0) select(best.second)
+            if (best.minus) switchOperator()
+            depart()
+            while (phase == WALK) advance()
+            if (phase == OFFER) invest()
+            finishTurn(phase)
+            while (running) advance()
+            if (result != OrbitResult.PLAYING) return result == OrbitResult.WON
+        }
+        return false
     }
 }

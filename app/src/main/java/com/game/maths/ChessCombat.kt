@@ -5,8 +5,8 @@ import kotlin.math.abs
 
 internal fun chessRow(slot: Int) = slot % 6 / 2
 internal fun chessFront(slot: Int) = slot % 2 == 1
-internal fun chessBonds(line: List<ChessPiece?>): Set<ChessClan> = line.filterNotNull()
-    .map { it.beast }.distinct().filterNot { it.royal }
+internal fun chessBonds(line: List<ChessPiece?>, ground: ChessGround = ChessGround.MEADOW): Set<ChessClan> = line.filterNotNull()
+    .map { it.beast }.distinct().filterNot { it.royal || ground == ChessGround.ECLIPSE && it.clan == ChessClan.TIDE }
     .groupingBy { it.clan }.eachCount().filterValues { it >= 2 }.keys
 
 internal data class ChessStrike(val from: Int, val to: Int, val amount: Int, val healing: Boolean = false)
@@ -24,7 +24,7 @@ internal class ChessBeat(
 internal class ChessFight(
     val pieces: List<ChessPiece?>, val ground: ChessGround, val charms: Set<ChessCharm>
 ) {
-    private val sides = listOf(chessBonds(pieces.take(6)), chessBonds(pieces.drop(6)))
+    private val sides = listOf(chessBonds(pieces.take(6), ground), chessBonds(pieces.drop(6), ground))
     private fun linked(i: Int, clan: ChessClan) =
         pieces[i]?.beast?.clan == clan && clan in sides[i / 6]
     private fun equipped(i: Int, item: ChessCharm) = i < 6 && item in charms

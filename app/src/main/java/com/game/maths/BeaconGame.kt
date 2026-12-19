@@ -1,8 +1,10 @@
 package com.game.maths
 
 /** A wave is funded by real answers, then launched by a separate player action. */
-internal class BeaconGame(override val stage: Int, seed: Long, profile: String = "") : OrbitGame {
-    val map = BeaconStages.all[stage - 1]
+internal class BeaconGame(
+    override val stage: Int, seed: Long, profile: String = "", private val originalOpening: Boolean = false
+) : OrbitGame {
+    val map = if (originalOpening) BeaconStages.originalOpening[stage - 1] else BeaconStages.all[stage - 1]
     val battle = BeaconCombat(map, seed)
     var answers = 0
         private set
@@ -21,6 +23,8 @@ internal class BeaconGame(override val stage: Int, seed: Long, profile: String =
     val tower get() = towerCell?.let(battle.towers::get)
     val maxAnswers get() = if (battle.wave == 1 && stage >= 7) 3 else 2
     val ready get() = !battle.live && battle.towers.isNotEmpty() && answers > 0
+    val reinforce get() = !battle.live && stage <= 2 && battle.wave > 1 &&
+        battle.towers.values.singleOrNull()?.level == 1
     private val playable get() = result == OrbitResult.PLAYING && !guide
     private val editable get() = playable && !sale
 
@@ -107,6 +111,7 @@ internal class BeaconGame(override val stage: Int, seed: Long, profile: String =
         battle.notice = ""
         val pick = card
         if (pick != null) {
+            preview = null
             when {
                 index in map.path -> battle.note("道路上不能建塔")
                 index in battle.blocks -> battle.note("先取消选塔，再点障碍清理")
@@ -114,7 +119,6 @@ internal class BeaconGame(override val stage: Int, seed: Long, profile: String =
                 !canPlace(pick, index) -> battle.note("离路太远，换个亮格")
                 battle.crystals < pick.price -> {
                     preview = index
-                    battle.note("还差 ${pick.price - battle.crystals} 晶石")
                 }
                 else -> {
                     battle.crystals -= pick.price
@@ -198,12 +202,12 @@ internal class BeaconGame(override val stage: Int, seed: Long, profile: String =
         if (!running) return
         repeat(if (doubleSpeed) 2 else 1) {
             if (!running) return
+            val killsBefore = battle.kills
             battle.tick()
             if (!battle.live) return@repeat
             if (battle.lives == 0 || battle.remaining == 0) {
                 battle.live = false
                 battle.clearFocus()
-                battle.beams.clear()
                 card = null
                 preview = null
                 towerCell = null
@@ -211,7 +215,9 @@ internal class BeaconGame(override val stage: Int, seed: Long, profile: String =
                     battle.lives == 0 -> result = OrbitResult.LOST
                     battle.wave == map.waves.size -> result = OrbitResult.WON
                     else -> {
-                        battle.note("第 ${battle.wave} 波守住了！")
+                        val bonus = battle.kills / 4 - killsBefore / 4
+                        val prize = if (bonus > 0) " · 晶石 +$bonus" else ""
+                        battle.note("第 ${battle.wave} 波守住了$prize")
                         battle.wave++
                         battle.spawned = 0
                         battle.spawnDelay = 0
@@ -231,15 +237,17 @@ internal class BeaconGame(override val stage: Int, seed: Long, profile: String =
         val target = battle.enemies.firstOrNull { it.id == battle.markedId }
         val note = battle.notice.takeIf { it.isNotBlank() && battle.noticeUntil > battle.clock }
         if (selected != null) {
+            if (note != null) return note
             val shortage = selected.price - battle.crystals
             if (shortage > 0) return "还差 $shortage 晶石 · " + when {
                 answers < maxAnswers -> "点上方答题"
-                battle.live -> "再击退 ${4 - battle.kills % 4} 只可得 1"
+                battle.live && battle.remaining >= 4 - battle.kills % 4 ->
+                    "再击退 ${4 - battle.kills % 4} 只可得 1"
                 battle.blocks.isNotEmpty() -> "可换塔或先清障"
                 else -> "本波先用现有塔"
             }
             if (preview?.let { !canPlace(selected, it) } == true) return "离路太远，换个亮格"
-            if (note != null) return note
+            if (preview != null) return "再点亮格建${selected.title}，点原卡取消"
             return "${selected.title} · 点亮格建造，点原卡取消"
         }
         if (ore != null) return "${ore.kind.title} ${ore.hp}/${ore.kind.hp} · 晶石 +${ore.kind.loot}，" +
@@ -250,6 +258,7 @@ internal class BeaconGame(override val stage: Int, seed: Long, profile: String =
             battle.crystals < 4 -> "点上方答题，拿晶石建塔"
             else -> "先选塔，再点亮格建造"
         }
+        if (reinforce && answers > 0) return "飞耳跑得快，点塔升级或再建一座"
         if (note != null) return note
         if (!battle.live) return if (answers == 0) "本波先答对一题" else "点障碍清理，点塔升级"
         return if (battle.spawned < battle.script.size)
@@ -257,7 +266,7 @@ internal class BeaconGame(override val stage: Int, seed: Long, profile: String =
     }
 
     override fun save(out: BattleWriter) = with(out) {
-        writeInt(1)
+        writeInt(if (stage <= 2 && !originalOpening) 2 else 1)
         writeLong(battle.random.state)
         writeUTF(profile())
         writeInt(answers)
@@ -308,8 +317,8 @@ internal class BeaconGame(override val stage: Int, seed: Long, profile: String =
                 val y = readFloat().also { require(it in 0f..BEACON_H.toFloat()) }
                 return BeaconPoint(x, y)
             }
-            require(readInt() == 1)
-            val g = BeaconGame(stage, readLong(), readUTF())
+            val version = intIn(1..2)
+            val g = BeaconGame(stage, readLong(), readUTF(), originalOpening = version == 1 && stage <= 2)
             val b = g.battle
             val map = g.map
             g.answers = readInt()

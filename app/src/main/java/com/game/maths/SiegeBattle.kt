@@ -63,9 +63,13 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
     fun room(card: SiegeCard, foe: Boolean = false) =
         units.count { it.foe == foe } + card.amount <= SIDE_CAP
 
+    private fun targetable(unit: SiegeFighter, spell: SiegeCard) = unit.hp > 0 &&
+        if (spell == WARD) !unit.foe && unit.ward <= ticks else unit.foe
+
+    fun hasTarget(spell: SiegeCard) = units.any { targetable(it, spell) }
+
     private fun spellTargets(card: SiegeCard, lane: Int, x: Int) = units.filter {
-        it.lane == lane && it.hp > 0 && abs(it.x - x) <= card.reach &&
-            if (card == WARD) !it.foe && it.ward <= ticks else it.foe
+        it.lane == lane && abs(it.x - x) <= card.reach && targetable(it, card)
     }
 
     fun validAt(card: SiegeCard, lane: Int, column: Int): Boolean {

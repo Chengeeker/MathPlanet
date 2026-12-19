@@ -116,6 +116,7 @@ internal fun OrbitLobby(model: OrbitController, settings: GameSettings, audio: A
     BoxWithConstraints(Modifier.fillMaxSize()) {
         GardenSky()
         val tight = maxHeight < 390.dp
+        val roomy = orbitRoomy(maxWidth.value.toInt(), maxHeight.value.toInt())
         val scale = LocalDensity.current.fontScale
         val showRange = maxWidth > 600.dp && (scale <= 1.65f || maxWidth >= 760.dp)
         val narrow = maxWidth < 480.dp || (scale > 1.25f && maxWidth < 760.dp)
@@ -124,20 +125,21 @@ internal fun OrbitLobby(model: OrbitController, settings: GameSettings, audio: A
             maxWidth >= 400.dp -> 2
             else -> 1
         }
-        val gap = if (tight) 7.dp else 12.dp
-        val space = ((maxHeight - 56.dp - gap * 4) / (6 / columns)).coerceIn(92.dp, 248.dp)
+        val gap = if (tight) 7.dp else if (roomy) 16.dp else 12.dp
+        val space = ((maxHeight - (if (roomy) 64.dp else 56.dp) - gap * 4) / (6 / columns))
+            .coerceIn(96.dp, if (roomy) 380.dp else 248.dp)
         val tall = space >= 184.dp && (scale <= 1.25f || space >= 222.dp && scale <= 1.5f)
         val compact = !tall && (scale > 1.12f || maxWidth / columns < 206.dp)
-        Column(Modifier.align(Alignment.Center).widthIn(max = 1140.dp).fillMaxSize()
+        Column(Modifier.align(Alignment.Center).widthIn(max = 1340.dp).fillMaxSize()
             .padding(horizontal = if (tight) 12.dp else 22.dp, vertical = gap),
             verticalArrangement = Arrangement.spacedBy(gap)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OrbitFit("星球乐园", Modifier.weight(1f).semantics { heading() }, SpaceInk,
-                    max = if (tight) 24 else 30)
+                    max = if (tight) 21 else if (roomy) 34 else 26)
                 if (showRange) {
                     val ops = settings.operations.sortedBy { it.ordinal }.joinToString(" ") { it.symbol }
                     OrbitFit("${settings.minNumber}～${settings.maxNumber}  $ops  ·  ${settings.answerMode.label}",
-                        Modifier.weight(1.35f).padding(end = 12.dp), SpaceInk, 14)
+                        Modifier.weight(1.35f).padding(end = 12.dp), SpaceInk, if (roomy) 18 else 14)
                 }
                 if (BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) {
                     Text("开发版", color = SpaceInk, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
@@ -193,13 +195,15 @@ private fun WorldCard(kind: OrbitKind, progress: String, tall: Boolean, compact:
         .background(Brush.verticalGradient(listOf(Color(0xFFFFF3D5), base)))
         .border(2.dp, scrollEdge, shape).clickable(enabled = enabled, role = Role.Button, onClick = enter)
         .padding(horizontal = 9.dp, vertical = 6.dp)
+    val broad = tall && space >= 260.dp
     val legend = @Composable {
-        Text(kind.title, color = SpaceInk, fontSize = if (tall) 21.sp else 18.sp,
-            lineHeight = if (tall) 27.sp else 23.sp, fontWeight = FontWeight.Black)
+        Text(kind.title, color = SpaceInk, fontSize = if (broad) 25.sp else if (tall) 20.sp else 17.sp,
+            lineHeight = if (broad) 33.sp else if (tall) 27.sp else 23.sp, fontWeight = FontWeight.Black)
         Text(if (tall) kind.hint else kind.hint.replace("，", "\n"),
-            color = SpaceInk, fontSize = 12.sp, lineHeight = 17.sp)
-        Text(progress, color = SpaceInk, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(top = 4.dp))
+            color = SpaceInk, fontSize = if (broad) 16.sp else 12.sp, lineHeight = if (broad) 22.sp else 18.sp)
+        Text(progress, color = SpaceInk, fontSize = if (broad) 16.sp else 12.sp,
+            lineHeight = if (broad) 22.sp else 18.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = if (broad) 9.dp else 4.dp))
     }
     if (compact) {
         Column(card, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -207,7 +211,7 @@ private fun WorldCard(kind: OrbitKind, progress: String, tall: Boolean, compact:
                 kind.Emblem(Modifier.size((space * .43f).coerceIn(44.dp, 64.dp)))
                 Spacer(Modifier.width(5.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    OrbitFit(kind.title, color = SpaceInk, max = 19, min = 10)
+                    OrbitFit(kind.title, color = SpaceInk, max = 17, min = 10)
                     OrbitFit(progress, color = SpaceInk, max = 13, min = 9)
                 }
             }
@@ -216,7 +220,7 @@ private fun WorldCard(kind: OrbitKind, progress: String, tall: Boolean, compact:
         }
     } else if (tall) {
         Column(card, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            kind.Emblem(Modifier.size((space - 91.dp).coerceAtMost(130.dp)))
+            kind.Emblem(Modifier.size((space - (if (broad) 112.dp else 96.dp)).coerceIn(68.dp, 202.dp)))
             legend()
         }
     } else {
@@ -248,21 +252,21 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
     BoxWithConstraints(Modifier.fillMaxSize().background(OrbitNight)
         .padding(horizontal = 10.dp, vertical = 5.dp)) {
         val short = maxHeight < 410.dp
-        val side = maxWidth >= 490.dp
+        val roomy = orbitRoomy(maxWidth.value.toInt(), maxHeight.value.toInt())
+        val side = maxWidth >= 490.dp || (short && maxWidth >= 410.dp)
         val showEmblem = side && (maxWidth >= 560.dp || scale < 1.5f)
         val detailFraction = when {
             short && scale > 1.65f -> .44f
             scale > 1.2f -> .39f
             else -> .34f
         }
-        val gap = if (short) 5.dp else 10.dp
-        val cardWidth = (125.dp * scale).coerceIn(120.dp, 215.dp)
+        val gap = if (short) 5.dp else if (roomy) 14.dp else 10.dp
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (showEmblem) book.kind.Emblem(Modifier.size(46.dp))
+                if (showEmblem) book.kind.Emblem(Modifier.size(if (roomy) 58.dp else 46.dp))
                 OrbitFit(book.kind.title, Modifier.weight(1f).semantics { heading() }, StarGold,
-                    max = if (side) 21 else 16, min = 10)
+                    max = if (roomy) 26 else if (side) 19 else 16, min = 10)
                 GardenButton("玩法", primary = false) { audio.tap(); model.help() }
                 GardenButton("返回乐园", primary = false) { audio.tap(); back() }
             }
@@ -270,39 +274,59 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                         val progress = "${book.completed}/${book.campaign.size}"
-                        MapSwitch("主线 $progress", !choice.bonus, Modifier.weight(1f)) { audio.tap(); tab(false) }
+                        MapSwitch("主线 $progress", !choice.bonus, Modifier.weight(1f), roomy) { audio.tap(); tab(false) }
                         if (extra.isNotEmpty()) {
                             val title = if (book.kind == OrbitKind.ESTATE) "家人 / 挑战" else "特别挑战"
-                            MapSwitch(title, choice.bonus, Modifier.weight(1f)) { audio.tap(); tab(true) }
+                            MapSwitch(title, choice.bonus, Modifier.weight(1f), roomy) { audio.tap(); tab(true) }
                         }
                     }
                     key(choice.bonus) {
                         val grid = rememberLazyGridState(initialFirstVisibleItemIndex = indices.indexOf(stage).coerceAtLeast(0))
-                        LazyVerticalGrid(GridCells.Adaptive(cardWidth), state = grid,
-                            modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(indices, key = { it }) { id ->
-                                val level = book.stages[id - 1]
-                                val playable = book.canStart(id, developer)
-                                val focus = stage == id
-                                val tint = if (focus) SpaceInk else if (playable) Color.White else OrbitPale
-                                val state = when {
-                                    !playable -> "未解锁"
-                                    id in book.saves -> "可继续"
-                                    id in book.best -> "已通过"
-                                    else -> "可挑战"
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                            val plan = orbitGridPlan(indices.size, maxWidth.value.toInt(), maxHeight.value.toInt(),
+                                scale, roomy, choice.bonus)
+                            val cellGap = plan.gapDp.dp
+                            val offset = indices.indexOf(stage).coerceAtLeast(0)
+                            LaunchedEffect(plan.columns, maxHeight) {
+                                if (grid.layoutInfo.visibleItemsInfo.none { it.index == offset }) {
+                                    grid.scrollToItem(offset)
                                 }
-                                val label = if (choice.bonus) "特别" else "第 ${book.campaign.indexOf(id) + 1} 关"
-                                Column(Modifier.clip(RoundedCornerShape(12.dp))
-                                    .background(if (focus) StarGold else if (playable) OrbitPanel else SpaceInk)
-                                    .semantics { this.selected = focus }
-                                    .clickable(role = Role.Button) { audio.tap(); model.preview(id) }
-                                    .heightIn(min = if (short) 54.dp else 66.dp)
-                                    .padding(horizontal = 9.dp, vertical = 5.dp),
-                                    verticalArrangement = Arrangement.Center) {
-                                    Text("$label · $state", fontSize = 11.sp, lineHeight = 16.sp,
-                                        color = if (playable && !focus) OrbitAqua else tint)
-                                    OrbitFit(level.name, color = tint)
+                            }
+                            LazyVerticalGrid(GridCells.Fixed(plan.columns), state = grid,
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(cellGap, Alignment.CenterVertically),
+                                horizontalArrangement = Arrangement.spacedBy(cellGap)) {
+                                items(indices, key = { it }) { id ->
+                                    val level = book.stages[id - 1]
+                                    val playable = book.canStart(id, developer)
+                                    val focus = stage == id
+                                    val tint = if (focus) SpaceInk else if (playable) Color.White else OrbitPale
+                                    val state = when {
+                                        !playable -> "未解锁"
+                                        id in book.saves -> "可继续"
+                                        id in book.best -> "已通过"
+                                        else -> "可挑战"
+                                    }
+                                    val label = if (choice.bonus) "特别" else "第 ${book.campaign.indexOf(id) + 1} 关"
+                                    Column(Modifier.clip(RoundedCornerShape(12.dp))
+                                        .background(if (focus) StarGold else if (playable) OrbitPanel else SpaceInk)
+                                        .semantics { this.selected = focus }
+                                        .clickable(role = Role.Button) { audio.tap(); model.preview(id) }
+                                        .heightIn(min = plan.heightDp.dp)
+                                        .padding(horizontal = if (roomy) 12.dp else 8.dp, vertical = 5.dp),
+                                        verticalArrangement = Arrangement.spacedBy(
+                                            if (roomy) 5.dp else 2.dp, Alignment.CenterVertically)) {
+                                        val note = if (playable && !focus) OrbitAqua else tint
+                                        OrbitFit("$label · $state", color = note, max = if (roomy) 15 else 11, min = 9)
+                                        OrbitFit(level.name, color = tint, max = if (roomy) 20 else 14)
+                                        if (plan.showRegion) {
+                                            if (choice.bonus) {
+                                                Text(level.goal, color = tint, fontSize = 16.sp, lineHeight = 23.sp)
+                                            } else {
+                                                OrbitFit(level.region, color = note, max = 13)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -310,17 +334,22 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
                 }
                 if (side) {
                     val detailWidth = (this@BoxWithConstraints.maxWidth * detailFraction)
-                        .coerceAtMost(if (scale > 1.2f) 430.dp else 350.dp)
+                        .coerceIn(162.dp, if (roomy || scale > 1.2f) 490.dp else 350.dp)
                     Column(Modifier.width(detailWidth).fillMaxHeight()
-                        .clip(RoundedCornerShape(17.dp)).background(SpaceInk).padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        .clip(RoundedCornerShape(17.dp)).background(SpaceInk).padding(if (roomy) 18.dp else 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (roomy) 12.dp else 6.dp)) {
                         val detailsScroll = key(stage) { rememberScrollState() }
                         Column(Modifier.weight(1f).fillMaxWidth().orbitScroll(detailsScroll),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            if (!short && scale <= 1.35f) book.kind.Emblem(Modifier.size(76.dp).align(Alignment.CenterHorizontally))
-                            StageDetails(book, stage, open)
+                            verticalArrangement = Arrangement.spacedBy(if (roomy) 11.dp else 5.dp,
+                                if (roomy) Alignment.CenterVertically else Alignment.Top)) {
+                            if (!short && scale <= 1.35f) {
+                                val size = if (roomy) (this@BoxWithConstraints.maxHeight * .20f).coerceIn(88.dp, 163.dp) else 76.dp
+                                book.kind.Emblem(Modifier.size(size).align(Alignment.CenterHorizontally))
+                            }
+                            StageDetails(book, stage, open, roomy)
+                            if (roomy) StageReward(book.kind)
                         }
-                        StartStage(model, book, open, audio)
+                        StartStage(model, book, open, audio, roomy)
                     }
                 }
             }
@@ -337,24 +366,26 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
 }
 
 @Composable
-private fun MapSwitch(text: String, chosen: Boolean, modifier: Modifier, click: () -> Unit) {
+private fun MapSwitch(text: String, chosen: Boolean, modifier: Modifier, roomy: Boolean, click: () -> Unit) {
     val shape = RoundedCornerShape(13.dp)
     Box(modifier.clip(shape).background(if (chosen) OrbitPanel else OrbitNight)
         .border(1.5.dp, if (chosen) StarGold else OrbitPanel, shape)
         .semantics { selected = chosen }.clickable(role = Role.Tab, onClick = click)
-        .heightIn(min = 48.dp).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-        OrbitFit(text, color = if (chosen) StarGold else OrbitPale, max = 14, min = 10)
+        .heightIn(min = if (roomy) 54.dp else 48.dp).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+        OrbitFit(text, color = if (chosen) StarGold else OrbitPale, max = if (roomy) 18 else 14, min = 10)
     }
 }
 
 @Composable
-private fun StageDetails(book: OrbitBook, stage: Int, open: Boolean) {
+private fun StageDetails(book: OrbitBook, stage: Int, open: Boolean, roomy: Boolean = false) {
     val level = book.stages[stage - 1]
     if (book.recovered) Text("一份存档读取失败，已用可读的进度恢复。", color = StarGold, fontSize = 13.sp)
     Text(level.region + if (BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) " · 开发版" else "",
-        color = OrbitAqua, fontSize = 12.sp, lineHeight = 17.sp)
-    Text(level.name, color = StarGold, fontWeight = FontWeight.Black, fontSize = 18.sp, lineHeight = 23.sp)
-    PinyinText(level.goal, color = Color.White, fontSize = 14.sp, lineHeight = 20.sp)
+        color = OrbitAqua, fontSize = if (roomy) 16.sp else 12.sp, lineHeight = if (roomy) 22.sp else 17.sp)
+    Text(level.name, color = StarGold, fontWeight = FontWeight.Black,
+        fontSize = if (roomy) 25.sp else 16.sp, lineHeight = if (roomy) 32.sp else 22.sp)
+    PinyinText(level.goal, color = Color.White, fontSize = if (roomy) 18.sp else 13.sp,
+        lineHeight = if (roomy) 26.sp else 20.sp)
     if (!open) {
         val first = book.campaign.firstOrNull { it !in book.best }
         PinyinText(first?.let { "先通过「${book.stages[it - 1].name}」" } ?: "先通过前一关",
@@ -371,13 +402,29 @@ private fun StageDetails(book: OrbitBook, stage: Int, open: Boolean) {
 }
 
 @Composable
-private fun StartStage(model: OrbitController, book: OrbitBook, open: Boolean, audio: AudioDirector) {
+private fun StageReward(kind: OrbitKind) {
+    val text = when (kind) {
+        OrbitKind.CHESS -> "答对一题得 3 币。每轮答对一题就能带队出战，想招更多伙伴可以再答。"
+        OrbitKind.PET -> "答对一题最多得 3 点能量。看好对手下一招，再选进攻或反击。"
+        OrbitKind.TRIBE -> "答题采集木石和令旗。派一队用一面旗，出发前点队员可以撤回。"
+        OrbitKind.SIEGE -> "答对一题得 4 点能量。可以先攒能量，第一队出发才开战。"
+        OrbitKind.ESTATE -> "每轮答对一题，领 3 张步牌和 10 元。可以直接走，也能把两张牌相加或相减。"
+        OrbitKind.BEACON -> "答对一题得 4 颗晶石。先看路线再建塔，开波后还能升级和集火。"
+    }
+    PinyinText(text, Modifier.fillMaxWidth().padding(top = 6.dp), color = OrbitAqua,
+        fontSize = 16.sp, lineHeight = 23.sp)
+}
+
+@Composable
+private fun StartStage(model: OrbitController, book: OrbitBook, open: Boolean, audio: AudioDirector,
+                       roomy: Boolean = false) {
     GardenButton(when {
         !open -> "未解锁"
         model.stage in book.saves -> "继续游戏"
         model.stage in book.best -> "再玩一次"
         else -> "开始挑战"
-    }, Modifier.fillMaxWidth(), enabled = open) { audio.tap(); model.play() }
+    }, Modifier.fillMaxWidth().heightIn(min = if (roomy) 58.dp else 48.dp),
+        enabled = open) { audio.tap(); model.play() }
 }
 
 @Composable

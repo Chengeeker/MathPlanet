@@ -333,9 +333,123 @@ class EstateGameTest {
         bonus + value + plan.steps * 3 + q.passIncome
     }
 
+    @Test fun twoShopsSettleOnTurnTwoButRankingsStillUseTheWholeMatch() {
+        var g = EstateGame(1, 9)
+        g.earn()
+        g.roll(EstateMove(1))
+        // Departing a second time is never permission to buy.
+        g.depart()
+        assertEquals(110, g.current.cash)
+        assertEquals(OFFER, g.phase)
+        g.invest()
+        g.finishTurn(REVIEW)
+        while (g.running) g.advance()
+        assertEquals(2, g.round)
+        g.earn()
+        g.roll(g.plans().first { g.preview(it).let { q -> q.owner == -1 && q.affordable } })
+        g.invest()
+        assertTrue(g.canClaim)
+        g = g.resume()
+        g.finishTurn(OFFER)
+        assertEquals(REVIEW, g.phase)
+        g.finishTurn(REVIEW)
+        assertEquals(OrbitResult.WON, g.result)
+        assertEquals(2, g.round)
+        assertNull(g.reward)
+
+        val race = EstateGame(8, 1)
+        race.tiles.indices.filter { race.tiles[it].shop }.take(race.trip.target).forEach {
+            race.lots[it].apply { owner = 0; level = 1 }
+        }
+        assertTrue(race.fulfilled)
+        assertFalse(race.canClaim)
+        race.finishTurn(WAIT)
+        assertEquals(OrbitResult.PLAYING, race.result)
+        assertNotNull(race.reward)
+
+        // An older save could be on a later turn with an already locked win.
+        val old = EstateGame(1, 0)
+        for (i in listOf(1, 2)) old.lots[i].apply { owner = 0; level = 1 }
+        val resumed = old.resume()
+        assertTrue(resumed.canClaim)
+        assertNull(resumed.reward)
+        resumed.finishTurn(WAIT)
+        assertEquals(OrbitResult.WON, resumed.result)
+    }
+
+    @Test fun currentStopDetailsDescribeTheActualReceiptAndNotTheNextVisit() {
+        for (kind in listOf(EstateTile.COUPON, EstateTile.PASS, EstateTile.FUND)) {
+            val g = EstateGame(1, 3)
+            g.earn()
+            val i = g.tiles.indexOf(kind)
+            g.placeBefore(i)
+            g.roll(EstateMove(g.hand.first()))
+            assertEquals(REVIEW, g.phase)
+            g.inspect(i)
+            val restored = g.resume()
+            assertEquals("本次 · ${g.receipt}", restored.details(i))
+            assertFalse(restored.details(i).contains("已有券"))
+            assertNotEquals(restored.quote(i).message, restored.receipt)
+        }
+    }
+
+    @Test fun buyoutPreviewSubtractsTheRentBeforeShowingTheShortfall() {
+        val g = EstateGame(3, 6)
+        for (step in listOf(2, 4, 5)) {
+            g.earn()
+            g.roll(EstateMove(step))
+            g.invest()
+            g.finishTurn(REVIEW)
+            while (g.running) g.advance()
+        }
+        g.earn()
+        assertEquals(45, g.current.cash)
+        val q = g.preview(EstateMove(1))
+        assertTrue(q.buyout)
+        assertFalse(q.affordable)
+        assertTrue(q.message.contains("付租 14 元"))
+        assertTrue(q.message.contains("差 19 元"))
+        assertFalse(q.message.contains("可收购"))
+        g.roll(EstateMove(1))
+        assertEquals(31, g.current.cash)
+        assertTrue(g.details(q.index).contains("差 19 元"))
+        g.invest()
+        assertEquals(31, g.current.cash)
+        assertEquals(1, g.lots[q.index].owner)
+    }
+
+    @Test fun everyRaceHasAPlayableRouteIncludingBothFormerlyImpossibleDeals() {
+        for (stage in listOf(4, 11)) {
+            val seeds = (0L..63L).toList() + listOf(208L, 2951355L, Long.MIN_VALUE, Long.MAX_VALUE)
+            for (seed in seeds) {
+                var g = EstateGame(stage, seed).resume()
+                var answers = 0
+                while (g.result == OrbitResult.PLAYING) {
+                    assertTrue(++answers <= g.trip.turns)
+                    g.earn()
+                    if (seed == 208L || seed == 2951355L) g = g.resume()
+                    val plans = g.plans()
+                    val longest = plans.maxBy { it.steps }
+                    val shop = plans.filter { g.preview(it).let { q -> q.affordable && q.level == 0 } }
+                        .maxByOrNull { it.steps }
+                    val chooseShop = shop != null && g.shops(0) < 2 && shop.steps >= longest.steps - 1
+                    g.roll(if (chooseShop) requireNotNull(shop) else longest)
+                    if (g.phase == OFFER) g.invest()
+                    g.finishTurn(g.phase)
+                    while (g.running) g.skipComputer(g.active, g.round)
+                }
+                assertEquals("stage $stage seed $seed", OrbitResult.WON, g.result)
+                assertEquals(0, g.distanceLeft)
+                assertTrue(g.shops(0) >= 2)
+            }
+            println("Estate race $stage: ${seeds.size} legal finishes with both shops")
+        }
+    }
+
     @Test fun playEverySoloTripUsingOnlyPublicTurnActions() {
         for (stage in EstateTrips.all.indices.map { it + 1 }.filter { it != 17 }) {
             var wins = 0
+            var answers = 0
             for (seed in 0L..15L) {
                 var g = EstateGame(stage, seed)
                 var questions = 0
@@ -357,10 +471,12 @@ class EstateGameTest {
                     assertTrue(g.players.all { it.cash >= 0 })
                     assertTrue(questions <= g.turns)
                 }
-                assertEquals(g.turns, questions)
+                if (g.trip.goal == LEAD || g.result == OrbitResult.LOST) assertEquals(g.turns, questions)
+                else assertEquals(g.round, questions)
+                answers += questions
                 if (g.result == OrbitResult.WON) wins++
             }
-            println("Estate $stage: $wins/16 clears, ${EstateTrips.at(stage).turns} answers per match")
+            println("Estate $stage: $wins/16 clears, ${answers / 16.0} answers per match")
             assertTrue("Stage $stage was never cleared", wins > 0)
             if (stage <= 4) assertEquals(16, wins)
         }

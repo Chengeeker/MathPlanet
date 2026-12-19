@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -44,7 +46,7 @@ internal object PetWorld : OrbitWorld {
         "点地图选地点，再点挑战。答对一题得 3 能量，最多存 12。轻击和反击用 2，绝招用 4。出招后才轮到对手，答题时不用着急。",
         "剑印让每招多打 2 点，盾印让每次少受 2 点。经过星门去找首领，两枚印记能打开隐巢。走过 3、4、5 个地点分别得 1、2、3 星。",
         "点图鉴换星宠。水克火，火克木，木克岩，岩克雷，雷克风，风克水。克制时多打 3 点、少受 1 点，招式上会预告效果。",
-        "全队共用体力，每战回满。反击能挡 10 点，绝招用过后要隔一招。对手的第 7 回合起威力逐步提高，别只顾着防守。",
+        "全队共用体力，每战回满。对手重击时反击打 6 挡 10，平时打 2 挡 2。绝招隔一招才能再用。对手从第 7 回合起会越来越强。",
         "对手剩一半体力时可用 3 能量邀请它直接结伴。击败后也能邀请，首领必须先击败。新伙伴从幼年开始，出招获胜累积 3 点、8 点成长时进化。",
         "伙伴、成长和领队会一直保留。能量和两枚印记只在本次远征有效。"
     )
@@ -64,10 +66,16 @@ internal object PetWorld : OrbitWorld {
                     PetPanel(session, Modifier.fillMaxWidth().weight(1f))
                 }
             } else {
-                val width = (maxWidth * .37f).coerceIn(minOf(222.dp, maxWidth * .6f), 370.dp)
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    PetSceneContent(session, Modifier.weight(1f).fillMaxHeight())
-                    PetPanel(session, Modifier.width(width).fillMaxHeight())
+                // Increase the physical size of portraits, command targets and labels together.
+                // Only expand on a tall board, never on a short, ultrawide phone.
+                val zoom = minOf(maxWidth / 890.dp, maxHeight / 465.dp).coerceIn(1f, 1.45f)
+                val panel = (maxWidth / zoom * .38f).coerceIn(minOf(224.dp, maxWidth * .6f), 380.dp)
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density * zoom, density.fontScale)) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PetSceneContent(session, Modifier.weight(1f).fillMaxHeight())
+                        PetPanel(session, Modifier.width(panel).fillMaxHeight())
+                    }
                 }
             }
         }
@@ -106,6 +114,15 @@ private val pathInk = Color(0xFF17223F)
 private val bookBlue = Color(0xFF34486B)
 private val mint = Color(0xFF8BF0DB)
 
+/** Keep fixed battle cells readable without squeezing the sprites. The scrolling
+ * rules, collection and reward details retain the player's system text size. */
+@Composable
+internal fun PetBattleScale(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.35f)),
+        content = content)
+}
+
 @Composable
 private fun PetSceneContent(s: PetSession, modifier: Modifier) {
     val g = s.game
@@ -113,7 +130,7 @@ private fun PetSceneContent(s: PetSession, modifier: Modifier) {
         when {
             g.book != null -> PetBook(s)
             g.scene == PetScene.TRAIL -> PetMap(s)
-            else -> PetArena(s)
+            else -> PetBattleScale { PetArena(s) }
         }
     }
 }
@@ -124,9 +141,10 @@ private fun PetPanel(s: PetSession, modifier: Modifier) {
     val shape = RoundedCornerShape(17.dp)
     key(g.scene, g.selected, g.book, g.confirming) {
         Column(modifier.clip(shape).background(scrollTint).border(2.dp, StarGold, shape)
-            .orbitScroll(rememberScrollState(), light = true, innerPadding = true).padding(9.dp),
+            .orbitScroll(rememberScrollState(), light = true, innerPadding = true)
+            .padding(horizontal = 9.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
             when {
                 g.confirming -> {
                     val flee = g.scene == PetScene.DUEL
@@ -194,7 +212,7 @@ private fun PetMap(s: PetSession) {
                 }
             }
         } else {
-            val tokenSize = minOf(maxWidth * .225f, maxHeight * .48f - labelHeight, 112.dp).value.toInt().coerceAtLeast(48)
+            val tokenSize = minOf(maxWidth * .225f, maxHeight * .48f - labelHeight, 146.dp).value.toInt().coerceAtLeast(48)
             for (stop in PetStop.entries) {
                 val (x, y) = petStops[stop.ordinal]
                 PetMarker(s, stop, Modifier.align(Alignment.Center)
@@ -277,19 +295,37 @@ private fun PetTrailInfo(s: PetSession) {
             else "${g.target.type.title}系 · $known · 怕${g.target.type.weakAgainst.title}系")
     }
     PetLabel(reason ?: if (large) selected.perk.removePrefix("获得后") else selected.perk)
+    val summit = selected == PetStop.PEAK && reason == null
     GardenButton(when {
         cleared -> "已通过"
         reason != null -> "未解锁"
+        summit -> "挑战首领 · ${g.visited - 1} 星"
         else -> "挑战${selected.title}"
-    }, Modifier.fillMaxWidth(), enabled = reason == null && !cleared) {
+    }, Modifier.fillMaxWidth(), enabled = reason == null && !cleared,
+        subtitle = if (summit && g.visited < 4) "打赢就结束，想拿三星先走全图" else null) {
         s.change { enter(selected) }
     }
     GardenButton("图鉴与换宠", Modifier.fillMaxWidth(), primary = false,
-        subtitle = "领队  ${g.journal.name(g.active.id)} · ${g.active.type.title}系") {
+        subtitle = if (large) "${g.journal.name(g.active.id)}·${g.active.type.title}系"
+            else "领队  ${g.journal.name(g.active.id)} · ${g.active.type.title}系") {
         s.change { inspect(active.id) }
     }
-    PetLabel(if (g.energy == 0) "先答题攒能量。点地图可以换路线。" else "点地图看看其他路线。")
-    PetLabel(g.trail.route.goal)
+    PetLabel(if (g.energy == 0) "先答题攒能量，点地图换路线。" else "点地图看看其他路线。")
+    Column(Modifier.fillMaxWidth().background(Color(0xFFFFE3A5), RoundedCornerShape(12.dp)).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        PetLabel("已走 ${g.visited}/5 处 · 走完得三星")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(5) { index ->
+                Spacer(Modifier.weight(1f).height(7.dp).background(
+                    if (index < g.visited) Color(0xFF26775E) else Color(0xFFD4AB62), RoundedCornerShape(5.dp)))
+            }
+        }
+        PetLabel(g.trail.route.goal)
+    }
+    if (!hidden && !cleared && reason == null && g.strength <= 0) {
+        val ally = PetRoster.all.firstOrNull { it.type == g.target.type.weakAgainst && g.journal.knows(it.id) }
+        if (ally != null) PetLabel("图鉴里换上${g.journal.name(ally.id)}，每招多打 3 点。")
+    }
     if (g.trail.biome > 0) PetLabel(g.trail.weather)
 }
 

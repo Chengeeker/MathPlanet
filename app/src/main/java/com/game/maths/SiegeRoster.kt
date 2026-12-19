@@ -55,7 +55,7 @@ internal enum class SiegeCard(
 }
 
 internal enum class SiegeField(val title: String, val tip: String) {
-    LAWN("青石路", "两路相通，灯塔会攻击最靠近的对手。"),
+    LAWN("青石路", "两路共用一座塔，塔先打最近的对手。"),
     BREEZE("顺风路", "上路双方行进加快三成，下路速度正常。"),
     ARMOUR("晶石桥", "桥中央的晶石让双方受到的每次伤害减少 3 点。"),
     SLOW("浅水湾", "下路经过中央浅滩时，地面队员会减速。"),
@@ -76,6 +76,26 @@ internal fun siegeCards(key: String): List<SiegeCard> =
     key.map { char -> SiegeCard.entries.single { it.key == char } }
 
 internal object SiegeRoutes {
+    /** An in-progress v1 battle keeps its towers, script and wave interval on every resume.
+     * The stage number, deck keys, answer economy and collection are shared across both rulesets. */
+    fun forSave(stage: Int, version: Int): SiegeRoute {
+        val current = all[stage - 1]
+        if (version != 1) return current
+        return when (stage) {
+            1 -> current.copy(integrity = 260, opening = siegeCards("hhghbh"))
+            2 -> current.copy(integrity = 330, opening = siegeCards("hphgbh"))
+            3 -> current.copy(integrity = 375, opening = siegeCards("ppbgph"))
+            4 -> current.copy(integrity = 415, opening = siegeCards("gbghbp"))
+            5 -> current.copy(integrity = 460, opening = siegeCards("rbphgr"))
+            6 -> current.copy(opening = siegeCards("xhpbgfr"))
+            7 -> current.copy(integrity = 510, opening = siegeCards("hrbgip"))
+            10 -> current.copy(opening = siegeCards("pfhgdb"))
+            19 -> current.copy(interval = 90)
+            20 -> current.copy(interval = 109)
+            else -> current
+        }
+    }
+
     val all = buildList<SiegeRoute> {
         fun stage(name: String, field: SiegeField, tip: String, life: Int, seconds: Int,
                   gap: Int, deck: String, enemies: String) {
@@ -89,25 +109,25 @@ internal object SiegeRoutes {
                 region, size >= 18))
         }
         stage("灯塔第一课", SiegeField.LAWN, "先答题，再选队员点左边发兵。拆掉右塔，或倒计时结束时塔血领先。",
-            260, 80, 172, "hgbpm", "hhghbh")
+            395, 80, 172, "hgbpm", "hgbhhh")
         stage("空路突袭", SiegeField.BREEZE, "上路跑得快，防住第一波，再从空路冲锋。",
-            330, 85, 164, "hgbpm", "hphgbh")
+            420, 85, 164, "hgbpm", "hpgbhh")
         stage("三人小队", SiegeField.LAWN, "铃铛队成群来袭。试试新伙伴南瓜炮。",
-            375, 90, 158, "hgbfm", "ppbgph")
+            445, 90, 158, "hgbfm", "phbppg")
         stage("桥头堡", SiegeField.ARMOUR, "桥上受伤更轻，用护卫挡在羽弩手前面。",
-            415, 90, 153, "hgbpf", "gbghbp")
+            465, 90, 153, "hgbpf", "ggbhbp")
         stage("犀车演练", SiegeField.LAWN, "铁犀车只打塔，先用小队围攻它。",
-            460, 95, 151, "pgbfr", "rbphgr")
+            490, 95, 151, "pgbfr", "rgphbr")
         stage("巨轮滚滚", SiegeField.BREEZE, "巨轮将军能震地，站远一点再打。",
-            500, 100, 150, "hgbfr", "xhpbgfr")
+            500, 100, 150, "hgbfr", "xphhgbr")
         stage("冰灯迎客", SiegeField.SLOW, "浅滩会减慢下路地面队员，配合雪灯灵拖住快攻。",
-            510, 100, 148, "hgibr", "hrbgip")
+            525, 100, 148, "hgibr", "gibgrh")
         stage("鲸鼓合奏", SiegeField.LAWN, "鼓乐医会治疗同路伙伴，先派炉甲卫吸引火力。",
             540, 100, 142, "pgbdr", "gdbpri")
         stage("逆风急救", SiegeField.SLOW, "回旋风能把贴塔的对手推开，给防守争取时间。",
             550, 100, 139, "pgirw", "rhgrbp")
         stage("下路鼓点", SiegeField.RUSH, "下路出手快，派远程队员守住鼓点街。",
-            575, 100, 135, "hfbdr", "pfhgdb")
+            575, 100, 135, "hfbdr", "phfdgb")
         stage("护送铁犀", SiegeField.ARMOUR, "护盾只保护伙伴，等队员会合再施放。",
             595, 105, 132, "gfbrs", "bgrfpd")
         stage("潮歌来袭", SiegeField.SLOW, "鲸鼓船长会治疗附近同路伙伴，集中火力迎击。",
@@ -125,8 +145,8 @@ internal object SiegeRoutes {
         stage("雷云压境", SiegeField.BREEZE, "雷云舰长从空中来。远射要分开放，别挤在一起。",
             700, 115, 134, "gbifa", "zpbhlard")
         stage("双桥拉力赛", SiegeField.BOUNTY, "双路快攻，争夺两分钟。敌军会改变进攻方向。",
-            755, 120, 90, "hlbar", "rhpalgbfa")
+            755, 120, 100, "hlbar", "rhpalgbfa")
         stage("三将集结", SiegeField.BOUNTY, "三位首领轮番出击，保住我方灯塔。",
-            810, 130, 109, "gbfia", "xphybzrlap")
+            810, 130, 116, "gbfia", "xphybzrlap")
     }
 }

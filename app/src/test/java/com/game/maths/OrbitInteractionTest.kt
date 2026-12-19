@@ -1,0 +1,67 @@
+package com.game.maths
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class OrbitInteractionTest {
+    @Test fun labelsRespectShortLandscapeWithoutResizingTabletText() {
+        assertEquals(.9f, orbitLabelScale(640, 360, .9f), .001f)
+        assertEquals(1f, orbitLabelScale(640, 360, 1f), .001f)
+        assertEquals(1.18f, orbitLabelScale(640, 360, 2f), .001f)
+        assertEquals(1.10f, orbitLabelScale(720, 310, 2f), .001f)
+        assertEquals(1.25f, orbitLabelScale(915, 420, 1.5f), .001f)
+        assertEquals(1.50f, orbitLabelScale(1280, 800, 1.5f), .001f)
+    }
+
+    @Test fun consecutiveTapsCannotCrossFromAnAnswerIntoCombat() {
+        val guard = OrbitTapGuard()
+        assertFalse(guard.block("answer", 1000, 433f, 132f))
+        guard.released(1050)
+        assertTrue(guard.block("battle", 1260, 433f, 132f))
+        assertTrue(guard.block("battle", 1420, 437f, 125f))
+        assertFalse(guard.block("battle", 2010, 433f, 132f))
+        assertFalse(guard.block("battle", 2100, 433f, 132f))
+    }
+
+    @Test fun pressingAnotherControlAndRepeatedDigitsNeedNoDelay() {
+        val guard = OrbitTapGuard()
+        assertFalse(guard.block("board", 5, 40f, 70f))
+        assertFalse(guard.block("keypad", 105, 140f, 170f))
+        repeat(3) { assertFalse(guard.block("keypad", 140L + 30L * it, 140f, 170f)) }
+        guard.released(700)
+        assertTrue(guard.block("board", 840, 140f, 169f))
+        assertFalse(guard.block("board", 910, 140f, 216f))
+    }
+
+    @Test fun crossingFromPauseToRestartOrSellingMustNotSpendTwice() {
+        for ((from, to) in listOf("pause" to "restart", "sale" to "confirm", "depart" to "buy")) {
+            val guard = OrbitTapGuard()
+            assertFalse(guard.block(from, 40, 204f, 258f))
+            assertTrue(guard.block(to, 447, 206f, 260f))
+            assertFalse(guard.block(to, 470, 430f, 260f))
+        }
+    }
+
+    @Test fun gridUsesLargeScreensAndPreservesPhoneTargets() {
+        for (count in listOf(16, 18, 20, 24)) {
+            val grid = orbitGridPlan(count, 808, 644, 1f, expanded = true, bonus = false)
+            val rows = (count + grid.columns - 1) / grid.columns
+            val height = rows * grid.heightDp + (rows - 1) * grid.gapDp
+            assertTrue(height in 630..644)
+            assertTrue(grid.showRegion)
+        }
+        assertFalse(orbitRoomy(940, 320))
+        assertTrue(orbitRoomy(1024, 700))
+        for (width in listOf(185, 312, 397, 480, 600, 810, 1120)) {
+            for (scale in listOf(1f, 1.25f, 1.5f, 2f)) {
+                val short = orbitGridPlan(18, width, 195, scale, expanded = false, bonus = false)
+                assertTrue(short.heightDp >= 48)
+                assertTrue((width - (short.columns - 1) * short.gapDp) / short.columns >= 120)
+                assertFalse(short.showRegion)
+            }
+        }
+        val single = orbitGridPlan(1, 808, 644, 1f, expanded = true, bonus = true)
+        assertEquals(1, single.columns)
+        assertTrue(single.heightDp in 180..340)
+    }
+}

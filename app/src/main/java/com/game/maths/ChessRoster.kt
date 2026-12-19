@@ -30,6 +30,7 @@ internal enum class ChessBeast(
     DRAGON('v', "风暴龙王", ChessClan.ROYAL, 0, 196, 20, "龙卷", "每三拍卷起后排全体。后排空了就改打前排。");
 
     val royal get() = clan == ChessClan.ROYAL
+    fun healingBlocked(ground: ChessGround) = ground == ChessGround.ECLIPSE && (this == DEER || this == BAT)
 }
 
 internal data class ChessPiece(val beast: ChessBeast, val stars: Int = 1) {

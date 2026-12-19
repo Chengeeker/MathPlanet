@@ -106,6 +106,97 @@ class BeaconGameTest {
         assertArrayEquals(before, g.bytes())
     }
 
+    @Test fun anUnpaidPreviewKeepsThePadEmptyAndGivesActionableFeedback() {
+        val g = BeaconGame(1, 8)
+        g.choose(ARROW)
+        g.tap(g.map.path.first())
+        assertTrue(g.hint.contains("道路"))
+        g.tap(1)
+        assertTrue(g.hint.contains("障碍"))
+        g.tap(10)
+        assertTrue(g.hint.contains("差 2"))
+        assertEquals(10, g.preview)
+        g.earn()
+        assertTrue(g.hint.contains("再点"))
+        g.launch()
+        assertFalse(g.running)
+        assertEquals(6, g.battle.crystals)
+        assertTrue(g.battle.towers.isEmpty())
+        g.tap(10)
+        g.tap(10)
+        assertEquals(1, g.battle.towers.size)
+        assertEquals(2, g.battle.crystals)
+        assertEquals(10, g.towerCell)
+        assertTrue(g.cancel())
+        g.launch()
+        g.launch()
+        assertTrue(g.battle.live)
+        assertFalse(g.doubleSpeed)
+    }
+
+    @Test fun oneAnswerPerWaveCanFundASuccessfulUpgradeButNotAnIdleSingleArrow() {
+        for ((stage, pad) in listOf(1 to 10, 2 to 19)) {
+            for (seed in 0L..15L) {
+                // D2 and F3 were former single-tower wins. Test the same
+                // setup with no further action, one upgrade or a second tower.
+                for (plan in 0..(if (stage == 1) 2 else 1)) {
+                    val g = BeaconGame(stage, seed)
+                    val run = OrbitSession(g, BattleRandom(seed + 4))
+                    val settings = GameSettings()
+                    while (g.result == OrbitResult.PLAYING) {
+                        val wave = g.battle.wave
+                        val now = wave * 20_000L
+                        assertTrue(run.open(settings, now))
+                        val q = run.pending!!
+                        assertEquals(AttemptOutcome.CORRECT, run.answer(q, q.problem.answer.toDouble(), now + 1000))
+                        if (wave == 1) g.build(ARROW, pad)
+                        if (wave == 2) {
+                            assertTrue(g.hint.contains("升级"))
+                            if (plan == 1) {
+                                g.tap(pad)
+                                g.upgrade(pad, 1)
+                                assertEquals(2, g.tower!!.level)
+                                g.cancel()
+                            } else if (plan == 2) g.build(ARROW, 15)
+                        }
+                        g.launch()
+                        assertTrue(g.battle.live)
+                        var ticks = 0
+                        while (g.running) {
+                            g.advance()
+                            assertTrue(++ticks < 1500)
+                        }
+                        if (stage == 1 && wave == 1) {
+                            assertEquals(3, g.battle.crystals)
+                            assertTrue(g.hint.contains("晶石 +1"))
+                        }
+                    }
+                    assertEquals(3, run.answered)
+                    assertEquals("stage $stage seed $seed plan $plan",
+                        if (plan == 0) OrbitResult.LOST else OrbitResult.WON, g.result)
+                    if (plan != 0) assertEquals(g.map.hearts, g.battle.lives)
+                }
+            }
+            println("Beacon $stage: 16/16 one-upgrade wins, 0/16 idle single-arrow wins")
+        }
+    }
+
+    @Test fun legacyOpeningResumesWithTheSameWaveTimingsAndExistingHealth() {
+        for (stage in 1..2) {
+            val g = BeaconGame(stage, 50, originalOpening = true)
+            g.earn()
+            g.build(ARROW, if (stage == 1) 10 else 19)
+            g.launch()
+            repeat(12) { g.advance() }
+            val restored = g.resume()
+            assertSame(BeaconStages.originalOpening[stage - 1], restored.map)
+            assertNotSame(BeaconGame(stage, 50).map, restored.map)
+            repeat(400) { g.advance(); restored.advance() }
+            assertArrayEquals(g.bytes(), restored.bytes())
+            assertEquals(2, restored.battle.wave)
+        }
+    }
+
     @Test fun salvagePausesForGuidePersistsItsProgressAndAwardsTheDropExactlyOnce() {
         var g = BeaconGame(1, 17)
         g.earn()

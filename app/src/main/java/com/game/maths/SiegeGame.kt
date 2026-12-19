@@ -1,9 +1,9 @@
 package com.game.maths
 
 internal class SiegeGame(
-    override val stage: Int, seed: Long, profile: String = ""
+    override val stage: Int, seed: Long, profile: String = "", private val version: Int = 2
 ) : OrbitGame {
-    val route = SiegeRoutes.all[stage - 1]
+    val route = SiegeRoutes.forSave(stage, version)
     val available = SiegeCard.entries.filter { it.unlock in 1..stage }
     val battle = SiegeBattle(route, seed)
     var deck = route.suggested
@@ -39,7 +39,8 @@ internal class SiegeGame(
     override val idleLabel get() = when {
         result != OrbitResult.PLAYING -> "本局结束"
         album -> "查看卡牌"
-        energy > 8 -> "能量充足"
+        energy == 12 -> "能量已满"
+        energy > 8 -> "能量将满"
         else -> "${remaining}秒补给"
     }
     override val score get() = if (result == OrbitResult.WON) {
@@ -54,8 +55,10 @@ internal class SiegeGame(
     }
 
     val hint: String get() {
-        if (note.isNotEmpty() && battle.ticks < noticeUntil) return note
         val card = active
+        // A moving target can arrive, die or leave a spell's range during the feedback window.
+        if (note.isNotEmpty() && battle.ticks < noticeUntil &&
+            (card == null || !card.spell || battle.hasTarget(card))) return note
         return when {
             card != null && card.spell && !started -> "先派一名队员开战，之后再施法"
             card != null && card.energy > energy -> {
@@ -64,10 +67,9 @@ internal class SiegeGame(
                 else "还差 $need 能量 · ${remaining} 秒后可答题"
             }
             card != null && cooling(card) > 0 -> "${card.title} · 再等 ${siegeSeconds(cooling(card))} 秒"
-            card == SiegeCard.WARD && battle.units.none { !it.foe && it.ward <= battle.ticks } ->
-                "没有需要护盾的伙伴 · 再点卡牌取消"
+            card == SiegeCard.WARD && !battle.hasTarget(card) -> "暂无可保护的伙伴 · 再点取消"
             card == SiegeCard.WARD -> "点我方队员所在格，保护附近伙伴"
-            card != null && card.spell && battle.units.none { it.foe } ->
+            card != null && card.spell && !battle.hasTarget(card) ->
                 "等对手出现，或再点卡牌取消"
             card != null && card.spell -> "点对手附近亮格 · 不伤塔"
             card != null && !battle.room(card) -> "我方队伍已满 · 稍后再派"
@@ -88,6 +90,8 @@ internal class SiegeGame(
     }
 
     fun cooling(card: SiegeCard) = (cooldowns[card.ordinal] - battle.ticks).coerceAtLeast(0)
+    fun ready(card: SiegeCard) = !album && result == OrbitResult.PLAYING && energy >= card.energy &&
+        cooling(card) == 0 && if (card.spell) started && battle.hasTarget(card) else battle.room(card)
     fun discovered(card: SiegeCard) = card in discoveries
     val collectionSize get() = discoveries.size
     val favouriteReady get() = deckError(favourite) == null
@@ -95,7 +99,7 @@ internal class SiegeGame(
 
     private fun message(value: String) {
         note = value
-        noticeUntil = battle.ticks + 48
+        noticeUntil = battle.ticks + NOTICE_TICKS
     }
 
     override fun earn() {
@@ -133,6 +137,8 @@ internal class SiegeGame(
     fun play(lane: Int, column: Int, expected: SiegeCard? = active) {
         if (album || result != OrbitResult.PLAYING || active != expected) return
         val card = active
+        // A second tap on the same tile should not replace the just-shown spending receipt.
+        if (card == null && started && note.isNotEmpty() && noticeUntil - battle.ticks > NOTICE_TICKS - 7) return
         note = ""
         if (card == null) {
             message(if (energy < 2 && charges > 0) "先答题得能量，再选下方卡牌" else "先选下方卡牌，再点路线")
@@ -140,12 +146,10 @@ internal class SiegeGame(
         }
         if (card.energy > energy || cooling(card) > 0 || !started && card.spell) return
         if (!battle.place(card, lane, column)) {
-            message(when {
-                card == SiegeCard.WARD -> "这里没有需要护盾的伙伴"
-                card.spell -> "这里没有对手 · 选亮格或取消"
-                !battle.room(card) -> "队伍已满 · 稍后再派"
-                else -> "只能放在河的左边 · 不扣能量"
-            })
+            // If no tile is valid, keep the live hint. Don't pin a warning after a
+            // new target arrives or a full squad opens up a spot.
+            if (ready(card)) message(if (card.spell) "没扣能量 · 请点亮格施法"
+                else "只能放在河的左边 · 不扣能量")
             return
         }
         if (!started) {
@@ -209,7 +213,7 @@ internal class SiegeGame(
     }
 
     override fun save(out: BattleWriter) = with(out) {
-        writeInt(1)
+        writeInt(version)
         writeInt(stage)
         items(deck) { enum(it) }
         writeInt(pick)
@@ -226,9 +230,12 @@ internal class SiegeGame(
     }
 
     companion object {
+        private const val NOTICE_TICKS = 48
+
         fun load(stage: Int, input: BattleReader): SiegeGame {
-            require(input.readInt() == 1 && input.readInt() == stage)
-            return SiegeGame(stage, 0).apply {
+            val version = input.readInt()
+            require(version in 1..2 && input.readInt() == stage)
+            return SiegeGame(stage, 0, version = version).apply {
                 deck = input.items { enum<SiegeCard>() }
                 require(deckError(deck) == null)
                 pick = input.readInt()
@@ -242,6 +249,7 @@ internal class SiegeGame(
                 savedTimers.forEachIndexed { i, value -> cooldowns[i] = value }
                 mergeProfile(input.readUTF())
                 note = input.readUTF()
+                if (version == 1 && (note.startsWith("这里没有") || note.startsWith("队伍已满"))) note = ""
                 noticeUntil = input.readInt()
                 battle.restore(input)
                 require(pick in -1..4 && energy in 0..12 && charges in 0..3)

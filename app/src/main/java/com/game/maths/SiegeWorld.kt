@@ -70,44 +70,49 @@ private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val stacked = maxWidth < 470.dp
         val font = with(LocalDensity.current) { 18.sp.toDp() }
-        val header = maxOf(22.dp, font * 1.20f)
-        val footer = maxOf(22.dp, font * 1.20f)
-        val deck = maxOf((maxHeight * .22f).coerceIn(54.dp, 88.dp), font * 2.1f + 14.dp)
-        val field = maxOf(100.dp, maxHeight - header - footer -
-            (if (stacked) deck * 2 + 6.dp else deck) - 8.dp)
-        val total = field + header + footer + (if (stacked) deck * 2 + 6.dp else deck) + 8.dp
-        val scroll = if (total > maxHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier
+        val tablet = maxWidth >= 840.dp && maxHeight >= 410.dp
+        val header = maxOf(if (tablet) 36.dp else 22.dp, font * 1.20f)
+        val footer = maxOf(if (tablet) 34.dp else 22.dp, font * 1.20f)
+        val deck = if (tablet) (maxHeight * .18f).coerceIn(94.dp, 135.dp)
+            else maxOf((maxHeight * .22f).coerceIn(54.dp, 88.dp), font * 2.1f + 14.dp)
+        val brief = if (tablet && maxHeight >= 490.dp) maxOf(64.dp, font * 2.35f) else 0.dp
+        val reserve = header + footer + (if (stacked) deck * 2 + 2.dp else deck) +
+            (if (brief > 0.dp) brief + 2.dp else 0.dp) + 8.dp
+        val field = maxOf(100.dp, maxHeight - reserve)
+        val scroll = if (maxHeight < reserve + 100.dp) Modifier.verticalScroll(rememberScrollState()) else Modifier
+        val type = if (tablet) 19 else 14
         Column(Modifier.fillMaxSize().then(scroll).padding(horizontal = 5.dp, vertical = 1.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth().height(header), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SiegeHp(home, game.route.integrity, false, Modifier.weight(1f))
+                SiegeHp(home, game.route.integrity, false, Modifier.weight(1f), type)
                 Box(Modifier.weight(1.4f), contentAlignment = Alignment.Center) {
-                    OrbitFit(forecast, color = if (imminent) siegeFoe else StarGold, max = 14)
+                    OrbitFit(forecast, color = if (imminent) siegeFoe else StarGold, max = type)
                 }
-                SiegeHp(rival, game.route.integrity, true, Modifier.weight(1f))
+                SiegeHp(rival, game.route.integrity, true, Modifier.weight(1f), type)
             }
             SiegeRoad(game, controls, Modifier.height(field).fillMaxWidth())
+            if (brief > 0.dp) SiegeBrief(game, game.active, game.battle.ticks, Modifier.fillMaxWidth().height(brief))
             Row(Modifier.fillMaxWidth().height(footer), verticalAlignment = Alignment.CenterVertically) {
                 val minLabel = if (LocalDensity.current.fontScale > 1.5f) 10 else 11
-                OrbitFit(info, Modifier.weight(2f), Color.White, max = 14, min = minLabel)
+                OrbitFit(info, Modifier.weight(2f), Color.White, max = type, min = minLabel)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    OrbitFit(supply, color = supplyColor, max = 13, min = minLabel)
+                    OrbitFit(supply, color = supplyColor, max = type - 1, min = minLabel)
                 }
             }
-            SiegeHand(game, controls, deck, stacked)
+            SiegeHand(game, controls, deck, stacked, tablet)
         }
     }
     if (game.album && !controls.paused) SiegeAlbum(game, controls)
 }
 
 @Composable
-private fun SiegeHp(current: Int, total: Int, foe: Boolean, modifier: Modifier) {
+private fun SiegeHp(current: Int, total: Int, foe: Boolean, modifier: Modifier, type: Int) {
     val team = if (foe) siegeFoe else OrbitAqua
     val name = if (foe) "对方" else "我方"
     Column(modifier, horizontalAlignment = if (foe) Alignment.End else Alignment.Start) {
         // Reserve the meter before sizing the text, even with 200% system type.
-        OrbitFit("$name $current/$total", Modifier.weight(1f, fill = false), color = team, max = 14)
+        OrbitFit("$name $current/$total", Modifier.weight(1f, fill = false), color = team, max = type)
         Box(Modifier.fillMaxWidth().height(4.dp).clip(siegeTile).background(OrbitPanel)) {
             Box(Modifier.fillMaxWidth(current.toFloat() / total).fillMaxHeight().background(team))
         }
@@ -115,22 +120,55 @@ private fun SiegeHp(current: Int, total: Int, foe: Boolean, modifier: Modifier) 
 }
 
 @Composable
-private fun SiegeHand(game: SiegeGame, controls: OrbitControls, height: Dp, stacked: Boolean) {
+private fun SiegeBrief(game: SiegeGame, selected: SiegeCard?, ticks: Int, modifier: Modifier) {
+    val order = game.next.takeIf { it.at in ticks until game.route.seconds * 20 }
+    val card = selected ?: order?.card
+    val title = when {
+        selected != null -> "我方 · ${selected.title} · ${selected.summary}"
+        order != null -> "来敌 · ${order.card.title} · ${order.card.summary}"
+        else -> game.route.field.title
+    }
+    Row(modifier.clip(siegeTile).background(OrbitPanel).padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (card != null) Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) {
+            drawSiegeCard(card, center, size.minDimension, selected == null)
+        }
+        Column(Modifier.weight(2.55f)) {
+            OrbitFit(title, Modifier.weight(1f, fill = false),
+                if (selected == null && order != null) siegeFoe else StarGold, max = 18)
+            val detail = card?.detail ?: game.route.field.tip
+            val short = if (LocalDensity.current.fontScale >= 1.45f) detail.substringBefore('。') else detail
+            OrbitFit(short, Modifier.weight(1f, fill = false), max = 16, min = 10)
+        }
+        Column(Modifier.weight(1f)) {
+            for (lane in 0..1) {
+                val friends = game.battle.units.count { !it.foe && it.lane == lane }
+                val foes = game.battle.units.count { it.foe && it.lane == lane }
+                OrbitFit("${siegeRoad(lane)} · 我方 $friends 人 · 对方 $foes 人", Modifier.weight(1f, fill = false),
+                    color = if (foes > friends) siegeFoe else OrbitAqua, max = 16, min = 10)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SiegeHand(game: SiegeGame, controls: OrbitControls, height: Dp, stacked: Boolean, tablet: Boolean) {
     val slots = (0..5).chunked(if (stacked) 3 else 6)
     slots.forEach { row ->
-        Row(Modifier.fillMaxWidth().height(height), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Row(Modifier.fillMaxWidth().height(height), horizontalArrangement = Arrangement.spacedBy(if (tablet) 8.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             row.forEach { i ->
                 if (i == 5) {
-                    GardenButton(if (game.started || game.available.size == 5) "图鉴" else "配卡", Modifier.widthIn(min = 62.dp),
+                    GardenButton(if (game.started || game.available.size == 5) "图鉴" else "配卡",
+                        Modifier.widthIn(min = if (tablet) 96.dp else 62.dp).heightIn(min = if (tablet) 62.dp else 48.dp),
                         primary = false) { controls.change { game.openAlbum() } }
                 } else {
                     val card = game.deck[i]
                     val remaining = siegeSeconds(game.cooling(card))
                     val selected = game.pick == i
-                    val ok = game.energy >= card.energy && remaining == 0 && (!card.spell || game.started)
+                    val ok = game.ready(card)
                     SiegeHandCard(card, remaining, selected, ok, Modifier.weight(1f).fillMaxHeight()) {
-                        controls.change { game.select(i) }
+                        if (game.deck[i] == card) controls.change { game.select(i) }
                     }
                 }
             }
@@ -145,29 +183,40 @@ private fun SiegeHandCard(
 ) {
     val bg = when { active -> StarGold; ready -> OrbitPanel; else -> SpaceInk }
     val fg = if (active) SpaceInk else if (ready) Color.White else OrbitPale
-    val accent = if (active) SpaceInk else if (remaining > 0) siegeFoe else StarGold
+    val accent = if (active) SpaceInk else StarGold
     val rim = when { active -> siegeCream; ready -> OrbitAqua; else -> OrbitPale.copy(.33f) }
     BoxWithConstraints(modifier.clip(siegeTile).background(bg).border(if (active) 2.dp else 1.dp, rim, siegeTile)
         .semantics { selected = active }
         .clickable(role = Role.Button, onClickLabel = if (active) "取消选择" else "选这张牌", onClick = action)
         .padding(horizontal = 4.dp, vertical = 2.dp)) {
-        val time = if (remaining > 0) "${remaining}秒" else "${card.energy}点"
+        val price = "${card.energy}点"
         val name = if (active) "✓ ${card.title}" else card.title
+        val roomy = maxWidth >= 125.dp && maxHeight >= 86.dp
         val portrait: @Composable (Modifier) -> Unit = { m ->
-            Canvas(m) { drawSiegeCard(card, center, size.minDimension) }
+            Box(m, contentAlignment = Alignment.Center) {
+                Canvas(Modifier.matchParentSize()) { drawSiegeCard(card, center, size.minDimension) }
+                if (remaining > 0) {
+                    // Cost and title stay put while the countdown covers only the illustration.
+                    Box(Modifier.clip(siegeTile).background(SpaceInk.copy(.91f)).padding(horizontal = 2.dp),
+                        contentAlignment = Alignment.Center) {
+                        OrbitFit("${remaining}秒", color = siegeFoe, max = if (roomy) 17 else 13, min = 9)
+                    }
+                }
+            }
         }
         val minimum = with(LocalDensity.current) { 11.sp.toDp() }
         val tagFits = maxHeight >= maxOf(66.dp, minimum * 4.6f)
         val timeWidth = maxWidth * .55f
         // Reserve enough width for the check mark AND the full selected name.
         // The compact layout puts the illustration and cost over the title.
-        if (maxWidth >= maxOf(92.dp, minimum * 7.2f)) {
+        if (maxWidth >= maxOf(92.dp, minimum * 7.8f)) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 portrait(Modifier.fillMaxWidth(.42f).fillMaxHeight())
                 Column(Modifier.weight(1f)) {
-                    OrbitFit(name, color = fg, max = 14)
-                    OrbitFit(time, color = accent, max = 14)
-                    if (tagFits) OrbitFit(card.tag, color = fg, max = 12)
+                    OrbitFit(name, Modifier.weight(1f, fill = false), color = fg, max = if (roomy) 19 else 14)
+                    OrbitFit(price, Modifier.weight(1f, fill = false), color = accent, max = if (roomy) 18 else 14)
+                    if (tagFits) OrbitFit(if (roomy) card.summary else card.tag,
+                        Modifier.weight(1f, fill = false), color = fg, max = if (roomy) 15 else 12)
                 }
             }
         } else {
@@ -175,9 +224,9 @@ private fun SiegeHandCard(
                 Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center) {
                     portrait(Modifier.weight(1f).fillMaxHeight())
-                    OrbitFit(time, Modifier.widthIn(max = timeWidth), accent, max = 13)
+                    OrbitFit(price, Modifier.widthIn(max = timeWidth), accent, max = 13, min = 9)
                 }
-                OrbitFit(name, color = fg, max = 13)
+                OrbitFit(name, color = fg, max = 13, min = 9)
             }
         }
     }
@@ -193,6 +242,8 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
     fun close() { controls.change { game.cancel() } }
     fun review(item: SiegeCard) {
         candidate = item
+        val equipped = game.deck.indexOf(item)
+        if (equipped >= 0) slot = equipped
         receipt = ""
         controls.audio.tap()
     }
@@ -269,12 +320,18 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
                         Column(Modifier.weight(1f)) {
                             Text("${selectedCard.title} · ${selectedCard.summary}", color = SpaceInk, fontSize = 16.sp,
                                 fontWeight = FontWeight.Black, lineHeight = 21.sp)
-                            val metrics = if (selectedCard.spell) "消耗 ${selectedCard.energy} 能量"
-                            else "生命 ${selectedCard.hp} · 攻击 ${selectedCard.power}"
-                            Text(metrics, color = OrbitPanel, fontSize = 13.sp, lineHeight = 18.sp)
+                            val metrics = buildList {
+                                if (!selectedCard.spell) add("生命 ${selectedCard.hp} · 攻击 ${selectedCard.power}")
+                                if (!selectedCard.boss) add("消耗 ${selectedCard.energy} 能量 · 冷却 ${selectedCard.cooldown / 20.0} 秒")
+                            }.joinToString("\n")
+                            OrbitReadingText {
+                                Text(metrics, color = OrbitPanel, fontSize = 13.sp, lineHeight = 18.sp)
+                            }
                         }
                     }
-                    Text(selectedCard.detail, color = SpaceInk, fontSize = 14.sp, lineHeight = 20.sp)
+                    OrbitReadingText {
+                        Text(selectedCard.detail, color = SpaceInk, fontSize = 14.sp, lineHeight = 20.sp)
+                    }
                     if (edit) {
                         Text("要替换的卡位 · ${gameDeck[slot].title}", fontSize = 14.sp, lineHeight = 18.sp,
                             color = SpaceInk, fontWeight = FontWeight.Bold)
@@ -289,6 +346,7 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
                                     }.clickable(role = Role.Button) {
                                         controls.audio.tap()
                                         slot = index
+                                        if (candidate in gameDeck) candidate = card
                                         receipt = ""
                                     }) { drawSiegeCard(card, center, size.minDimension) }
                             }
@@ -323,8 +381,10 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
                             }
                         }
                     }
-                    Text("${game.route.field.title} · ${game.route.field.tip}\n${game.route.tip}",
-                        color = OrbitPanel, lineHeight = 20.sp, fontSize = 14.sp)
+                    OrbitReadingText {
+                        Text("${game.route.field.title} · ${game.route.field.tip}\n${game.route.tip}",
+                            color = OrbitPanel, lineHeight = 20.sp, fontSize = 14.sp)
+                    }
                 }
             }
 

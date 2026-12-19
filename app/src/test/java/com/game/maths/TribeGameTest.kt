@@ -30,11 +30,19 @@ class TribeGameTest {
         assertEquals(0, assigned)
     }
 
-    private fun TribeGame.voyageWithCounters(): Int {
+    private fun TribeGame.voyageWithCounters(shieldsOnly: Boolean = false): Int {
         var questions = 0
-        if (!canSail) {
+        var earned = 0
+        fun replenish() {
+            assertNotNull(reward)
+            val gain = gainFlag
+            assertTrue(gain in 1..harvest)
+            earned += gain
             earn()
             questions++
+        }
+        if (!canSail) {
+            replenish()
             pick(0)
             preview(TribeBuilding.TOWER)
             construct(TribeBuilding.TOWER)
@@ -50,15 +58,13 @@ class TribeGameTest {
                 while (team(r).isEmpty() || hp(r) > strength(r)) {
                     assertTrue("${voyage.title} wave $index row $r: ${strength(r)} / ${hp(r)}",
                         team(r).size < TribeGame.SQUADS)
-                    if (flags == 0) {
-                        assertNotNull(reward)
-                        earn()
-                        questions++
-                    }
+                    if (flags == 0) replenish()
                     val count = team(r).size
-                    add(r, foe.counter)
+                    add(r, if (shieldsOnly) TribeUnit.SHIELD else foe.counter)
                     assertEquals(count + 1, team(r).size)
                 }
+                assertFalse(needsSquad(r))
+                assertTrue(covered(r))
             }
             assertTrue(canLaunch)
             assertTrue(atRisk.isEmpty())
@@ -71,9 +77,11 @@ class TribeGameTest {
             }
         }
         assertEquals(OrbitResult.WON, result)
-        assertEquals(used, questions)
+        assertEquals(used + flags, earned)
         assertTrue(score in 2..3)
-        assertTrue(questions in voyage.waves.sumOf { it.busiest }..27)
+        assertTrue(used in voyage.waves.sumOf { it.busiest }..27)
+        assertTrue(questions in 1..used)
+        assertTrue(questions <= if (harvest == 1) 9 * voyage.waves.size else 5 * voyage.waves.size)
         return questions
     }
 
@@ -89,6 +97,10 @@ class TribeGameTest {
             val continued = campaign.voyageWithCounters()
             profile = campaign.profile()
             assertTrue(continued <= answers)
+            if (stage == 20) {
+                assertEquals(15, answers)
+                assertEquals(27, fresh.used)
+            }
             sample += "$stage=$continued/$answers"
         }
         println("TRIBE 20/20 intact voyages, carried island / fresh island answers: " + sample.joinToString(" "))
@@ -154,11 +166,15 @@ class TribeGameTest {
             val game = TribeGame(stage, 78L, profile)
             val answers = game.voyageWithCounters()
             assertEquals("star target $stage", 3, game.score)
-            assertEquals(0, game.flags)
+            assertTrue(game.flags in 0 until game.harvest)
             answers
         }
-        assertEquals(16, counts.last())
+        assertEquals(8, counts.last())
         assertEquals(18, TribeVoyage.campaign.last().thrifty)
+        val allShields = TribeGame(20, 78L, profile)
+        allShields.voyageWithCounters(shieldsOnly = true)
+        assertEquals(21, allShields.used)
+        assertEquals(2, allShields.score)
         println("TRIBE 20/20 three-star voyages with trained squads: " + counts.joinToString(" "))
     }
 
@@ -302,28 +318,110 @@ class TribeGameTest {
         g.add(2, TribeUnit.SHIELD)
         assertEquals(0, g.assigned)
         g.add(1, TribeUnit.SHIELD)
+        assertTrue(g.nextExceedsBudget(1))
+        assertEquals(2, g.minimumFlags)
         g.add(1, TribeUnit.ARCHER)
-        assertEquals(14, g.strength(1))
+        assertEquals(3, g.minimumFlags)
+        assertEquals(17, g.strength(1))
+        assertEquals(3, g.combo(1, 1, TribeUnit.ARCHER))
         g.withdraw(1, 0)
         assertEquals(7, g.strength(1))
+        assertFalse(g.nextExceedsBudget(1))
+        assertEquals(2, g.minimumFlags)
         g.add(1, TribeUnit.ARCHER)
         g.add(1, TribeUnit.ARCHER)
         g.add(1, TribeUnit.SHIELD)
-        assertEquals(3, g.assigned)
-        assertEquals(6, g.flags)
+        assertEquals(1, g.assigned)
+        assertEquals(8, g.flags)
         g.earn()
-        assertEquals(6, g.flags)
+        assertEquals(8, g.flags)
         g.launch()
         assertFalse(g.running)
         assertEquals(2, g.lane)
         g.withdraw(1, 0)
-        assertEquals(6, g.flags)
+        assertEquals(8, g.flags)
         g.add(2, TribeUnit.SHIELD)
         g.launch()
         assertTrue(g.running)
         g.runBattle()
         assertEquals(OrbitResult.WON, g.result)
-        assertEquals(2, g.score)
+        assertEquals(3, g.score)
+    }
+
+    @Test fun firstShieldEndsRecruitmentEvenAfterResumeAndWithdrawRestoresIt() {
+        val first = TribeGame(1, 5L, "")
+        repeat(2) { first.earn() }
+        first.locate(TribeBuilding.TOWER)
+        first.construct(TribeBuilding.TOWER)
+        first.show(TribePage.PLAN)
+        first.add(0, TribeUnit.SHIELD)
+        val g = first.resume()
+        assertEquals(11, g.strength(0))
+        assertTrue(g.covered(0))
+        assertFalse(g.needsSquad(0))
+        assertEquals(g.voyage.thrifty, g.committed)
+        val before = g.bytes()
+        for (unit in TribeUnit.entries) g.add(0, unit)
+        assertArrayEquals(before, g.bytes())
+        g.withdraw(0, 0)
+        assertEquals(2, g.flags)
+        assertTrue(g.needsSquad(0))
+        g.add(0, TribeUnit.SHIELD)
+        g.launch()
+        g.runBattle()
+        assertEquals(1, g.used)
+        assertEquals(3, g.score)
+    }
+
+    @Test fun twoFlagsNeverOverflowOrDuplicateAndWeakRepeatsCanBeReplaced() {
+        val g = TribeGame(20, 12L, "")
+        assertEquals(2, g.gainFlag)
+        g.earn()
+        assertEquals(TribeCost(5, 5), g.stock)
+        assertEquals(2, g.flags)
+        g.locate(TribeBuilding.MILL)
+        g.construct(TribeBuilding.MILL)
+        assertEquals(TribeCost(6, 4), g.collection)
+        g.show(TribePage.PLAN)
+        repeat(3) { g.earn() }
+        g.add(0, TribeUnit.ARCHER)
+        assertEquals(-2, g.combo(0, 1, TribeUnit.ARCHER))
+        assertEquals(3, g.combo(0, 1, TribeUnit.RAM))
+        assertEquals(1, g.gainFlag)
+        g.earn()
+        assertEquals(0, g.gainFlag)
+        repeat(4) { g.add(0, TribeUnit.ARCHER) }
+        assertFalse(g.needsSquad(0))
+        assertFalse(g.covered(0))
+        assertEquals(5, g.strength(0))
+        assertEquals(3, g.assigned)
+        assertEquals(6, g.flags)
+        val stored = g.resume()
+        repeat(3) { stored.withdraw(0, 0) }
+        assertEquals(9, stored.flags)
+        repeat(3) { stored.add(0, TribeUnit.RAM) }
+        assertEquals(21, stored.strength(0))
+        assertTrue(stored.covered(0))
+        assertEquals(9, stored.flags + stored.assigned)
+    }
+
+    @Test fun oldCommittedSortieFinishesWithItsOriginalStrength() {
+        val g = TribeGame(2, 23L, "")
+        repeat(3) { g.earn() }
+        g.show(TribePage.PLAN)
+        g.add(1, TribeUnit.SHIELD)
+        g.add(1, TribeUnit.ARCHER)
+        g.mark(2)
+        g.add(2, TribeUnit.SHIELD)
+        assertTrue(g.overBudget)
+        assertEquals(17, g.strength(1))
+        g.launch()
+        val checkpoint = g.bytes().also { it[0] = 1 }
+        val old = TribeGame.load(2, BattleReader(ByteArrayInputStream(checkpoint))).resume()
+        assertEquals(14, old.strength(1))
+        old.runBattle()
+        assertEquals(2, old.score)
+        assertEquals(2, old.bytes().first().toInt())
     }
 
     @Test fun oneUnderpoweredCoastCanBeReinforcedWithoutReplayingItsNeighbor() {

@@ -92,6 +92,8 @@ class PetGameTest {
         assertEquals(PetRoster.all.map { it.id }.toSet(), PetTrail.story.flatMap { it.residents }.toSet())
         var profile = ""
         val sample = mutableListOf<String>()
+        var carriedTotal = 0
+        var freshTotal = 0
         for (stage in 1..24) {
             val run = PetGame(stage, 9L, profile)
             assertEquals(0, run.energy)
@@ -103,11 +105,17 @@ class PetGameTest {
             val fresh = PetGame(stage, 8L, "")
             val freshAnswers = fresh.climb(PetStop.entries, false)
             assertTrue(freshAnswers in 5..40)
+            carriedTotal += collectAnswers
+            freshTotal += freshAnswers
             sample += "$stage=$collectAnswers/$freshAnswers"
         }
         val journal = PetJournal.read(profile)
         assertEquals(36, journal.count)
         assertEquals(2, journal.form(1))
+        // Same forty-eight runs as the previous build. Avoid paying for the
+        // parry adjustment with more practice prompts on a tactical route.
+        assertTrue(carriedTotal <= 330)
+        assertTrue(freshTotal <= 355)
         println("PET 24/24 five-stop wins, campaign collection / fresh starter answers: " + sample.joinToString(" "))
     }
 
@@ -120,6 +128,113 @@ class PetGameTest {
         }
         assertEquals(PetRoute.entries.toSet(), maps.map { it.route }.toSet())
         assertTrue(maps.distinct().size >= 40)
+    }
+
+    @Test fun recommendedMovesKeepFirstCompanionAliveAcrossAllFiveStops() {
+        var profile = ""
+        val counts = mutableListOf<Int>()
+        for (stage in 1..24) {
+            val game = PetGame(stage, 9L, profile)
+            var answers = 0
+            with(game) {
+                for (stop in PetStop.entries) {
+                    focus(stop)
+                    enter(stop)
+                    while (scene == PetScene.DUEL) {
+                        assertTrue(turns < 15)
+                        val choice = checkNotNull(suggestion) { "$stage $stop turn $turns" }
+                        answers += charge(choice.cost)
+                        assertEquals(choice, suggestion)
+                        val f = forecast(choice)
+                        assertTrue(hp + f.heal > f.taken)
+                        turn(choice)
+                        assertEquals(OrbitResult.PLAYING, result)
+                    }
+                    if (canInvite) {
+                        answers += charge(PetAction.INVITE.cost)
+                        invite()
+                    }
+                    leave()
+                }
+                assertEquals(3, score)
+                assertEquals(0, active.id)
+            }
+            counts += answers
+            profile = game.profile()
+        }
+        assertEquals(36, PetJournal.read(profile).count)
+        assertTrue(counts.sum() <= 330)
+        println("PET 24/24 suggested starter routes including all invitations: " + counts.joinToString(" "))
+    }
+
+    @Test fun mindlessParryNoLongerWinsTheFinalRegionButHeavyBlowsAreWorthBlocking() {
+        val veteran = PetJournal.read("").apply { repeat(8) { train(0) } }.encode()
+        for (profile in listOf("", veteran)) for (stage in 17..24) {
+            val game = PetGame(stage, 9L, profile)
+            with(game) {
+                for (stop in PetStop.entries) {
+                    focus(stop)
+                    enter(stop)
+                    while (scene == PetScene.DUEL && result == OrbitResult.PLAYING) {
+                        assertTrue(turns < 20)
+                        assertEquals(if (intent == PetIntent.CRASH) 10 else 2, parryBlock)
+                        charge(2)
+                        turn(PetAction.PARRY)
+                    }
+                    if (result == OrbitResult.LOST) break
+                    leave()
+                    if (confirming) confirmLeave()
+                }
+                assertEquals("stage $stage", OrbitResult.LOST, result)
+                if (stage == 24 && profile.isEmpty()) {
+                    assertEquals(PetStop.SWORD, selected)
+                    assertEquals(8, turns)
+                }
+            }
+        }
+    }
+
+    @Test fun aLethalPokeIsNeverHighlightedOverAWinningGiftAtTheCrystalShell() {
+        val veteran = PetJournal.read("").apply { repeat(8) { train(0) } }
+        with(PetGame(17, 0L, veteran.encode())) {
+            val sequence = listOf(PetAction.POKE, PetAction.POKE, PetAction.PARRY, PetAction.POKE)
+            for (stop in listOf(PetStop.SWORD, PetStop.GATE, PetStop.PEAK)) {
+                focus(stop)
+                enter(stop)
+                for (move in sequence) {
+                    if (scene != PetScene.DUEL) break
+                    charge(move.cost)
+                    turn(move)
+                }
+                if (stop != PetStop.PEAK) {
+                    assertEquals(PetScene.REWARD, scene)
+                    leave()
+                    if (confirming) confirmLeave()
+                }
+            }
+            assertEquals(5, hp)
+            assertEquals(11, targetHp)
+            assertTrue(forecast(PetAction.POKE).taken >= hp)
+            assertEquals(PetAction.GIFT, suggestion)
+            charge(4)
+            turn(PetAction.GIFT)
+            assertEquals(PetScene.REWARD, scene)
+        }
+    }
+
+    @Test fun alreadyPaidVersionOneParryKeepsItsQuotedHitAcrossTwoRestores() {
+        val game = PetGame(1, 0L, "")
+        game.enter(PetStop.SWORD)
+        game.charge(2)
+        game.move(PetAction.PARRY)
+        val checkpoint = game.bytes().also { it[0] = 1 }
+        val old = PetGame.load(1, BattleReader(ByteArrayInputStream(checkpoint))).resume()
+        assertEquals(4, old.forecast(PetAction.PARRY).hit)
+        assertEquals(0, old.forecast(PetAction.PARRY).taken)
+        repeat(PetGame.FRAMES) { old.advance() }
+        assertEquals(30, old.hp)
+        assertEquals(2, old.parryBlock)
+        assertEquals(2, old.bytes().first().toInt())
     }
 
     @Test fun cannotSkipAGuardianOrSpendOnMisdirectedInput() {

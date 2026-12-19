@@ -24,10 +24,10 @@ internal enum class TribeBuilding(
     LAMP("灯塔", TribeCost(2, 3)),
     FORGE("熔炉", TribeCost(3, 3));
 
-    fun effect(level: Int): String = when (this) {
+    fun effect(level: Int, harvest: Int = 1): String = when (this) {
         HALL -> "建筑最高可升到 $level 级"
-        MILL -> "每答对一题，多采 $level 木材"
-        MINE -> "每答对一题，多采 $level 石料"
+        MILL -> "每答对一题，多采 ${level * harvest} 木材"
+        MINE -> "每答对一题，多采 ${level * harvest} 石料"
         CAMP -> "可把各兵种训练至 ${level + 1} 级，回收后保留已练等级"
         PORT -> "攻岛时，每一路援助 +$level"
         WALL -> "守岛时，本路对钳甲蟹和岩壳龟援助 +${2 * level}"
@@ -63,7 +63,7 @@ internal class TribeIsland private constructor(
     fun fits(cost: TribeCost) = stock.wood >= cost.wood && stock.stone >= cost.stone
 
     fun accepted(amount: TribeCost) = TribeCost(minOf(capacity.wood, amount.wood), minOf(capacity.stone, amount.stone))
-    fun collect() { stock += accepted(income) }
+    fun collect(harvest: Int) { stock += accepted(income * harvest) }
 
     private fun debit(cost: TribeCost) {
         require(fits(cost))

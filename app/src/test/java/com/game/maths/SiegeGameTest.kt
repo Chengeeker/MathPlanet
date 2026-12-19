@@ -131,6 +131,90 @@ class SiegeGameTest {
         assertEquals(3, game.charges)
     }
 
+    @Test fun spellAndCapacityWarningsFollowTheCurrentBoardEvenBeforeTheNoticeTimeout() {
+        val game = SiegeGame(1, 5)
+        repeat(3) { game.earn() }
+        game.use(GUARD, 1)
+        game.select(game.deck.indexOf(METEOR))
+        repeat(game.next.at - 1) { game.advance() }
+        game.play(1, 0)
+        assertFalse(game.ready(METEOR))
+        assertTrue(game.hint.contains("等对手"))
+        assertEquals(9, game.energy)
+        val order = game.next
+        val restored = copy(game)
+        restored.advance()
+        assertTrue(restored.ready(METEOR))
+        assertTrue(restored.highlight(order.lane, order.x / 200))
+        assertTrue(restored.hint.contains("亮格"))
+        assertFalse(restored.hint.contains("没有对手"))
+        restored.play(1, 0)
+        assertEquals(9, restored.energy)
+        assertEquals(0, restored.cooling(METEOR))
+        val beforeImpact = restored.impactCount
+        restored.use(METEOR, order.lane, order.x / 200)
+        assertEquals(beforeImpact + 1, restored.impactCount)
+        val receipt = restored.hint
+        restored.play(order.lane, order.x / 200)
+        assertEquals(receipt, restored.hint)
+        assertFalse(restored.ready(METEOR))
+        assertEquals(6, siegeSeconds(restored.cooling(METEOR)))
+        assertEquals(5, restored.energy)
+
+        val group = SiegeGame(1, 4)
+        repeat(3) { group.earn() }
+        group.use(HOUND, 0)
+        repeat(SiegeBattle.SIDE_CAP - 1) { assertTrue(group.battle.place(HOUND, 0, 0)) }
+        group.select(group.deck.indexOf(GUARD))
+        group.play(0, 0)
+        assertFalse(group.ready(GUARD))
+        assertTrue(group.hint.contains("已满"))
+        group.battle.units.last().hp = 0
+        group.advance()
+        assertTrue(group.ready(GUARD))
+        assertFalse(group.hint.contains("已满"))
+    }
+
+    @Test fun v1SavesKeepTheSameWavePlanAndClockIncludingASecondResume() {
+        for (stage in listOf(1, 2, 3, 4, 5, 6, 7, 10, 19, 20)) {
+            val old = SiegeGame(stage, 29, version = 1)
+            val fresh = SiegeGame(stage, 29)
+            assertNotEquals(old.route, fresh.route)
+            assertEquals(old.deck, fresh.deck)
+            assertEquals(old.route.answerPeriod, fresh.route.answerPeriod)
+            assertEquals(old.route.seconds, fresh.route.seconds)
+            if (stage == 1) assertEquals(260, old.route.integrity)
+            if (stage == 19) assertEquals(90, old.route.interval)
+            repeat(3) { old.earn() }
+            old.use(old.deck.first { !it.spell }, 0)
+            repeat(70) { old.advance() }
+            val saved = copy(old)
+            repeat(350) { saved.advance(); old.advance() }
+            assertEquals(old.route, saved.route)
+            assertArrayEquals(old.bytes(), saved.bytes())
+            assertEquals(old.next, copy(saved).next)
+        }
+    }
+
+    @Test fun twoAnswersAndAnUnattendedOpeningNoLongerClearTheTutorial() {
+        for (seed in 0L..7L) {
+            fun rush(version: Int): SiegeGame {
+                val game = SiegeGame(1, seed, version = version)
+                repeat(2) { game.earn() }
+                game.use(PACK, 0)
+                repeat(40) { game.advance() }
+                game.use(HOUND, 0)
+                repeat(40) { game.advance() }
+                game.use(PACK, 0)
+                assertEquals(0, game.energy)
+                repeat(game.route.seconds * 20) { game.advance() }
+                return game
+            }
+            assertEquals(OrbitResult.WON, rush(1).result)
+            assertNotEquals(OrbitResult.WON, rush(2).result)
+        }
+    }
+
     @Test fun lineupRulesProtectAntiAirAndCurrentBattleAndFavouriteSurvivesOlderSaves() {
         val early = SiegeGame(1, 4)
         early.openAlbum()
@@ -278,18 +362,38 @@ class SiegeGameTest {
     }
 
     @Test fun eachMapSupportsAWinWithAVisibleFiveCardDeck() {
+        var previous = 0.0
         for (stage in 1..20) {
             val outcomes = (0L..7L).map { simulate(stage, it) }
             val wins = outcomes.count { it.won }
             println("siege stage $stage: $wins/8 clear, answers=${outcomes.sumOf { it.answers } / 8.0}, " +
                 "seconds=${outcomes.sumOf { it.seconds } / 8.0}")
             assertTrue("No tested route on stage $stage", wins > 0)
+            val duration = outcomes.map { it.seconds }.average()
+            if (stage <= 7) {
+                assertTrue("Unexpected opening rush at $stage", duration >= 16)
+                if (stage >= 2) assertTrue("Abrupt jump at $stage", kotlin.math.abs(duration - previous) < 20)
+            }
+            previous = duration
+        }
+    }
+
+    @Test fun slowerPlayersCanPauseToSolveAndStillClearWithTheRecommendedDeck() {
+        for (stage in 1..20) {
+            // Time spent answering is frozen. These four seconds are for reading and placing
+            // a card, including before the second placement (no double spawn on tick zero).
+            val attempts = (0L..7L).map { simulate(stage, it, cadence = 80, firstDecision = 80) }
+            val wins = attempts.count { it.won }
+            val floor = if (stage <= 7) 7 else if (stage <= 18) 4 else 2
+            assertTrue("4s decisions, stage $stage: $wins/8", wins >= floor)
+            println("siege 4s stage $stage: $wins/8, answers=${attempts.sumOf { it.answers } / 8.0}, " +
+                "seconds=${attempts.sumOf { it.seconds } / 8.0}")
         }
     }
 
     private data class Simulation(val won: Boolean, val answers: Int, val seconds: Int)
 
-    private fun simulate(stage: Int, seed: Long): Simulation {
+    private fun simulate(stage: Int, seed: Long, cadence: Int = 19, firstDecision: Int = 0): Simulation {
         val game = SiegeGame(stage, seed)
         val practice = TacticsPractice(game, seed)
         val deck = game.deck
@@ -310,7 +414,7 @@ class SiegeGameTest {
         val opening = listOf(GUARD, BLADE, PACK, HOUND).firstOrNull { it in deck } ?: deck.first()
         game.use(opening, launchLane)
         while (game.running) {
-            if (battle.ticks % 19 == 0) {
+            if (battle.ticks >= firstDecision && (battle.ticks - firstDecision) % cadence == 0) {
                 charge()
                 val enemies = battle.units.filter { it.foe }
                 val close = enemies.minByOrNull { it.x }

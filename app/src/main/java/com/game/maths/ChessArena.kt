@@ -16,12 +16,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** A board cell has a stable id in the model irrespective of display size.
@@ -41,7 +45,7 @@ private fun chessTerrain(field: ChessGround) = when (field) {
     else -> ArenaPalette(Color(0xFFBDE89B), Color(0xFF519271), Color(0xFF48B6C7), Color(0xFFDCFFE9))
 }
 
-private class ChessGrid(val size: Size) {
+internal class ChessGrid(val size: Size) {
     val w = size.width / 4
     val h = size.height / 3
     val unit = minOf(w, h)
@@ -55,6 +59,13 @@ private class ChessGrid(val size: Size) {
     fun at(slot: Int) = Offset(x(slot), h * (chessRow(slot) + .5f))
     fun corner(slot: Int) = at(slot) - Offset(width(slot), h) / 2f
     fun width(slot: Int) = w - if (chessFront(slot)) water else 0f
+
+    // Drawing and interactive cells share the same banks. Neither team owns the bridges.
+    fun bounds(slot: Int): IntRect {
+        val start = corner(slot)
+        return IntRect(start.x.roundToInt(), start.y.roundToInt(),
+            (start.x + width(slot)).roundToInt(), (start.y + h).roundToInt())
+    }
 }
 
 private fun DrawScope.chessBank(field: ChessGround) {
@@ -93,6 +104,12 @@ private fun DrawScope.chessBank(field: ChessGround) {
         drawLine(p.edge, flower, flower + Offset(gap * 1.2f, -gap), gap, StrokeCap.Round)
         drawCircle(if (j % 3 == 0) StarGold else white, gap, flower - Offset(0f, gap * 2.1f))
         drawCircle(white, gap * .7f, left + Offset(tile.width * .82f, tile.height * .19f))
+        val grass = p.edge.copy(.34f)
+        val sprig = left + Offset(tile.width * (.73f + j % 3 * .04f), tile.height * .80f)
+        drawLine(grass, sprig, sprig - Offset(.023f, .042f) * u, .017f * u, StrokeCap.Round)
+        drawLine(grass, sprig, sprig + Offset(.035f, -.061f) * u, .017f * u, StrokeCap.Round)
+        if (j % 2 == 0) drawOval(white.copy(.30f), left + Offset(tile.width * .17f, tile.height * .16f),
+            Size(.092f * u, .035f * u))
     }
     for (j in 0..19) {
         val start = Offset(center.x + ((j * 13 % 7) - 3) * river * .2f, size.height * ((j + .5f) / 20f))
@@ -100,7 +117,7 @@ private fun DrawScope.chessBank(field: ChessGround) {
     }
     for (i in 0..2) {
         val mid = Offset(center.x, grid.h * (i + .5f))
-        val plank = Size(river * 2.16f, gap * 2.1f)
+        val plank = Size(river * 2f, gap * 2.1f)
         for (j in -1..1) {
             val pos = mid + Offset(-plank.width / 2, j * gap * 2.15f - gap)
             drawRoundRect(Color(0xFF845731), pos, plank, CornerRadius(gap * .5f))
@@ -149,10 +166,11 @@ private fun DrawScope.chessField(scene: ChessScene) {
         }
         if (piece == null) {
             if (ally && scene.available && (!scene.purchasing || land)) {
-                val c = if (land) SpaceInk else SpaceInk.copy(.45f)
+                val c = if (land) SpaceInk else SpaceInk.copy(.39f)
                 if (land) drawCircle(StarGold, .22f * u, anchor)
-                for (delta in listOf(Offset(.115f * u, 0f), Offset(0f, .115f * u))) {
-                    drawLine(c, anchor - delta, anchor + delta, .052f * u, StrokeCap.Round)
+                val arm = if (land) .115f * u else .086f * u
+                for (delta in listOf(Offset(arm, 0f), Offset(0f, arm))) {
+                    drawLine(c, anchor - delta, anchor + delta, arm * .45f, StrokeCap.Round)
                 }
             }
             continue
@@ -242,32 +260,44 @@ internal fun ChessArena(
     Box(modifier.clip(RoundedCornerShape(13.dp))) {
         Canvas(Modifier.matchParentSize()) { chessBank(ground) }
         Canvas(Modifier.matchParentSize()) { chessField(scene) }
-        Column(Modifier.fillMaxSize()) {
-            repeat(3) { row ->
-                Row(Modifier.weight(1f).fillMaxWidth()) {
-                    repeat(4) { col ->
-                        val slot = chessIndex(row, col)
-                        val unit = scene.preview.pieces[slot]
-                        val title = buildString {
-                            append(if (slot < 6) "我方" else "对手")
-                            append("第 ${row + 1} 行")
-                            append(if (chessFront(slot)) "前排" else "后排")
-                            append(unit?.name ?: "空位")
-                            if (slot in scene.landings) append("，可放置")
-                            if (scene.fighting && unit != null) append("，生命 ${scene.hp[slot]}")
-                        }
-                        val touch = if (!game.planning || controls.paused || slot >= 6 && unit == null) Modifier
-                            else Modifier.clickable(role = Role.Button,
-                                onClickLabel = if (slot < 6) "操作棋位" else "查看能力") {
-                                if (slot < 6) controls.change { game.tap(slot) }
-                                else if (unit != null) inspect(unit)
-                            }
-                        Box(Modifier.weight(1f).fillMaxHeight().semantics {
-                            contentDescription = title
-                            selected = scene.origin == slot
-                        }.then(touch))
-                    }
+        val wave = game.wave
+        val stock = game.stock
+        val party = game.party
+        Layout(modifier = Modifier.matchParentSize(), content = {
+            repeat(12) { index ->
+                val row = index / 4
+                val col = index % 4
+                val slot = chessIndex(row, col)
+                val unit = scene.preview.pieces[slot]
+                val title = buildString {
+                    append(if (slot < 6) "我方" else "对手")
+                    append("第 ${row + 1} 行")
+                    append(if (chessFront(slot)) "前排" else "后排")
+                    append(unit?.name ?: "空位")
+                    if (slot in scene.landings) append("，可放置")
+                    if (scene.fighting && unit != null) append("，生命 ${scene.hp[slot]}")
                 }
+                val touch = if (!game.planning || controls.paused || slot >= 6 && unit == null) Modifier
+                    else Modifier.clickable(role = Role.Button,
+                        onClickLabel = if (slot < 6) "操作棋位" else "查看能力") {
+                        if (!game.planning || game.wave != wave || game.stock != stock ||
+                            game.origin != scene.origin || game.party !== party) return@clickable
+                        if (slot < 6) controls.change { game.tap(slot) }
+                        else if (unit != null) inspect(unit)
+                    }
+                Box(Modifier.semantics {
+                    contentDescription = title
+                    selected = scene.origin == slot
+                }.then(touch))
+            }
+        }) { measurables, constraints ->
+            val grid = ChessGrid(Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()))
+            val cells = measurables.mapIndexed { index, tile ->
+                val rect = grid.bounds(chessIndex(index / 4, index % 4))
+                rect to tile.measure(Constraints.fixed(rect.width, rect.height))
+            }
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                cells.forEach { (rect, tile) -> tile.place(rect.left, rect.top) }
             }
         }
     }

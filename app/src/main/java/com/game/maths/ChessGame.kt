@@ -48,10 +48,10 @@ internal class ChessGame(
         if (stage > 2) restock(opening = true)
     }
 
-    val ground get() = if (route.field != ChessGround.PRISM) route.field else
-        listOf(ChessGround.MEADOW, ChessGround.VINES, ChessGround.EMBERS, ChessGround.BROOK,
-            ChessGround.RIDGE, ChessGround.ECLIPSE, ChessGround.BELL)[(wave - 1) % 7]
+    val ground get() = if (route.field != ChessGround.PRISM) route.field else cycle[(wave - 1) % cycle.size]
     val enemy get() = route.waves[wave - 1]
+    val bonds get() = chessBonds(party, ground)
+    val tideBlocked get() = ground == ChessGround.ECLIPSE && ChessClan.TIDE in chessBonds(party)
     val capacity get() = minOf(6, wave + 2)
     val deployed get() = party.count { it != null }
     val rollCost get() = if (freeRoll) 0 else 1
@@ -80,11 +80,11 @@ internal class ChessGame(
     }
     override val score get() = if (result == OrbitResult.WON) {
         wave * 100 + (if (!rescued) 35 else 0) + party.filterNotNull().sumOf { it.stars } * 5 +
-            chessBonds(party).size * 10 + coins
+            bonds.size * 10 + coins
     } else 0
     override val summary get() = when (result) {
         OrbitResult.WON -> "守住全部 $wave 轮！${party.filterNotNull().maxOf { it.stars }} 星领队 · " +
-            "激活 ${chessBonds(party).size} 族羁绊 · 剩余 $coins 币"
+            "激活 ${bonds.size} 族羁绊 · 剩余 $coins 币"
         OrbitResult.LOST -> "守到第 $wave 轮，护符已用完。${route.hint}"
         else -> route.hint
     }
@@ -202,9 +202,10 @@ internal class ChessGame(
                 }
                 shelves = shelves.toMutableList().apply { this[stock] = refill }
                 release()
-                val bond = picked.clan.takeIf { it in chessBonds(party) }
+                val bond = picked.clan.takeIf { it in bonds }
                 note = (if (rank > 1) "升至 $rank 星" else "招募") + "${picked.label} −${picked.cost} 币" + when {
                     !ready -> " · 再答对 1 题可出战"
+                    picked.clan == ChessClan.TIDE && tideBlocked -> " · 无月夜禁疗"
                     bond != null -> " · ${bond.label}族联手"
                     else -> " · 可出战"
                 }
@@ -240,20 +241,28 @@ internal class ChessGame(
 
     private fun placementHint(kind: ChessBeast): String {
         val rank = promotion(kind)
+        val role = if (kind.healingBlocked(ground)) "只攻击" else kind.trick
         return when {
             coins < kind.cost && reward != null -> "还差 ${kind.cost - coins} 币 · 先点上方答题"
             coins < kind.cost -> if (deployed == 0) "点一只更便宜的星兽" else "余额不足 · 换便宜的或取消选择出战"
             rank > 1 -> "点亮框里的${kind.label}，合成 $rank 星"
             deployed >= capacity -> "本轮已满 · 取消选择再送回或升星"
-            else -> "${kind.label} · ${kind.trick} · 点左侧空位 −${kind.cost} 币"
+            else -> "${kind.label} · $role · 点左侧空位 −${kind.cost} 币"
         }
+    }
+
+    val activeBoss: ChessBeast? get() {
+        val beat = fight?.rounds?.getOrNull(ticks / ChessFight.TICKS) ?: return null
+        val health = if (ticks % ChessFight.TICKS < ChessFight.IMPACT) beat.before else beat.after
+        return enemy.indices.firstOrNull { i -> enemy[i]?.beast?.royal == true && health[i + 6] > 0 }
+            ?.let { enemy[it]?.beast }
     }
 
     val hint: String get() {
         if (running) return when {
             ticks / ChessFight.TICKS >= 12 -> "决胜拍 · 停止回复，双方逐拍失去生命"
             ground == ChessGround.BELL -> "金钟响 · 每第三拍双方攻击翻倍"
-            enemy.any { it?.beast?.royal == true } -> "首领每第三拍发动绝招"
+            activeBoss != null -> "首领每第三拍发动绝招"
             else -> "${ground.label} · ${ground.rule}"
         }
         if (choosing) return "本轮胜利！选一件装备，强化全队"
@@ -297,7 +306,7 @@ internal class ChessGame(
                 rescued = true
                 earned = 0
                 restock(opening = true)
-                note = "护符救援 · 还差 ${battle.outstanding} 只，答题补强再战"
+                note = RESCUE
             }
             return
         }
@@ -312,11 +321,18 @@ internal class ChessGame(
         // Picks after rounds 1, 3, 5 and 7 let the squad grow without an
         // unbounded stack of permanent buffs or a modal after every battle.
         if (wave % 2 == 0) {
-            prizes = ChessCharm.entries.filterNot { it in charms }.shuffled(random).take(2)
+            prizes = usablePrizes(ChessCharm.entries.filterNot { it in charms }.shuffled(random))
         } else {
             note = "守住第 ${wave - 1} 轮 · 再答对 1 题可出战"
         }
         restock(opening = true)
+    }
+
+    // Keep the random stream and the other offer stable, including pending choices in v1 saves.
+    internal fun usablePrizes(options: List<ChessCharm>): List<ChessCharm> {
+        if (ground != ChessGround.ECLIPSE || ChessCharm.DEW !in options) return options.take(2)
+        val replacement = options.getOrNull(2) ?: ChessCharm.entries.first { it !in charms && it !in options }
+        return options.take(2).map { if (it == ChessCharm.DEW) replacement else it }
     }
 
     fun equip(charm: ChessCharm) {
@@ -355,6 +371,9 @@ internal class ChessGame(
 
     companion object {
         const val QUOTA = 3
+        private val cycle = listOf(ChessGround.MEADOW, ChessGround.VINES, ChessGround.EMBERS, ChessGround.BROOK,
+            ChessGround.RIDGE, ChessGround.ECLIPSE, ChessGround.BELL)
+        private const val RESCUE = "护符救援 · 双方回满，答题重战本轮"
 
         fun load(stage: Int, input: BattleReader): ChessGame {
             require(input.readInt() == 1 && input.readInt() == stage)
@@ -384,6 +403,9 @@ internal class ChessGame(
                 require(stock in -1..2 && origin in -1..5 && (origin < 0 || stock < 0 && focused != null))
                 require(prizes.size <= 2 && prizes.distinct() == prizes && prizes.none { it in charms })
                 require(charms.size + (if (choosing) 1 else 0) == wave / 2)
+                prizes = usablePrizes(prizes)
+                if (note.startsWith("护符救援")) note = RESCUE
+                if (tideBlocked && note.contains("潮族联手")) note = "无月夜 · 潮族本轮无法回复"
                 require(!freeRoll || ChessCharm.PURSE in charms)
                 if (fighting) {
                     require(ready && origin == -1 && stock == -1)

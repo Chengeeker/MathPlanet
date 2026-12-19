@@ -39,6 +39,15 @@ internal fun DrawScope.drawChessBeast(
     }
 }
 
+internal fun DrawScope.drawChessCharm(charm: ChessCharm) {
+    val k = size.minDimension / 100f
+    val anchor = center
+    withTransform({
+        translate(anchor.x, anchor.y)
+        scale(k, k, Offset.Zero)
+    }) { ChessPainter(this, 0f).charm(charm) }
+}
+
 /** 100-unit sprites. Outlines, eyes and casts have the same weights in the shop,
  * field and journal. Attack poses articulate individual ears, fins and paws. */
 private class ChessPainter(scope: DrawScope, val action: Float) : GardenArt(scope) {
@@ -57,6 +66,67 @@ private class ChessPainter(scope: DrawScope, val action: Float) : GardenArt(scop
     private val lilac = Color(0xFFB596F8)
     private val plum = Color(0xFF7857BE)
     private val dusk = Color(0xFF53438F)
+
+    fun charm(item: ChessCharm) {
+        dot(cream.copy(.18f), 0f, 0f, 45f)
+        oval(ink.copy(.18f), 0f, 36f, 31f, 6f)
+        when (item) {
+            ChessCharm.BUCKLER -> {
+                poly(gold, -35f,-23f, 0f,-37f, 35f,-23f, 29f,14f, 0f,38f, -29f,14f, edge = 4f)
+                poly(fern, -26f,-17f, 0f,-28f, 26f,-17f, 21f,10f, 0f,28f, -21f,10f, edge = 3f)
+                gem(mint, 0f, -1f, 19f)
+            }
+            ChessCharm.SABRE -> {
+                line(ink, -29f, 30f, 5f, -6f, 14f)
+                line(maple, -29f, 30f, 5f, -6f, 7f)
+                poly(frost, -22f,4f, 16f,-34f, 36f,-37f, 34f,-15f, -3f,23f, edge = 4f)
+                poly(foam, -12f,15f, 32f,-31f, 31f,-17f, -4f,20f)
+                line(ink, -30f, -2f, 3f, 31f, 14f)
+                line(gold, -30f, -2f, 3f, 31f, 7f)
+                gem(berry, -14f, 14f, 9f)
+            }
+            ChessCharm.APRON -> {
+                oval(fern, 11f, -28f, 16f, 8f, 3f)
+                line(ink, -6f, -38f, 2f, -12f, 5f)
+                poly(berry, -35f,-23f, -14f,-28f, 0f,-14f, 14f,-28f, 35f,-23f,
+                    25f,1f, 30f,26f, 0f,36f, -30f,26f, -25f,1f, edge = 4f)
+                poly(pink, -24f,-14f, 0f,-5f, 24f,-14f, 14f,14f, 0f,20f, -14f,14f)
+                gem(gold, 0f, 7f, 13f)
+            }
+            ChessCharm.DEW -> {
+                box(maple, -11f, -36f, 22f, 19f, 4f, 4f)
+                oval(frost, 0f, 8f, 31f, 28f, 4f)
+                oval(foam, 0f, 14f, 26f, 17f)
+                box(gold, -18f, -25f, 36f, 10f, 4f, 3f)
+                line(ink, 0f, 3f, 0f, 21f, 12f)
+                line(ink, -9f, 12f, 9f, 12f, 12f)
+                line(cream, 0f, 3f, 0f, 21f, 6f)
+                line(cream, -9f, 12f, 9f, 12f, 6f)
+                dot(Color.White, -17f, -2f, 5f)
+            }
+            ChessCharm.LANCE -> {
+                line(ink, -30f, 33f, 11f, -8f, 13f)
+                line(amber, -30f, 33f, 11f, -8f, 6f)
+                poly(gold, -23f,3f, 2f,-30f, 37f,-36f, 13f,-10f, 29f,-10f,
+                    -11f,23f, -1f,1f, edge = 4f)
+                line(cream, 5f, -24f, 19f, -26f, 4f)
+            }
+            ChessCharm.ORB -> {
+                dot(plum, 0f, 0f, 34f, 4f)
+                dot(lilac, -4f, -5f, 26f)
+                arc(gold, 0f, 0f, 43f, 14f, 190f, -205f, 6f)
+                gem(gold, 0f, -2f, 19f)
+                dot(cream, -17f, -16f, 4f)
+            }
+            ChessCharm.PURSE -> {
+                poly(gold, -10f,-13f, -24f,-34f, 0f,-29f, 24f,-34f, 10f,-13f, edge = 4f)
+                oval(amber, 0f, 10f, 33f, 27f, 4f)
+                box(berry, -17f,-21f, 34f,10f, 5f, 3f)
+                dot(gold, 0f, 10f, 18f, 3f)
+                gem(cream, 0f, 10f, 11f)
+            }
+        }
+    }
 
     private fun eyes(cx: Float = 6f, cy: Float = 0f, dx: Float = 12f, big: Float = 1f) {
         for (sign in listOf(-1, 1)) {

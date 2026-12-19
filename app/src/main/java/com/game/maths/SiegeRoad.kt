@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -377,11 +378,15 @@ internal fun SiegeRoad(game: SiegeGame, controls: OrbitControls, modifier: Modif
                             if (names.isNotEmpty()) append("，$names")
                             if (lane * 6 + column in frame.valid) append("，可用${card?.title}")
                         }
-                        Box(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = place }
-                            .clickable(enabled = !controls.paused, role = Role.Button,
-                                onClickLabel = if (card?.spell == true) "施法" else "出兵") {
-                                controls.change { game.play(lane, column, card) }
-                            })
+                        // Cancel a held press if the selected spell changes or its tile ceases
+                        // to be valid. Ordinary animation frames leave the gesture intact.
+                        key(column, card, lane * 6 + column in frame.valid) {
+                            Box(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = place }
+                                .clickable(enabled = !controls.paused, role = Role.Button,
+                                    onClickLabel = if (card?.spell == true) "施法" else "出兵") {
+                                    controls.change { game.play(lane, column, card) }
+                                })
+                        }
                     }
                 }
             }

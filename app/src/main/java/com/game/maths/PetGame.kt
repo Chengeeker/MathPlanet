@@ -131,6 +131,8 @@ internal class PetGame(
         private set
     private val party = linkedSetOf<Int>()
     private val passed = linkedSetOf<PetStop>()
+    // Finish a parry already paid for in a version-1 checkpoint at its quoted damage.
+    private var legacyParry = false
 
     override var result = OrbitResult.PLAYING
         private set
@@ -139,6 +141,7 @@ internal class PetGame(
     fun resident(stop: PetStop) = PetRoster.all[trail.residents[stop.ordinal]]
     val target get() = resident(selected)
     fun done(stop: PetStop) = stop in passed
+    val visited get() = passed.size
     fun hidden(stop: PetStop) = trail.route == PetRoute.VEIL && stop == PetStop.PEAK && !done(PetStop.GATE)
     val stamps get() = listOf(PetStop.GUARD, PetStop.SWORD).count { done(it) }
     val strength get() = active.type.against(target.type)
@@ -191,6 +194,8 @@ internal class PetGame(
         PetIntent.SIP -> "打 $incoming，尝试吸 1"
         else -> "${intent.title} $incoming 点"
     }
+
+    val parryBlock get() = if (intent == CRASH || legacyParry) 10 else 2
 
     override val running get() = queued != null
     private val playable get() = result == OrbitResult.PLAYING && !running
@@ -270,7 +275,11 @@ internal class PetGame(
         val gift = active.gift.takeIf { action == PetAction.GIFT }
         val strike = when (action) {
             PetAction.POKE -> 8
-            PetAction.PARRY -> 4
+            PetAction.PARRY -> when {
+                legacyParry -> 4
+                intent == CRASH -> 6
+                else -> 2
+            }
             else -> 12
         } + journal.form(active.id) + (if (done(PetStop.SWORD)) 2 else 0) + heat +
             (if (trail.biome == 5 && action == tailwind) 3 else 0) +
@@ -286,7 +295,7 @@ internal class PetGame(
         val stun = gift == PetGift.DAZE
         val responds = damage < targetHp && !stun
         val block = when {
-            action == PetAction.PARRY -> 10
+            action == PetAction.PARRY -> parryBlock
             gift == PetGift.AEGIS -> 8
             else -> 0
         }
@@ -309,6 +318,27 @@ internal class PetGame(
             else -> true
         }
 
+    /** Prompts can refill energy without advancing time, so a safe move is worth
+     * highlighting even when it needs another answer. Never endorse a knockout. */
+    val suggestion: PetAction? get() {
+        if (!available(PetAction.POKE)) return null
+        if (canInvite) return PetAction.INVITE
+        val poke = forecast(PetAction.POKE)
+        val parry = forecast(PetAction.PARRY)
+        val gift = if (!cooling) forecast(PetAction.GIFT) else null
+        fun safe(move: PetForecast) = hp + move.heal > move.taken
+        return when {
+            poke.hit == targetHp -> PetAction.POKE
+            gift?.hit == targetHp -> PetAction.GIFT
+            intent == CRASH && safe(parry) -> PetAction.PARRY
+            gift != null && safe(gift) && (!safe(poke) || armor || gift.heal >= 8 || hp < 13 ||
+                active.gift in listOf(PetGift.BURST, PetGift.DAZE, PetGift.RALLY)) -> PetAction.GIFT
+            safe(poke) -> PetAction.POKE
+            safe(parry) -> PetAction.PARRY
+            else -> null
+        }
+    }
+
     fun move(action: PetAction) {
         if (!available(action) || energy < action.cost) return
         energy -= action.cost
@@ -324,6 +354,7 @@ internal class PetGame(
         frame = 0
         val forecast = forecast(action)
         queued = null
+        legacyParry = false
         turns++
         if (action == PetAction.INVITE) {
             complete(true)
@@ -350,9 +381,17 @@ internal class PetGame(
     private fun complete(invited: Boolean) {
         check(passed.add(selected))
         scene = PetScene.REWARD
-        val evolved = party.filter { journal.train(it) }.map(journal::name)
-        feedback = if (evolved.isEmpty()) "参与出招的伙伴各得 1 点成长，满阶除外。"
-            else "进化成功！${evolved.joinToString("、")}"
+        val learners = party.filter { journal.form(it) < 2 }
+        val evolved = learners.filter { journal.train(it) }.map(journal::name)
+        feedback = when {
+            evolved.isNotEmpty() -> "进化成功！${evolved.joinToString("、")}"
+            learners.isEmpty() -> "出战伙伴已满阶，下一场可以让新伙伴出招成长。"
+            learners.size == 1 -> {
+                val id = learners.first()
+                "${journal.name(id)}成长 +1 · ${journal.xp(id)}/${if (journal.form(id) == 0) 3 else 8}"
+            }
+            else -> "${learners.size} 位伙伴各得 1 点成长。"
+        }
         if (invited) addFriend()
     }
 
@@ -405,7 +444,7 @@ internal class PetGame(
     }
 
     override fun save(out: BattleWriter) = with(out) {
-        writeByte(1)
+        writeByte(if (legacyParry) 1 else 2)
         writeLong(seed)
         writeUTF(profile())
         enum(scene)
@@ -441,7 +480,8 @@ internal class PetGame(
         )
 
         fun load(stage: Int, source: BattleReader): PetGame = with(source) {
-            require(readUnsignedByte() == 1)
+            val version = readUnsignedByte()
+            require(version in 1..2)
             val g = PetGame(stage, readLong(), readUTF())
             g.scene = enum()
             g.selected = enum()
@@ -457,6 +497,7 @@ internal class PetGame(
             g.joined = readInt()
             g.feedback = readUTF()
             g.queued = enumOrNull()
+            g.legacyParry = version == 1 && g.queued == PetAction.PARRY
             g.frame = readInt()
             g.party += items { readInt() }
             g.passed += items { enum<PetStop>() }
