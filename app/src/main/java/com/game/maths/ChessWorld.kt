@@ -325,7 +325,7 @@ private fun ChessRewards(game: ChessGame, controls: OrbitControls, button: Chess
                     }
                     val label = if (chosen) "✓ ${charm.label}" else charm.label
                     val ink = if (chosen) SpaceInk else StarGold
-                    if (imageHeight < 40.dp && maxHeight >= roomForText + 12.dp) {
+                    if (imageHeight >= 12.dp && imageHeight < 40.dp) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically) {
                             Canvas(Modifier.size(34.dp)) { drawChessCharm(charm) }

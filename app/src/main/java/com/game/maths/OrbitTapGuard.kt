@@ -72,8 +72,12 @@ internal fun Modifier.orbitTapBoundary(guard: OrbitTapGuard, layer: () -> Any): 
 internal fun OrbitGame.touchPage(): Any = when (this) {
     is EstateGame -> Triple(phase, inspection, active)
     is BeaconGame -> Triple(battle.live, towerCell to tower?.level, sale to guide)
-    is PetGame -> Triple(scene, book, confirming)
-    is TribeGame -> page to decision
+    is PetGame -> Triple(scene, book, confirming to captured)
+    is TribeGame -> Triple(page, decision, when (page) {
+        TribePage.HOME -> Triple(cell, recipe, island.site(cell))
+        TribePage.TRAIN -> trainee to island.rank(trainee)
+        else -> Unit
+    })
     is SiegeGame -> album
     is ChessGame -> choosing
     else -> Unit
