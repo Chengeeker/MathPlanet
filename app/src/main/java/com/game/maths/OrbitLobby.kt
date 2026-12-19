@@ -254,7 +254,7 @@ private fun StageReward(kind: OrbitKind) {
         OrbitKind.CHESS -> "答对一题得 3 金币。每轮至少答对一题，再买动物上阵。想攒钱升星可以多答。"
         OrbitKind.PET -> "答对一题最多得 3 点能量。看好对手下一招，再选进攻或反击。"
         OrbitKind.TRIBE -> "答题采集木石和令旗。派一队用一面旗，出发前点队员可以撤回。"
-        OrbitKind.SIEGE -> "答对一题得 4 点圣水，第一次出兵才开战。每答对 3 题，接下来 2 份补给会自动使用。"
+        OrbitKind.SIEGE -> "答对一题得 4 点圣水，第一次出兵才开战。新开的对局里，每答对 3 题，接下来 2 份补给会自动使用。"
         OrbitKind.ESTATE -> "每轮答对一题，领 3 张步数卡和 10 元。可以直接走，也能把两张卡相加或相减。"
         OrbitKind.BEACON -> "答对一题得 4 颗晶石。先看路线再建塔，小怪出发后还能升级和集火。"
     }
