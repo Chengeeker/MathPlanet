@@ -101,6 +101,91 @@ class OrbitSessionTest {
         assertEquals("2 × 3 = ?", parseRecordedQuestion(records.first().key)!!.expression)
     }
 
+    @Test fun longMultiplicationAndDivisionKeepUsefulStepsAndExactIntermediateResults() {
+        for (operator in listOf(Operation.MULTIPLY, Operation.DIVIDE)) {
+            for (signed in listOf(false, true)) {
+                val s = GameSettings(maxNumber = 100, terms = 5, operations = setOf(operator),
+                    allowNegative = signed).normalized()
+                val run = OrbitSession(Bank(), BattleRandom(942L))
+                val skills = mutableSetOf<String>()
+                var idle = 0
+                var negatives = 0
+                repeat(120) {
+                    assertTrue(run.open(s, 1))
+                    val prompt = run.pending!!
+                    val q = prompt.problem
+                    skills += RoundProblemPlanner.learningKey(q)
+                    if (q.start < 0) negatives++
+                    var value = q.start
+                    assertTrue(value in s.minNumber..s.maxNumber)
+                    assertEquals(4, q.steps.size)
+                    for (step in q.steps) {
+                        assertEquals(operator, step.operator)
+                        assertTrue(step.operand in 1..s.maxNumber)
+                        if (step.operand == 1) idle++
+                        value = MathEngine.evaluate(value, listOf(step))
+                        assertTrue(value in s.minNumber..s.maxNumber)
+                    }
+                    assertEquals(q.answer, value)
+                    assertEquals(4, q.choices.distinct().size)
+                    assertTrue(value in q.choices)
+                    assertEquals(AttemptOutcome.CORRECT, run.answer(prompt, value.toDouble(), 2))
+                }
+                println("Orbit $operator signed=$signed: $idle/480 idle steps, ${skills.size} distinct chains")
+                assertTrue(idle < 12)
+                assertTrue(skills.size > 20)
+                if (signed) assertTrue(negatives in 1..119)
+            }
+        }
+    }
+
+    @Test fun mixedChainsReduceIdleStepsWhileKeepingScheduledOperationsAndPendingQuestions() {
+        val s = GameSettings(maxNumber = 100, terms = 5, operations = setOf(Operation.MULTIPLY, Operation.DIVIDE))
+        val game = Bank()
+        val run = OrbitSession(game, BattleRandom(713L))
+        val reference = BattleRandom(713L)
+        var baseline = 0
+        var idle = 0
+        var multiplications = 0
+        repeat(200) {
+            assertTrue(run.open(s, 1))
+            val p = run.pending!!
+            val q = p.problem
+            assertTrue(q.steps.all { it.operator in s.operations })
+            if (q.steps.first().operator == Operation.MULTIPLY) multiplications++
+            baseline += MathEngine.generate(s, reference, q.steps.first().operator)!!.steps.count { it.operand == 1 }
+            idle += q.steps.count { it.operand == 1 }
+            assertEquals(q.answer, MathEngine.evaluate(q.start, q.steps))
+            run.defer(2)
+            assertTrue(run.open(s, 3))
+            assertSame(p, run.pending)
+            assertEquals(AttemptOutcome.CORRECT, run.answer(p, q.answer.toDouble(), 4))
+        }
+        println("Orbit mixed: $idle/800 idle steps, single-draw reference $baseline/800")
+        assertEquals(100, multiplications)
+        assertTrue(idle < 40)
+        assertTrue(idle * 4 < baseline)
+        assertEquals(200, game.coins)
+    }
+
+    @Test fun verySmallRangesStillAllowNecessaryIdentityFactors() {
+        for (op in listOf(Operation.MULTIPLY, Operation.DIVIDE)) {
+            val s = GameSettings(maxNumber = 3, terms = 5, operations = setOf(op))
+            val run = OrbitSession(Bank(), BattleRandom(127L))
+            repeat(12) {
+                assertTrue(run.open(s, 1))
+                val p = run.pending!!
+                val q = p.problem
+                assertEquals(4, q.steps.size)
+                assertTrue(q.steps.all { it.operator == op })
+                assertTrue(q.steps.any { it.operand == 1 })
+                assertEquals(q.answer, MathEngine.evaluate(q.start, q.steps))
+                assertTrue(q.answer in 0..3)
+                assertEquals(AttemptOutcome.CORRECT, run.answer(p, q.answer.toDouble(), 2))
+            }
+        }
+    }
+
     @Test fun menusCoverThePublishedCampaignsAndChallengesWithoutAmbiguousStages() {
         val expected = mapOf(
             OrbitKind.CHESS to (18 to 2), OrbitKind.PET to (24 to 1),

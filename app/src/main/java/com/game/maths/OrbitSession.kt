@@ -80,17 +80,52 @@ internal class OrbitSession(
     private fun nextProblem(s: GameSettings, op: Operation): MathProblem? {
         var best: MathProblem? = null
         var oldest = Int.MAX_VALUE
-        repeat(12) {
-            val q = MathEngine.generate(s, random, op)
+        var fewestIdleSteps = Int.MAX_VALUE
+        val mixedChain = s.terms > 2 && Operation.MULTIPLY in s.operations && Operation.DIVIDE in s.operations
+        repeat(if (mixedChain) 24 else 12) { attempt ->
+            val alternative = if (attempt > 0) factoredChain(s, op) else null
+            val q = alternative ?: MathEngine.generate(s, random, op)
                 ?: return best ?: MathEngine.generate(s, random)
             val used = recent.lastIndexOf(RoundProblemPlanner.learningKey(q))
-            if (used < 0) return q
-            if (used < oldest) {
+            // Keep ×1 and ÷1 in single-step practice. In a chain they can fill every
+            // remaining slot once an early result approaches the configured limit.
+            val idle = if (q.steps.size == 1) 0 else q.steps.count {
+                it.operand == 1 && (it.operator == Operation.MULTIPLY || it.operator == Operation.DIVIDE)
+            }
+            if (used < 0 && idle == 0) return q
+            if (used < oldest || (used == oldest && idle < fewestIdleSteps)) {
                 best = q
                 oldest = used
+                fewestIdleSteps = idle
             }
         }
         return best
+    }
+
+    /** Reserve room for the remaining factors, then use the same product in reverse
+     * for exact division. Narrow ranges fall back to the regular generator. */
+    private fun factoredChain(s: GameSettings, op: Operation): MathProblem? {
+        if (s.terms < 3 || s.operations.size != 1 ||
+            (op != Operation.MULTIPLY && op != Operation.DIVIDE)) return null
+        val minimum = maxOf(2, s.minNumber)
+        var budget = s.maxNumber
+        val factors = ArrayList<Int>(s.terms)
+        for (index in 0 until s.terms) {
+            var cap = budget
+            repeat(s.terms - index - 1) { cap /= minimum }
+            // A single possible tuple would repeat one question for the entire round.
+            if (index == 0 && cap <= minimum) return null
+            val factor = random.nextInt(minimum, cap + 1)
+            budget /= factor
+            factors += factor
+        }
+        factors.shuffle(random)
+        val base = if (s.allowNegative && random.nextBoolean()) -factors.first() else factors.first()
+        val steps = factors.drop(1).map { MathStep(op, it) }
+        val product = steps.fold(base) { value, step -> value * step.operand }
+        val start = if (op == Operation.DIVIDE) product else base
+        val answer = if (op == Operation.DIVIDE) base else product
+        return MathProblem(start, steps, answer, MathEngine.choices(answer, s.minNumber, s.maxNumber, random))
     }
 
     fun elapsed(now: Long) = (pending?.elapsed ?: 0L) + (began?.let { (now - it).coerceAtLeast(0L) } ?: 0L)
