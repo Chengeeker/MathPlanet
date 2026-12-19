@@ -195,7 +195,7 @@ object TrainingHistory {
             }
             if (title == "算数探险" || title == SoloGame.SHOP.title ||
                 title == SoloGame.REVIEW.title ||
-                title.startsWith("计算对决·")
+                title.startsWith("计算对决·") || OrbitKind.entries.any { it.title == title }
             ) record.copy(game = title) else null
         }
 

@@ -55,22 +55,8 @@ internal fun DefenseModeMenu(
     onFreeBattle: () -> Unit,
     onBack: () -> Unit
 ) {
-    Box(Modifier.fillMaxSize().background(
-        Brush.verticalGradient(listOf(Color(0xFF66C5E7), Color(0xFFB8E6D0), Color(0xFF446848))))) {
-        Canvas(Modifier.fillMaxSize()) {
-            for (i in 0..34) {
-                val x = (i * 173f + 43f) % size.width
-                val y = (i * 97f + 31f) % (size.height * .72f)
-                drawCircle(Color.White.copy(alpha = if (i % 3 == 0) .52f else .24f),
-                    if (i % 4 == 0) 2.2f else 1.4f, Offset(x, y))
-            }
-            drawCircle(Color(0xFFFFD475), size.minDimension * .09f,
-                Offset(size.width * .16f, size.height * .26f))
-            drawCircle(Color(0xFF78AE83), size.width * .47f,
-                Offset(size.width * .49f, size.height * 1.14f))
-            drawCircle(Color(0xFF4E805F), size.width * .35f,
-                Offset(size.width * .84f, size.height * 1.13f))
-        }
+    Box(Modifier.fillMaxSize()) {
+        GardenSky()
         Row(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
@@ -110,6 +96,26 @@ internal fun DefenseModeMenu(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun GardenSky() {
+    Canvas(Modifier.fillMaxSize().background(
+        Brush.verticalGradient(listOf(Color(0xFF66C5E7), Color(0xFFB8E6D0), Color(0xFF446848))))) {
+        if (size.width <= 0f || size.height <= 0f) return@Canvas
+        for (i in 0..34) {
+            val x = (i * 173f + 43f) % size.width
+            val y = (i * 97f + 31f) % (size.height * .72f)
+            drawCircle(Color.White.copy(alpha = if (i % 3 == 0) .52f else .24f),
+                if (i % 4 == 0) 2.2f else 1.4f, Offset(x, y))
+        }
+        drawCircle(Color(0xFFFFD475), size.minDimension * .09f,
+            Offset(size.width * .16f, size.height * .26f))
+        drawCircle(Color(0xFF78AE83), size.width * .47f,
+            Offset(size.width * .49f, size.height * 1.14f))
+        drawCircle(Color(0xFF4E805F), size.width * .35f,
+            Offset(size.width * .84f, size.height * 1.13f))
     }
 }
 

@@ -1946,13 +1946,7 @@ private fun BoxScope.DefenseQuestionPanel(
                     fontSize = if (phoneLayout) 20.sp else 23.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
-            val keyRows = listOf(
-                listOf("7", "8", "9", "÷"),
-                listOf("4", "5", "6", "×"),
-                listOf("1", "2", "3", "−"),
-                listOf("⌫", "0", ".", "+")
-            )
-            keyRows.forEach { row ->
+            GardenKeyRows.forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     row.forEach { key ->
                         val operator = key in setOf("+", "−", "×", "÷")
@@ -2004,8 +1998,15 @@ private fun BoxScope.DefenseQuestionPanel(
     }
 }
 
+internal val GardenKeyRows = listOf(
+    listOf("7", "8", "9", "÷"),
+    listOf("4", "5", "6", "×"),
+    listOf("1", "2", "3", "−"),
+    listOf("⌫", "0", ".", "+")
+)
+
 @Composable
-private fun DefenseAnswerKey(
+internal fun DefenseAnswerKey(
     label: String, fill: Color, stroke: Color, modifier: Modifier,
     enabled: Boolean = true, onClick: () -> Unit
 ) {

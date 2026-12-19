@@ -1,0 +1,430 @@
+package com.game.maths
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.game.maths.EstatePhase.*
+import kotlin.math.sin
+
+private val estateCream = Color(0xFFFFF2CE)
+private val estateMint = Color(0xFF8BF0DB)
+private val estateBlue = Color(0xFF34486B)
+private val estateSky = Color(0xFFD6EAFD)
+private val estateRose = Color(0xFFFFCABF)
+
+internal object EstateWorld : OrbitWorld {
+    override val stages = EstateTrips.all.map { it.info }
+    override val instructions = listOf(
+        "每轮大家拿同样的牌。轮到你，答对一题领 10 元和 3 张数字牌。电脑也只领一次。",
+        "选一张直接走，选两张可以相加或大数减小数。看清金框的落点，再点出发。再点选中的牌可取消。",
+        "停在空店可以买下，回到自己的店可以升星。每星都按店牌原价投资，店值按原价再加 5 元计算。满 3 星再来领 15 元。",
+        "停在别人店上要付租金，最多付到现金用完。同类开两家，每家租金加 5 元，松果镇加 10 元。免租券和折扣券自动用。",
+        "在凑齐店铺种类或同类连锁的任务中，你还可以先付租，再用店值加 10 元收购电脑的店。收购保留星级，不消耗折扣券。",
+        "每过车站领 25 元，每颗店星多领 5 元。点棋盘上的格子看详情，点中央账本查总资产。最后一轮全部走完才结算。",
+        "家人同屏可选 2 到 4 人。结束回合后把设备交给下一位。总资产等于现金加店值，最高者获胜，可以并列。同屏答题不计入个人练习统计。"
+    )
+    override fun start(stage: Int, seed: Long, profile: String) = EstateGame(stage, seed)
+    override fun load(stage: Int, input: BattleReader) = EstateGame.load(stage, input)
+
+    @Composable
+    override fun Board(game: OrbitGame, controls: OrbitControls) {
+        val g = game as EstateGame
+        BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp)) {
+            val rail = (maxWidth * .32f).coerceIn(188.dp, 330.dp)
+            if (maxWidth >= 504.dp || maxWidth > maxHeight * 1.6f) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    EstateTable(g, controls, Modifier.weight(1f).fillMaxHeight())
+                    EstatePanel(g, controls, Modifier.width(rail).fillMaxHeight())
+                }
+            } else {
+                val tableHeight = minOf(maxWidth * .64f, maxHeight * .55f)
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    EstateTable(g, controls, Modifier.fillMaxWidth().height(tableHeight))
+                    EstatePanel(g, controls, Modifier.fillMaxWidth().weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EstateFit(
+    label: String, color: Color, modifier: Modifier = Modifier,
+    maxSp: Int = 14, align: TextAlign = TextAlign.Center
+) {
+    val sizes = remember(maxSp) { TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = maxSp.sp, stepSize = .5.sp) }
+    BasicText(label, modifier = modifier.wrapContentHeight(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        style = TextStyle(color = color, fontWeight = FontWeight.Black, textAlign = align), autoSize = sizes)
+}
+
+@Composable
+private fun EstateTable(g: EstateGame, controls: OrbitControls, modifier: Modifier) {
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(15.dp)).background(SpaceInk)) {
+        // In a split-screen or compact window preserve a 48 dp logical square for every stop.
+        val w = maxOf(maxWidth, 48.dp * ESTATE_COLS)
+        val h = maxOf(maxHeight, 48.dp * ESTATE_ROWS)
+        val dx = w / ESTATE_COLS
+        val dy = h / ESTATE_ROWS
+        val amount = if (g.phase == WALK) g.remaining else if (g.phase == CHOOSE || g.phase == THINK) g.move.steps else 0
+        Box(Modifier.horizontalScroll(rememberScrollState(), enabled = w > maxWidth)
+            .verticalScroll(rememberScrollState(), enabled = h > maxHeight).size(w, h)) {
+            EstateLedgerHeader(g, controls, Modifier.offset(dx, dy).size(dx * (ESTATE_COLS - 2), dy * (ESTATE_ROWS - 2)))
+            for ((index, cell) in estateRing.withIndex()) {
+                val distance = (index - g.current.position + ESTATE_STOPS) % ESTATE_STOPS
+                val step = if (distance in 1..amount) distance else 0
+                val quote = g.quote(index)
+                val shortName = when {
+                    quote.owner >= 0 -> "${g.name(quote.owner).replace(" ", "")}·${quote.level}星"
+                    quote.tile.shop -> "${quote.tile.title}${quote.tile.price}"
+                    else -> quote.tile.title
+                }
+                val detail = if (quote.owner >= 0) "${g.name(quote.owner)}的 ${quote.level} 星店，租金 ${quote.rent} 元"
+                    else quote.message
+                val present = g.players.indices.filter { g.players[it].position == index }.joinToString("、") { g.name(it) }
+                val description = listOf(quote.tile.title, detail, if (present.isEmpty()) "" else "$present 在这里",
+                    if (step > 0) "前进 $step 步" else "").filter { it.isNotEmpty() }.joinToString("，")
+                EstateSquare(quote.tile, shortName, description, quote.owner, step, step > 0 && step == amount,
+                    g.hot == quote.tile, g.inspection == index, g.canInspect, dy,
+                    Modifier.offset(dx * cell.x, dy * cell.y).size(dx, dy)) {
+                    controls.change { g.inspect(index) }
+                }
+            }
+            val positions = g.players.map { it.position }
+            val moving = if (g.phase == WALK) 1f - g.timer.toFloat() / g.travelTicks else 0f
+            EstatePawns(positions, g.active, moving)
+        }
+    }
+}
+
+@Composable
+private fun EstateSquare(
+    tile: EstateTile, name: String, description: String, owner: Int, step: Int,
+    target: Boolean, hot: Boolean, inspecting: Boolean, canInspect: Boolean, height: Dp,
+    modifier: Modifier, onInspect: () -> Unit
+) {
+    val shape = RoundedCornerShape(9.dp)
+    val floor = when {
+        target -> StarGold
+        owner >= 0 -> EstateSuits[owner]
+        step > 0 -> estateMint
+        tile.shop -> estateCream
+        else -> estateSky
+    }
+    val line = when {
+        inspecting -> Color.White
+        target -> Color(0xFFFF822B)
+        step > 0 -> Color(0xFF208873)
+        else -> Color.Transparent
+    }
+    Box(modifier.semantics(mergeDescendants = true) {
+        contentDescription = description
+        selected = inspecting || target
+    }.clip(shape).clickable(enabled = canInspect, role = Role.Button, onClickLabel = "查看地块", onClick = onInspect)
+        .padding(1.5.dp).clip(shape).background(floor).border(if (target || inspecting) 3.dp else 1.5.dp, line, shape)) {
+        val textHeight = minOf((height * .29f).coerceAtLeast(15.dp), 22.dp)
+        Canvas(Modifier.fillMaxSize().padding(top = 1.dp, bottom = textHeight)) {
+            estateSprite(center, size.minDimension * .49f) { icon(tile) }
+        }
+        EstateFit(name, SpaceInk, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(textHeight)
+            .padding(horizontal = 1.dp).clearAndSetSemantics { })
+        if (step > 0 || hot) EstateFit(if (step > 0) "$step" else "热", Color.White,
+            Modifier.align(Alignment.TopStart).size(17.dp).background(SpaceInk, RoundedCornerShape(7.dp))
+                .clearAndSetSemantics { }, 11)
+    }
+}
+
+@Composable
+private fun EstatePawns(positions: List<Int>, active: Int, moving: Float) {
+    Canvas(Modifier.fillMaxSize()) {
+        val dx = size.width / ESTATE_COLS
+        val dy = size.height / ESTATE_ROWS
+        val u = minOf(dx, dy)
+        fun centerAt(i: Int) = estateRing[i].let { Offset((it.x + .50f) * dx, (it.y + .37f) * dy) }
+        for (order in 1..positions.size) {
+            val p = (order + active) % positions.size
+            val index = positions[p]
+            val others = positions.indices.filter { positions[it] == index }
+            val slot = others.indexOf(p)
+            var point = centerAt(index)
+            if (others.size >= 2) point += Offset((if (slot % 2 == 0) -.214f else .214f) * u,
+                if (others.size <= 2) 0f else (if (slot < 2) -.157f else .157f) * u)
+            if (p == active && moving > 0f) {
+                point += (centerAt((index + 1) % ESTATE_STOPS) - point) * moving
+                point -= Offset(0f, sin(moving * 3.141593f) * u * .18f)
+            }
+            val r = when (others.size) { 1 -> .31f; 2 -> .236f; else -> .179f } * u
+            estateSprite(point, r) { pawn(p, p == active) }
+        }
+    }
+}
+
+@Composable
+private fun EstateLedgerHeader(g: EstateGame, controls: OrbitControls, modifier: Modifier) {
+    val count = g.players.size
+    val region = g.region
+    BoxWithConstraints(modifier.padding(2.dp).clip(RoundedCornerShape(12.dp))
+        .clickable(enabled = g.canInspect, role = Role.Button, onClickLabel = "打开账本") { controls.change { g.inspect(-1) } }) {
+        Canvas(Modifier.fillMaxSize()) { estateLandscape(region) }
+        val cramped = maxHeight < 112.dp || LocalDensity.current.fontScale > 1.35f
+        val headerHeight = if (cramped) 22.dp else 28.dp
+        Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.Center) {
+            Row(Modifier.fillMaxWidth().height(headerHeight).clip(RoundedCornerShape(8.dp))
+                .background(SpaceInk.copy(.94f)).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                EstateFit(if (g.phase == SETUP) g.region.title else g.progressText, StarGold, Modifier.weight(1f), 15, TextAlign.Start)
+                if (g.canInspect) EstateFit("账本 ›", Color.White, Modifier.width(47.dp), 12)
+            }
+            Spacer(Modifier.height(3.dp))
+            for (row in 0 until (count + 1) / 2) {
+                Row(Modifier.fillMaxWidth().weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (col in 0..1) {
+                        val p = row * 2 + col
+                        if (p < count) {
+                            val funds = g.players[p].cash
+                            val height = if (count > 2 && cramped) 27.dp else 46.dp
+                            Row(Modifier.weight(1f).heightIn(max = height).clip(RoundedCornerShape(8.dp))
+                                .background(SpaceInk.copy(if (p == g.active) .96f else .83f))
+                                .border(1.dp, if (p == g.active) StarGold else Color.Transparent, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Canvas(Modifier.size(if (cramped) 19.dp else 27.dp)) {
+                                    estateSprite(center, size.minDimension * .5f) { pawn(p, false) }
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    EstateFit("${g.name(p)}  $funds 元", EstateSuits[p], Modifier.fillMaxWidth(), 14)
+                                    if (height > 30.dp) EstateFit("资产 ${g.wealth(p)}", Color.White, Modifier.fillMaxWidth(), 12)
+                                }
+                            }
+                        } else Spacer(Modifier.weight(1f))
+                    }
+                }
+                if (row == 0 && count > 2) Spacer(Modifier.height(2.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifier) {
+    val phase = g.phase
+    val inspected = g.inspection
+    key(g.round, g.active, phase, inspected) {
+        val scroll = rememberScrollState()
+        Column(modifier.clip(RoundedCornerShape(16.dp)).background(SpaceInk)
+            .verticalScroll(scroll).padding(9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            when {
+                inspected != null -> EstateInspect(g, inspected, controls)
+                phase == SETUP -> EstateSetup(g, controls)
+                else -> {
+                    val person = g.current
+                    EstateLine("${g.name(g.active)} · 现金 ${person.cash} 元", EstateSuits[g.active], true)
+                    when (phase) {
+                        WAIT -> {
+                            if (g.family) EstateLine("轮到 ${g.name(g.active)}，把设备交给这位玩家。", StarGold)
+                            EstateLine("点上方答题，领取三张步数牌和 10 元。", StarGold)
+                            EstateLine(g.trip.title)
+                            if (g.canBuyOut) EstateLine("可付租后收购电脑的店。", estateMint)
+                            if (g.previous.isNotEmpty()) EstateLine(g.previous, estateMint)
+                            else EstateLine("顺时针走。点格子看详情，点中央查账。")
+                            EstateLine(g.region.specialty, estateSky)
+                        }
+                        CHOOSE -> EstatePlay(g, controls)
+                        THINK, WALK -> {
+                            EstateLine("${if (g.human) "出发" else "电脑选牌"} · ${g.move.expression}", StarGold)
+                            if (phase == THINK) EstateLine(g.preview().preview)
+                            else {
+                                EstateLine("前方 · ${g.tiles[(person.position + g.remaining) % ESTATE_STOPS].title}，还剩 ${g.remaining} 步")
+                                if (g.receipt.isNotEmpty()) EstateLine(g.receipt.removeSuffix(" · "), estateMint)
+                            }
+                        }
+                        OFFER -> EstateOffer(g, controls)
+                        REVIEW -> {
+                            EstateLine(g.receipt, StarGold)
+                            val lot = g.lots[person.position]
+                            if (lot.owner == g.active) EstateLine("店值 ${g.storeValue(person.position)} 元 · 收租 ${g.rent(person.position)} 元")
+                            EstateLine("总资产 ${g.wealth(g.active)} 元", estateMint)
+                            if (g.human) {
+                                val next = when {
+                                    g.active == g.players.lastIndex && g.round == g.turns -> "查看排名"
+                                    g.family -> "交给${g.name((g.active + 1) % g.players.size)}"
+                                    else -> "结束回合"
+                                }
+                                GardenButton(next, Modifier.fillMaxWidth()) { controls.change { g.finishTurn(REVIEW) } }
+                            }
+                        }
+                        FINISH -> EstateLine(g.summary)
+                        SETUP -> Unit
+                    }
+                    if (!g.human && g.running) {
+                        val seat = g.active
+                        val round = g.round
+                        GardenButton("跳过动画", Modifier.fillMaxWidth(), primary = false) {
+                            controls.change { g.skipComputer(seat, round) }
+                        }
+                    }
+                    if (person.pass || person.coupon) EstateLine(listOfNotNull(
+                        "免租券".takeIf { person.pass }, "折扣券 −${g.discount}".takeIf { person.coupon }).joinToString(" · "), estateMint)
+                    g.hot?.let { EstateLine("本轮热门 · ${it.title} 省 10 元", estateSky) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EstateLine(text: String, tint: Color = Color.White, heading: Boolean = false) {
+    Text(text, color = tint, fontSize = if (heading) 16.sp else 13.sp, lineHeight = if (heading) 21.sp else 18.sp,
+        fontWeight = if (heading) FontWeight.Black else FontWeight.Bold)
+}
+
+@Composable
+private fun EstatePlay(g: EstateGame, controls: OrbitControls) {
+    val move = g.move
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        for (n in g.hand) {
+            val chosen = n == move.first || n == move.second
+            val shape = RoundedCornerShape(11.dp)
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(shape)
+                .background(if (chosen) StarGold else estateCream)
+                .border(if (chosen) 2.5.dp else 1.dp, if (chosen) Color(0xFFDB8639) else estateSky, shape)
+                .semantics { contentDescription = "$n 步牌"; selected = chosen }
+                .clickable(role = Role.Checkbox) { controls.change { g.select(n) } }, contentAlignment = Alignment.Center) {
+                Text("$n", fontWeight = FontWeight.Black, fontSize = 24.sp, color = SpaceInk, modifier = Modifier.clearAndSetSemantics { })
+                if (chosen) Text("✓", Modifier.align(Alignment.TopEnd).padding(end = 5.dp).clearAndSetSemantics { },
+                    color = SpaceInk, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+            }
+        }
+    }
+    if (move.first == 0) {
+        EstateLine("已领 10 元。选一张或两张，先看落点，再出发。", StarGold)
+        EstateLine("两张可相加或相减。再次点牌可取消。")
+    } else {
+        val q = g.preview()
+        EstateLine("${move.expression} · ${q.preview}", if (q.hasOffer && !q.affordable) estateRose else StarGold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (move.second != 0) {
+                GardenButton(if (move.minus) "改加" else "改减", Modifier.weight(.92f), primary = false) {
+                    controls.change { g.switchOperator() }
+                }
+            }
+            GardenButton("出发", Modifier.weight(1.08f)) { controls.change { g.depart() } }
+        }
+        if (move.second == 0) EstateLine("再选一张可相加或相减。", estateSky)
+    }
+}
+
+@Composable
+private fun EstateOffer(g: EstateGame, controls: OrbitControls) {
+    val q = g.quote(g.current.position, paidRent = true)
+    val cash = g.current.cash
+    if (g.receipt.isNotEmpty()) EstateLine(g.receipt.removeSuffix(" · "), estateMint)
+    EstateLine("${q.tile.title} · ${q.action} ${q.price} 元", StarGold)
+    val increase = if (q.buyout) g.storeValue(q.index) else q.tile.price + 5
+    val linked = g.types(g.active).count { it == q.tile } + (if (q.level == 0 || q.buyout) 1 else 0) >= 2
+    val rent = q.tile.rent * (if (q.buyout) q.level else q.level + 1) + if (linked) g.chainExtra else 0
+    EstateLine("店值 +$increase · 收租 $rent 元")
+    if (q.affordable) {
+        EstateLine("剩余 $cash − ${q.price} = ${cash - q.price} 元", estateMint)
+        GardenButton(q.action, Modifier.fillMaxWidth()) { controls.change { g.invest() } }
+    } else EstateLine("还差 ${q.price - cash} 元，下次再来。", estateRose)
+    GardenButton("路过并结束回合", Modifier.fillMaxWidth(), primary = !q.affordable) { controls.change { g.finishTurn(OFFER) } }
+}
+
+@Composable
+private fun EstateSetup(g: EstateGame, controls: OrbitControls) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (n in 2..4) EstateOption("$n 人", n == g.players.size, Modifier.weight(1f)) {
+            controls.change { g.configure(count = n) }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (n in listOf(6, 10, 14)) EstateOption("$n 轮", n == g.turns, Modifier.weight(1f)) {
+            controls.change { g.configure(rounds = n) }
+        }
+    }
+    GardenButton("换地图 · ${g.region.title}", Modifier.fillMaxWidth(), primary = false) {
+        controls.change { g.configure(map = EstateRegion.entries[(g.region.ordinal + 1) % EstateRegion.entries.size]) }
+    }
+    EstateLine("同屏答题不计入个人练习统计。", estateMint)
+    GardenButton("开始轮流玩", Modifier.fillMaxWidth()) { controls.change { g.begin() } }
+    EstateLine(g.region.specialty, estateSky)
+}
+
+@Composable
+private fun EstateOption(label: String, selected: Boolean, modifier: Modifier, action: () -> Unit) {
+    Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(11.dp)).background(if (selected) StarGold else estateBlue)
+        .selectable(selected, role = Role.RadioButton, onClick = action), contentAlignment = Alignment.Center) {
+        EstateFit(if (selected) "✓ $label" else label, if (selected) SpaceInk else Color.White, Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun EstateInspect(g: EstateGame, index: Int, controls: OrbitControls) {
+    GardenButton("返回棋盘", Modifier.fillMaxWidth(), primary = false) {
+        controls.change { if (g.inspection == index) g.cancel() }
+    }
+    if (index == -1) {
+        EstateLine("总资产 = 现金 + 店值", StarGold)
+        for (i in g.players.indices.sortedByDescending { g.wealth(it) }) {
+            EstateLine("${g.name(i)} · ${g.wealth(i)} 元", EstateSuits[i], true)
+            EstateLine("现金 ${g.players[i].cash} · 店值 ${g.capital(i)}")
+            EstateLine("${g.shops(i)} 家 · ${g.stars(i)} 星 · 已走 ${g.players[i].laps} 圈")
+        }
+        EstateLine(g.region.specialty, estateSky)
+    } else {
+        val isLanding = g.phase == CHOOSE && g.move.steps > 0 && g.preview().index == index
+        val q = if (isLanding) g.preview() else g.quote(index, paidRent = g.phase == OFFER && index == g.current.position)
+        val tile = q.tile
+        EstateLine("${tile.title} · 第 ${index + 1} 格", StarGold, true)
+        if (tile.shop) {
+            EstateLine(if (q.owner < 0) "尚未开店" else "店主 ${g.name(q.owner)} · ${q.level} 星")
+            EstateLine("每星原价 ${tile.price} 元 · 租金 ${tile.rent} 元")
+            if (q.owner >= 0) EstateLine("店值 ${g.storeValue(index)} 元 · 收租 ${q.rent} 元")
+            EstateLine("同类两店连锁，每家收租多 ${g.chainExtra} 元。", estateSky)
+        } else EstateLine(when (tile) {
+            EstateTile.START -> "过站领 ${g.passing(g.active)} 元，停下再加 10 元。"
+            EstateTile.MARKET -> "领 10 元，每种店再领 5 元。"
+            EstateTile.FUND -> "领现金的十分之一，取整后最低 5 元、最高 25 元。"
+            EstateTile.PARADE -> "彩车送 10、15 或 20 元，每轮换一个数。"
+            EstateTile.PASS -> "下次到别人店里自动免租。已有券则换 10 元。"
+            else -> "下次开店或升星，自动省 ${g.discount} 元。已有券则换 10 元。"
+        })
+        if (isLanding) {
+            EstateLine("${g.move.expression} · ${q.preview}", estateMint)
+            GardenButton("出发", Modifier.fillMaxWidth()) {
+                controls.change {
+                    if (g.inspection == index && g.phase == CHOOSE) {
+                        g.cancel()
+                        g.depart()
+                    }
+                }
+            }
+        } else EstateLine(q.message, estateMint)
+    }
+}

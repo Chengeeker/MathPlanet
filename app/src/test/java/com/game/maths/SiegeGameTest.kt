@@ -1,0 +1,299 @@
+package com.game.maths
+
+import com.game.maths.SiegeCard.*
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import org.junit.Assert.*
+import org.junit.Test
+
+class SiegeGameTest {
+    private fun SiegeGame.bytes(): ByteArray {
+        val buffer = ByteArrayOutputStream()
+        save(BattleWriter(buffer))
+        return buffer.toByteArray()
+    }
+
+    private fun copy(game: SiegeGame): SiegeGame {
+        val state = game.bytes()
+        val reader = BattleReader(ByteArrayInputStream(state))
+        return SiegeGame.load(game.stage, reader).also {
+            assertArrayEquals(state, it.bytes())
+            assertEquals(0, reader.available())
+        }
+    }
+
+    private fun SiegeGame.use(card: SiegeCard, lane: Int, column: Int = 2) {
+        if (active != card) select(deck.indexOf(card))
+        assertEquals(card, active)
+        val before = energy
+        assertTrue("Cannot deploy ${card.title} in ${stage}/${battle.ticks}: $hint", highlight(lane, column))
+        play(lane, column)
+        assertEquals(before - card.energy, energy)
+        assertNull(active)
+    }
+
+    @Test fun unopenedBattleIsFrozenAndOneAnswerCoversTheFirstDeployment() {
+        assertEquals(20, SiegeWorld.stages.size)
+        assertEquals(2, SiegeWorld.stages.count { it.bonus })
+        for (stage in 1..SiegeWorld.stages.size) {
+            val game = SiegeGame(stage, 88)
+            assertNull(game.deckError(game.deck))
+            game.play(0, 2)
+            val first = game.deck.first { !it.spell && it.energy <= 4 }
+            game.select(game.deck.indexOf(first))
+            game.play(0, 2)
+            repeat(80) { game.advance() }
+            assertFalse(game.started)
+            assertEquals(0, game.battle.ticks)
+            assertEquals(3, game.charges)
+            assertTrue(game.battle.units.isEmpty())
+            game.earn()
+            assertEquals(first, game.active)
+            game.use(first, 0)
+            assertTrue(game.running)
+            assertEquals(2, game.charges)
+            assertEquals(first.amount, game.battle.units.size)
+        }
+    }
+
+    @Test fun emptyTargetCooldownCancelAndStaleSelectionSpendNothing() {
+        val game = SiegeGame(1, 8)
+        repeat(10) { game.earn() }
+        assertEquals(12, game.energy)
+        assertEquals(0, game.charges)
+        assertNull(game.reward)
+        game.select(4)
+        game.play(0, 1)
+        assertFalse(game.running)
+        assertEquals(12, game.energy)
+        game.select(0)
+        game.play(-1, 0)
+        game.play(0, 3)
+        game.play(0, -1)
+        game.play(0, 1, METEOR)
+        assertEquals(HOUND, game.active)
+        assertEquals(12, game.energy)
+        game.use(HOUND, 0)
+        game.play(0, 1, HOUND)
+        game.select(0)
+        game.play(0, 0)
+        assertTrue(game.cancel())
+        assertFalse(game.cancel())
+        game.select(4)
+        game.play(1, 5)
+        assertEquals(METEOR, game.active)
+        assertEquals(10, game.energy)
+        assertEquals(0, game.cooling(METEOR))
+        val spawn = game.next
+        repeat(spawn.at) { game.advance() }
+        assertEquals(HOUND, game.battle.units.single { it.foe }.card)
+        game.use(METEOR, spawn.lane, spawn.x / 200)
+        assertEquals(6, game.energy)
+        assertEquals(HOUND.hp - METEOR.power, game.battle.units.single { it.foe }.hp)
+        assertEquals(METEOR.cooldown, game.cooling(METEOR))
+    }
+
+    @Test fun reservesRefillOnlyOnTheGameClockAndNeverOverflow() {
+        val game = SiegeGame(1, 110)
+        repeat(3) { game.earn() }
+        game.use(GUARD, 1, 0)
+        val period = game.route.answerPeriod
+        repeat(period - 1) { game.advance() }
+        assertEquals(0, game.charges)
+        game.openAlbum()
+        val frozen = game.bytes()
+        repeat(period) { game.advance() }
+        game.earn()
+        game.play(0, 0)
+        game.select(1)
+        assertArrayEquals(frozen, game.bytes())
+        assertTrue(game.cancel())
+        game.advance()
+        assertEquals(1, game.charges)
+        assertEquals(9, game.energy)
+        assertNull(game.reward)
+        game.use(BOW, 0)
+        assertNotNull(game.reward)
+        game.earn()
+        assertEquals(10, game.energy)
+        assertEquals(0, game.charges)
+        repeat(3 * period) { game.advance() }
+        assertEquals(3, game.charges)
+        game.earn()
+        assertEquals(10, game.energy)
+        assertEquals(3, game.charges)
+    }
+
+    @Test fun lineupRulesProtectAntiAirAndCurrentBattleAndFavouriteSurvivesOlderSaves() {
+        val early = SiegeGame(1, 4)
+        early.openAlbum()
+        assertFalse(early.applyDeck(listOf(HOUND, GUARD, BOW, PACK, RAM)))
+        assertTrue(early.cancel())
+        var book = OrbitBook(OrbitKind.SIEGE).capture(OrbitSession(early), 0)
+        val late = SiegeGame(20, 1)
+        late.openAlbum()
+        assertFalse(late.applyDeck(listOf(HOUND, HOUND, PACK, BOW, RAM)))
+        assertFalse(late.applyDeck(listOf(HOUND, GUARD, PACK, BLADE, RAM)))
+        assertFalse(late.applyDeck(listOf(HOUND, GUARD, BOW, PACK, BARGE)))
+        assertFalse(late.applyDeck(listOf(BOW, PACK, GUST, METEOR, WARD)))
+        val custom = listOf(BOW, GUARD, RAM, FROST, WARD)
+        assertTrue(late.applyDeck(custom))
+        late.rememberDeck()
+        late.cancel()
+        late.earn()
+        late.use(FROST, 1)
+        late.openAlbum()
+        assertFalse(late.applyDeck(late.route.suggested))
+        late.cancel()
+        assertEquals(custom, late.deck)
+        book = book.capture(OrbitSession(late), 10)
+        val old = book.resume(1).game as SiegeGame
+        assertTrue(old.discovered(FROST))
+        assertFalse(old.favouriteReady)
+        assertTrue(old.battle.units.isEmpty())
+        val again = SiegeGame(20, 8, old.profile())
+        again.openAlbum()
+        assertTrue(again.useFavourite())
+        assertEquals(custom, again.deck)
+    }
+
+    @Test fun reloadingDuringAnAttackPreservesProjectilesSelectionAndOpponentPlan() {
+        for (stage in listOf(1, 6, 13, 18, 20)) {
+            val game = SiegeGame(stage, 2026)
+            repeat(3) { game.earn() }
+            game.use(GUARD, 0)
+            game.use(BOW, 0, 1)
+            while (game.battle.shots.isEmpty() && game.running && game.battle.ticks < 200) game.advance()
+            assertTrue(game.battle.shots.isNotEmpty())
+            game.select(2)
+            val restored = copy(game)
+            repeat(700) {
+                game.advance()
+                restored.advance()
+            }
+            assertArrayEquals(game.bytes(), restored.bytes())
+            copy(restored)
+        }
+    }
+
+    @Test fun chargesCanNotRollOverAndOneDispatchCannotWinByWaiting() {
+        for (stage in 1..20) {
+            val game = SiegeGame(stage, 2)
+            game.earn()
+            val card = game.deck.first { !it.spell && it.energy <= 4 }
+            game.use(card, 1, 2)
+            repeat(game.route.seconds * 20) { game.advance() }
+            assertNotEquals("Idle win on stage $stage", OrbitResult.WON, game.result)
+            assertFalse(game.running)
+            val settled = game.bytes()
+            game.earn()
+            game.advance()
+            game.select(1)
+            game.play(0, 2)
+            assertArrayEquals(settled, game.bytes())
+        }
+    }
+
+    @Test fun meleeIgnoresAircraftButArrowsLandAndSpellsRespectBothSideAndLane() {
+        val battle = SiegeBattle(SiegeRoutes.all[12], 33)
+        val enemy = battle.next
+        repeat(enemy.at) { battle.step() }
+        assertEquals(GLIDER, battle.units.single().card)
+        assertTrue(battle.place(GUARD, enemy.lane, 2))
+        repeat(55) { battle.step() }
+        assertTrue(battle.shots.none { it.card == GUARD })
+        assertEquals(GLIDER.hp, battle.units.first { it.foe }.hp)
+        assertTrue(battle.place(BOW, 0, 2))
+        repeat(15) { battle.step() }
+        val glider = battle.units.first { it.foe }
+        assertTrue(glider.hp < GLIDER.hp)
+        assertFalse(battle.place(METEOR, 1, 2))
+        val oldX = glider.x
+        assertTrue(battle.place(GUST, 0, glider.x / 200))
+        assertTrue(glider.x > oldX)
+        val frozen = glider.x
+        repeat(6) { battle.step() }
+        assertEquals(frozen, glider.x)
+    }
+
+    @Test fun wardAppliesOnceToNearbyAlliesAndAFighterSlotDoesNotDuplicate() {
+        val battle = SiegeBattle(SiegeRoutes.all[10], 70)
+        assertFalse(battle.place(WARD, 0, 1))
+        assertTrue(battle.place(PACK, 0, 1))
+        assertTrue(battle.place(GUARD, 1, 1))
+        assertTrue(battle.place(WARD, 0, 1))
+        assertFalse(battle.place(WARD, 0, 1))
+        assertEquals(3, battle.units.count { it.ward > 0 })
+        repeat(20) { battle.place(PACK, 0, 0) }
+        assertTrue(battle.units.size <= SiegeBattle.SIDE_CAP)
+        assertEquals(battle.units.size, battle.units.map { it.id }.toSet().size)
+    }
+
+    @Test fun firstThreatInEachLaneIsAnnouncedBeforeItSpawns() {
+        for (stage in 1..20) {
+            val battle = SiegeBattle(SiegeRoutes.all[stage - 1], 0)
+            repeat(2) { lane ->
+                val order = battle.next
+                assertEquals(lane, order.lane)
+                val delta = order.at - battle.ticks
+                assertTrue(delta >= 40)
+                repeat(delta - 1) { battle.step() }
+                assertTrue(battle.units.none { it.foe && it.lane == lane })
+                battle.step()
+                assertTrue(battle.units.any { it.foe && it.lane == order.lane && it.card == order.card })
+            }
+        }
+    }
+
+    @Test fun eachMapSupportsAWinWithAVisibleFiveCardDeck() {
+        for (stage in 1..20) {
+            val outcomes = (0L..7L).map { simulate(stage, it) }
+            val wins = outcomes.count { it.won }
+            println("siege stage $stage: $wins/8 clear, answers=${outcomes.sumOf { it.answers } / 8.0}, " +
+                "seconds=${outcomes.sumOf { it.seconds } / 8.0}")
+            assertTrue("No tested route on stage $stage", wins > 0)
+        }
+    }
+
+    private data class Simulation(val won: Boolean, val answers: Int, val seconds: Int)
+
+    private fun simulate(stage: Int, seed: Long): Simulation {
+        val game = SiegeGame(stage, seed)
+        var count = 0
+        val deck = game.deck
+        val battle = game.battle
+        fun charge() {
+            if (game.reward != null) {
+                game.earn()
+                count++
+            }
+        }
+        repeat(3) { charge() }
+        val launchLane = if (seed % 2 == 0L) 0 else 1
+        val opening = listOf(GUARD, BLADE, PACK, HOUND).firstOrNull { it in deck } ?: deck.first()
+        game.use(opening, launchLane)
+        while (game.running) {
+            if (battle.ticks % 19 == 0) {
+                charge()
+                val enemies = battle.units.filter { it.foe }
+                val close = enemies.minByOrNull { it.x }
+                val lane = if (close != null && close.x < 530) close.lane else launchLane
+                val rangedFirst = close?.card?.flying == true || battle.units.any { !it.foe && it.lane == lane }
+                val priority = if (rangedFirst) listOf(BOW, MORTAR, GLIDER, FROST, RAM, GUARD, BLADE, PACK, HOUND)
+                    else listOf(GUARD, BLADE, RAM, PACK, BOW, HOUND, MORTAR, GLIDER, FROST)
+                val next = priority.firstOrNull {
+                    it in deck && game.energy >= it.energy && game.cooling(it) == 0 && battle.room(it)
+                }
+                if (next != null) {
+                    val column = if (next.antiair && close != null && close.x < 580) 1 else 2
+                    game.use(next, lane, column)
+                }
+            }
+            game.advance()
+            assertTrue(game.energy in 0..12 && game.charges in 0..3)
+            assertTrue(battle.ticks <= game.route.seconds * 20)
+            assertTrue(battle.units.all { it.hp in 1..it.card.hp && it.x in 0..1200 })
+        }
+        return Simulation(game.result == OrbitResult.WON, count, battle.ticks / 20)
+    }
+}

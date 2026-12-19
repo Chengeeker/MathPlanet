@@ -12,7 +12,13 @@ import kotlinx.coroutines.async
 
 /** Only immutable snapshots leave the game thread. A single FIFO survives activity
  * recreation, so a stale autosave can never overtake a win, restart or newer save. */
-internal class BattleStore(private val directory: File) {
+internal class BattleStore(
+    private val directory: File,
+    private val accepts: (String) -> Boolean = { slot ->
+        slot == FREE_BATTLE || GardenLevels.get(slot) != null ||
+            DefenseCampaign.levels.any { campaignSlot(it.id) == slot }
+    }
+) {
     companion object {
         private val queued = ConcurrentHashMap<File, Any>()
         private val disk = CoroutineScope(SupervisorJob() + Executors.newSingleThreadExecutor { task ->
@@ -21,8 +27,7 @@ internal class BattleStore(private val directory: File) {
     }
 
     private fun file(slot: String): File {
-        require(slot == FREE_BATTLE || GardenLevels.get(slot) != null ||
-            DefenseCampaign.levels.any { campaignSlot(it.id) == slot })
+        require(accepts(slot))
         return File(directory, "$slot.sav")
     }
 

@@ -1,0 +1,313 @@
+package com.game.maths
+
+import com.game.maths.EstateGoal.*
+import com.game.maths.EstatePhase.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import kotlin.math.abs
+
+class EstateGameTest {
+    private fun EstateGame.bytes(): ByteArray {
+        val stream = ByteArrayOutputStream()
+        save(BattleWriter(stream))
+        return stream.toByteArray()
+    }
+
+    private fun EstateGame.resume(): EstateGame {
+        val data = bytes()
+        val input = BattleReader(ByteArrayInputStream(data))
+        return EstateGame.load(stage, input).also {
+            assertEquals(0, input.available())
+            assertArrayEquals(data, it.bytes())
+        }
+    }
+
+    private fun EstateGame.roll(step: EstateMove) {
+        assertTrue(step in plans())
+        select(step.first)
+        if (step.second != 0) select(step.second)
+        if (step.minus) switchOperator()
+        assertEquals(step, move)
+        depart()
+        assertEquals(WALK, phase)
+        repeat(50) { if (phase == WALK) advance() }
+        assertTrue(phase == OFFER || phase == REVIEW)
+    }
+
+    private fun EstateGame.placeBefore(index: Int) {
+        current.position = (index + ESTATE_STOPS - hand.first()) % ESTATE_STOPS
+    }
+
+    @Test fun allBoardsHaveExactlyOneContinuousClockwiseRingAndFourCompleteShopSets() {
+        assertEquals(18, estateRing.distinct().size)
+        for ((i, a) in estateRing.withIndex()) {
+            val b = estateRing[(i + 1) % ESTATE_STOPS]
+            assertTrue(a.x in 0 until ESTATE_COLS && a.y in 0 until ESTATE_ROWS)
+            assertEquals(1, abs(a.x - b.x) + abs(a.y - b.y))
+        }
+        for (trip in EstateTrips.all) {
+            assertEquals(ESTATE_STOPS, trip.tiles.size)
+            for (tile in EstateTile.entries) assertEquals(if (tile.shop) 3 else 1, trip.tiles.count { it == tile })
+        }
+        assertEquals(16, EstateWorld.stages.count { !it.bonus })
+    }
+
+    @Test fun onlyTheCorrectAnswerOpensTheHandAndLateTapsCannotPayTwice() {
+        val g = EstateGame(1, 9)
+        val s = OrbitSession(g, BattleRandom(11))
+        assertFalse(g.running)
+        g.depart()
+        g.select(1)
+        repeat(50) { g.advance() }
+        assertEquals(WAIT, g.phase)
+        assertEquals(100, g.current.cash)
+        assertTrue(s.open(GameSettings(), 50))
+        val q = s.pending!!
+        assertEquals(AttemptOutcome.RETRY, s.answer(q, -100.0, 60))
+        s.defer(70)
+        assertTrue(s.open(GameSettings(), 80))
+        assertSame(q, s.pending)
+        assertEquals(AttemptOutcome.CORRECT_AFTER_RETRY, s.answer(q, q.problem.answer.toDouble(), 90))
+        assertEquals(AttemptOutcome.IGNORED, s.answer(q, q.problem.answer.toDouble(), 91))
+        g.earn()
+        assertEquals(110, g.current.cash)
+        assertNull(g.reward)
+        assertEquals(listOf(1, 2, 4), g.hand)
+        assertEquals(CHOOSE, g.phase)
+    }
+
+    @Test fun cardTogglesInspectionAndBackKeepTheSameHandAndDoNotCommit() {
+        val g = EstateGame(1, 7)
+        g.earn()
+        g.select(4)
+        g.select(1)
+        g.switchOperator()
+        assertEquals(3, g.move.steps)
+        assertEquals(EstateTile.MARKET, g.preview().tile)
+        g.select(2)
+        assertEquals(2, g.move.steps)
+        g.inspect(7)
+        g.select(4)
+        g.depart()
+        assertEquals(CHOOSE, g.phase)
+        assertEquals(7, g.resume().inspection)
+        assertTrue(g.cancel())
+        assertEquals(2, g.move.steps)
+        g.select(4)
+        assertEquals(EstateMove(2), g.move)
+        assertTrue(g.cancel())
+        assertFalse(g.cancel())
+        g.select(9)
+        g.depart()
+        assertEquals(110, g.current.cash)
+        assertEquals(0, g.current.position)
+        assertEquals(9, g.plans().size)
+    }
+
+    @Test fun crossingTheStationIsPaidOnceBeforeTheOfferEvenAfterRestoringMidWalk() {
+        var g = EstateGame(1, 7)
+        g.earn()
+        g.current.position = 17
+        g.current.cash = 0
+        g.select(2)
+        val q = g.preview()
+        assertTrue(q.affordable)
+        assertEquals(25, q.passIncome)
+        g.depart()
+        repeat(g.travelTicks) { g.advance() }
+        assertEquals(0, g.current.position)
+        assertEquals(25, g.current.cash)
+        g = g.resume()
+        g.depart()
+        repeat(g.travelTicks) { g.advance() }
+        assertEquals(OFFER, g.phase)
+        g = g.resume()
+        g.invest()
+        g.invest()
+        g.finishTurn(OFFER)
+        assertEquals(REVIEW, g.phase)
+        assertEquals(1, g.current.laps)
+        assertEquals(5, g.current.cash)
+        assertEquals(1, g.lots[1].level)
+        assertEquals(30, g.wealth(0))
+        g.finishTurn(REVIEW)
+        assertEquals(THINK, g.phase)
+        val before = g.resume()
+        g.skipComputer(g.active, g.round)
+        while (before.running) before.advance()
+        assertArrayEquals(g.bytes(), before.bytes())
+        assertEquals(WAIT, g.phase)
+    }
+
+    @Test fun identicalShopChainRentIsCappedByCashAndNeverCreatedFromNothing() {
+        for (pass in listOf(false, true)) {
+            val g = EstateGame(1, 2)
+            g.earn()
+            g.current.pass = pass
+            g.current.cash = 7
+            for (index in listOf(1, 7)) {
+                g.lots[index].owner = 1
+                g.lots[index].level = 2
+            }
+            assertEquals(21, g.rent(1))
+            g.roll(EstateMove(1))
+            assertEquals(REVIEW, g.phase)
+            assertFalse(g.current.pass)
+            assertEquals(if (pass) 7 else 0, g.current.cash)
+            assertEquals(107, g.players.sumOf { it.cash })
+            repeat(15) { g.advance() }
+            assertEquals(107, g.players.sumOf { it.cash })
+        }
+    }
+
+    @Test fun aBlockedSpecialtyCanBePurchasedButNormalRentStillPrecedesTheBuyout() {
+        var g = EstateGame(10, 9)
+        g.earn()
+        val stop = g.tiles.indexOfLast { it == EstateTile.TOYS }
+        for (i in g.tiles.indices.filter { g.tiles[it] == EstateTile.TOYS }) {
+            g.lots[i].owner = 1
+            g.lots[i].level = 2
+        }
+        g.current.coupon = true
+        val price = g.storeValue(stop) + 10
+        val rent = g.rent(stop)
+        g.current.cash = price + rent
+        g.placeBefore(stop)
+        val move = EstateMove(g.hand.first())
+        assertTrue(g.preview(move).buyout)
+        assertTrue(g.preview(move).affordable)
+        g.roll(move)
+        assertEquals(price, g.current.cash)
+        g = g.resume()
+        g.invest()
+        assertTrue(g.current.coupon)
+        assertEquals(0, g.current.cash)
+        assertEquals(100 + price + rent, g.players[1].cash)
+        assertEquals(0, g.lots[stop].owner)
+        assertEquals(2, g.lots[stop].level)
+        assertEquals(EstateTile.TOYS.rent * 2, g.rent(stop))
+    }
+
+    @Test fun discountsApplyOnlyOnSuccessfulInvestmentAndStackWithTheSkyPromotion() {
+        val g = EstateGame(13, 99)
+        g.earn()
+        val index = g.tiles.indexOfLast { it == g.hot }
+        g.current.coupon = true
+        g.current.cash = 0
+        g.placeBefore(index)
+        val step = EstateMove(g.hand.first())
+        assertEquals(0, g.preview(step).price)
+        g.roll(step)
+        assertTrue(g.current.coupon)
+        g.invest()
+        assertFalse(g.current.coupon)
+        assertEquals(0, g.current.cash)
+        assertEquals(1, g.lots[index].level)
+
+        val broke = EstateGame(1, 5)
+        broke.earn()
+        broke.current.cash = 0
+        broke.current.coupon = true
+        broke.roll(EstateMove(1))
+        broke.invest()
+        assertEquals(OFFER, broke.phase)
+        assertEquals(0, broke.lots[1].level)
+        broke.finishTurn(OFFER)
+        assertTrue(broke.players[0].coupon)
+    }
+
+    @Test fun familyHandsRotateWithoutAnExtraMoveAndTiesAreShared() {
+        var g = EstateGame(17, 91)
+        g.configure(4, 6, EstateRegion.ALPINE)
+        g = g.resume()
+        assertEquals(4, g.players.size)
+        assertNull(g.reward)
+        g.begin()
+        repeat(6) { round ->
+            var expected = emptyList<Int>()
+            repeat(4) { seat ->
+                assertEquals(round + 1, g.round)
+                assertEquals(seat, g.active)
+                assertEquals(WAIT, g.phase)
+                assertFalse(g.running)
+                g.earn()
+                if (seat == 0) expected = g.hand
+                assertEquals(expected, g.hand)
+                g.roll(EstateMove(g.hand.first()))
+                g = g.resume()
+                val phase = g.phase
+                g.finishTurn(phase)
+                g.finishTurn(phase)
+            }
+        }
+        assertEquals(FINISH, g.phase)
+        assertNull(g.reward)
+        assertEquals(OrbitResult.WON, g.result)
+        assertEquals(listOf(0, 1, 2, 3), g.leaders())
+        assertTrue(g.summary.contains("并列"))
+        assertEquals(6, g.round)
+    }
+
+    /** Uses only the visible hand, prices and goals. No RNG peeking or direct state changes. */
+    private fun EstateGame.choose(): EstateMove = plans().maxBy { plan ->
+        val q = preview(plan)
+        val vacant = q.affordable && q.level == 0
+        val matching = types(0).count { it == q.tile }
+        val bonus = when (trip.goal) {
+            SHOPS -> if (vacant) 120 else 0
+            STARS -> if (q.affordable) 110 else 0
+            LAPS -> (if (vacant && shops(0) < 2) 100 else 0) + plan.steps * 15
+            VARIETY -> if (q.affordable && matching == 0) 170 else 0
+            CHAIN -> if (vacant || q.buyout && q.affordable) 80 + 80 * matching else 0
+            LEVEL -> if (q.affordable) 50 + q.level * 150 else 0
+            LEAD -> if (vacant && shops(0) < trip.target) 50 else 0
+            FAMILY -> 0
+        }
+        val value = when {
+            q.affordable -> 10 + q.tile.price - q.price
+            q.tile == EstateTile.MARKET -> 10 + types(0).distinct().size * 5
+            q.tile == EstateTile.FUND -> ((current.cash + q.passIncome) / 10).coerceIn(5, 25)
+            q.tile == EstateTile.PARADE -> 10 + round % 3 * 5
+            q.tile == EstateTile.START -> 10
+            q.owner == 0 && q.level == 3 -> 15
+            q.owner > 0 && !current.pass -> -q.rent
+            else -> 0
+        }
+        bonus + value + plan.steps * 3 + q.passIncome
+    }
+
+    @Test fun playEverySoloTripUsingOnlyPublicTurnActions() {
+        for (stage in EstateTrips.all.indices.map { it + 1 }.filter { it != 17 }) {
+            var wins = 0
+            for (seed in 0L..15L) {
+                var g = EstateGame(stage, seed)
+                var questions = 0
+                while (g.phase != FINISH) {
+                    assertEquals(WAIT, g.phase)
+                    assertEquals(0, g.active)
+                    g.earn()
+                    questions++
+                    g.roll(g.choose())
+                    if (g.phase == OFFER) g.invest()
+                    g.finishTurn(g.phase)
+                    if (seed == 0L) g = g.resume()
+                    var ticks = 0
+                    while (g.running) {
+                        if (seed == 0L && ticks % 13 == 0) g = g.resume()
+                        g.advance()
+                        assertTrue(++ticks < 300)
+                    }
+                    assertTrue(g.players.all { it.cash >= 0 })
+                    assertTrue(questions <= g.turns)
+                }
+                assertEquals(g.turns, questions)
+                if (g.result == OrbitResult.WON) wins++
+            }
+            println("Estate $stage: $wins/16 clears, ${EstateTrips.at(stage).turns} answers per match")
+            assertTrue("Stage $stage was never cleared", wins > 0)
+            if (stage <= 4) assertEquals(16, wins)
+        }
+    }
+}

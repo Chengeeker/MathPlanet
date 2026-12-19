@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,7 +80,7 @@ fun AdventureHub(
     onBack: () -> Unit, onSolo: (SoloGame) -> Unit,
     onClassic: () -> Unit, onDuel: () -> Unit,
     onPractice: () -> Unit, onSettings: () -> Unit, onParents: () -> Unit,
-    onDefense: () -> Unit
+    onDefense: () -> Unit, onOrbit: () -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val wide = maxWidth > 700.dp && maxWidth > maxHeight
@@ -124,6 +125,7 @@ fun AdventureHub(
             AdventureCardBlock("🌻 花园保卫战",
                 "草坪布防与波次防守 · 答题收集阳光",
                 onDefense, Modifier.fillMaxWidth())
+            OrbitEntrance(onOrbit)
             AdventureCardBlock("⚔️ 计算对决",
                 "真人左右面对面对决 / AI 四档速度 · 速度或正确率优先",
                 onDuel, Modifier.fillMaxWidth())
@@ -176,14 +178,9 @@ fun ParentDashboard(context: Context, maxNumber: Int,
                 recording = !recording
                 TrainingHistory.setEnabled(context, recording)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 AdventureChip("全部", filter == "全部") { filter = "全部" }
-                // Keep filter controls scrollable when many game modes have data.
-            }
-            gameNames.drop(1).chunked(3).forEach { part ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    part.forEach { name -> AdventureChip(name, filter == name) { filter = name } }
-                }
+                gameNames.drop(1).forEach { name -> AdventureChip(name, filter == name) { filter = name } }
             }
             Column(
                 Modifier.fillMaxWidth().background(AdventureCard, RoundedCornerShape(24.dp))
@@ -337,6 +334,11 @@ internal fun parseRecordedQuestion(key: String): SkillQuestion? = runCatching {
     val parts = key.split(":")
     when (parts.firstOrNull()) {
         "ADD" -> SkillQuestion(parts[1].toInt(), parts[2].toInt())
+        "MULTIPLY" -> {
+            val a = parts[1].toInt()
+            val b = parts[2].toInt()
+            SkillQuestion(a, b, rawExpression = "$a × $b = ?", rawAnswer = Math.multiplyExact(a, b), sourceKey = key)
+        }
         "SUB" -> SkillQuestion(parts[1].toInt(), parts[2].toInt(), add = false)
         "MONEY" -> SkillQuestion(0, 0, price=parts[2].toInt(), paid=parts[3].toInt(),
             role=ShopRole.valueOf(parts[1]))

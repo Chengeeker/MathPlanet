@@ -110,14 +110,18 @@ private fun MathPlanetApp(model: MathViewModel = viewModel()) {
     }
     DisposableEffect(screen, activity) {
         val oldOrientation = activity?.requestedOrientation
-        if (screen == Screen.DEFENSE) {
+        val landscape = screen == Screen.DEFENSE || screen == Screen.ORBIT
+        if (landscape) {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             (activity as? MainActivity)?.setDefenseFullscreen(true)
         }
         onDispose {
-            if (screen == Screen.DEFENSE) {
+            if (landscape) {
                 (activity as? MainActivity)?.setDefenseFullscreen(false)
-                if (oldOrientation != null) activity.requestedOrientation = oldOrientation
+                if (oldOrientation != null && !activity.isChangingConfigurations) {
+                    activity.requestedOrientation = if (oldOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
+                        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else oldOrientation
+                }
             }
         }
     }
@@ -145,7 +149,7 @@ private fun MathPlanetApp(model: MathViewModel = viewModel()) {
             Screen.HOME -> exitPrompt = ExitPrompt.EXIT_APP
             Screen.HUB -> model.home()
             Screen.SOLO -> { audio.stopVoice(); model.hub() }
-            Screen.DEFENSE -> { audio.stopVoice(); model.hub() }
+            Screen.DEFENSE, Screen.ORBIT -> { audio.stopVoice(); model.hub() }
             Screen.DUEL_PICK -> model.hub()
             Screen.DUEL -> { audio.stopVoice(); model.duelPicker() }
             Screen.PARENTS -> model.hub()
@@ -188,6 +192,7 @@ private fun MathPlanetApp(model: MathViewModel = viewModel()) {
                 onPractice = { audio.stopVoice(); audio.tap(); model.practice() },
                 onDuel = { audio.tap(); model.duelPicker() },
                 onDefense = { audio.tap(); model.launchDefense() },
+                onOrbit = { audio.stopVoice(); audio.tap(); model.launchOrbit() },
                 onSettings = { audio.tap(); model.settings() },
                 onParents = { audio.tap(); model.parentDashboard() }
             )
@@ -218,6 +223,9 @@ private fun MathPlanetApp(model: MathViewModel = viewModel()) {
             Screen.PRACTICE -> PracticeScreen(audio = audio,
                 onBack = { audio.stopVoice(); model.hub() })
             Screen.DEFENSE -> DefenseScreen(settings, audio,
+                onBack = { audio.stopVoice(); model.hub() })
+            Screen.ORBIT -> OrbitScreen(settings, audio,
+                onSettings = { audio.stopVoice(); model.settings() },
                 onBack = { audio.stopVoice(); model.hub() })
             Screen.PARENTS -> ParentDashboard(
                 context = context, maxNumber = settings.maxNumber,

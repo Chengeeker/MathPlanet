@@ -1,0 +1,383 @@
+package com.game.maths
+
+/** A wave is funded by real answers, then launched by a separate player action. */
+internal class BeaconGame(override val stage: Int, seed: Long, profile: String = "") : OrbitGame {
+    val map = BeaconStages.all[stage - 1]
+    val battle = BeaconCombat(map, seed)
+    var answers = 0
+        private set
+    var card: BeaconKind? = null
+        private set
+    var towerCell: Int? = null
+        private set
+    var preview: Int? = null
+        private set
+    var sale = false
+        private set
+    var guide = false
+        private set
+    var doubleSpeed = false
+        private set
+    val tower get() = towerCell?.let(battle.towers::get)
+    val maxAnswers get() = if (battle.wave == 1 && stage >= 7) 3 else 2
+    val ready get() = !battle.live && battle.towers.isNotEmpty() && answers > 0
+    private val playable get() = result == OrbitResult.PLAYING && !guide
+    private val editable get() = playable && !sale
+
+    init { mergeProfile(profile) }
+
+    override var result = OrbitResult.PLAYING
+        private set
+    override val impactCount get() = battle.impacts
+    override val running get() = editable && battle.moving
+    override val reward get() = if (editable && answers < maxAnswers) "答题 +4 晶石" else null
+    override val idleLabel get() = when {
+        guide -> "图鉴中"
+        sale -> "确认中"
+        result != OrbitResult.PLAYING -> "已结算"
+        else -> "本波已领完"
+    }
+    override val status get() = with(battle) {
+        "${if (live) "第" else "备战 "}$wave/${map.waves.size} 波 · ${lives} 心"
+    }
+    override val score get() = with(battle) { lives * 100 + kills * 10 + cleared * 25 + crystals }
+    override val summary get() = with(battle) {
+        val first = if (lives > 0) "守住 $wave 波 · 剩 ${lives} 颗心" else
+            "第 $wave 波 · ${breach?.title ?: "敌人"}碰到了星灯"
+        val end = if (lives > 0) "剩余 $crystals 晶石" else breach?.tip.orEmpty()
+        "$first\n击退 $kills 只 · 清障 $cleared/${map.blocks.size} 处\n$end"
+    }
+
+    override fun profile() = battle.discovered.sortedBy { it.ordinal }.joinToString(",") { it.name }
+    override fun mergeProfile(latest: String) {
+        if (latest.isEmpty()) return
+        require(latest.length <= 256)
+        latest.split(',').forEach { battle.discovered += BeaconFoe.valueOf(it) }
+    }
+
+    override fun earn() {
+        if (reward == null) return
+        answers++
+        battle.crystals += 4
+        if (card == null) battle.note("答对了 · 晶石 +4") else battle.notice = ""
+    }
+
+    fun guide(show: Boolean) {
+        if (result == OrbitResult.PLAYING && !sale) guide = show
+    }
+
+    fun speed() {
+        if (editable) doubleSpeed = !doubleSpeed
+    }
+
+    override fun cancel(): Boolean {
+        if (result != OrbitResult.PLAYING) return false
+        when {
+            guide -> guide = false
+            sale -> sale = false
+            towerCell != null -> towerCell = null
+            card != null -> { card = null; preview = null }
+            preview != null -> preview = null
+            battle.markedCell != null || battle.markedId != null -> battle.clearFocus()
+            else -> return false
+        }
+        return true
+    }
+
+    fun canPlace(kind: BeaconKind, index: Int): Boolean {
+        if (index !in 0 until BEACON_SIZE || index in map.path ||
+            index in battle.blocks || index in battle.towers || kind !in map.towers) return false
+        val center = beaconPoints[index]
+        return map.path.any { center.distance2(beaconPoints[it]) <= kind.reach * kind.reach }
+    }
+
+    fun choose(kind: BeaconKind) {
+        if (!editable || kind !in map.towers) return
+        towerCell = null
+        card = if (card == kind) null else kind
+        if (card == null) preview = null
+        battle.notice = ""
+    }
+
+    fun enemyOn(index: Int): BeaconUnit? = battle.enemies.filter { it.cell == index }
+        .minByOrNull { it.remaining }
+
+    fun tap(index: Int) {
+        if (!editable || index !in 0 until BEACON_SIZE) return
+        battle.notice = ""
+        val pick = card
+        if (pick != null) {
+            when {
+                index in map.path -> battle.note("道路上不能建塔")
+                index in battle.blocks -> battle.note("先取消选塔，再点障碍清理")
+                index in battle.towers -> battle.note("这里已经有塔")
+                !canPlace(pick, index) -> battle.note("离路太远，换个亮格")
+                battle.crystals < pick.price -> {
+                    preview = index
+                    battle.note("还差 ${pick.price - battle.crystals} 晶石")
+                }
+                else -> {
+                    battle.crystals -= pick.price
+                    battle.towers[index] = BeaconTower(index, pick)
+                    card = null
+                    preview = null
+                    battle.note("建好${pick.title} · 晶石 −${pick.price}")
+                }
+            }
+            return
+        }
+        val previous = towerCell
+        towerCell = null
+        preview = null
+        when {
+            index in battle.towers -> towerCell = index.takeIf { it != previous }
+            index in battle.blocks -> {
+                battle.markedCell = index.takeIf { it != battle.markedCell }
+                battle.markedId = null
+            }
+            index in map.path -> {
+                val unit = enemyOn(index)
+                if (unit == null) {
+                    battle.note(if (index == map.end) "保护这盏星灯" else "这是来敌路线")
+                } else {
+                    battle.markedId = unit.id.takeIf { it != battle.markedId }
+                    battle.markedCell = null
+                }
+            }
+            else -> preview = index
+        }
+    }
+
+    fun clearFocus() {
+        if (editable) battle.clearFocus()
+    }
+
+    fun upgrade(cell: Int, fromLevel: Int) {
+        val t = tower ?: return
+        if (!editable || t.cell != cell || t.level != fromLevel || t.level >= 3) return
+        val price = t.upgrade
+        if (battle.crystals < price) return
+        battle.crystals -= price
+        t.level++
+        battle.note("${t.kind.title}升到 ${t.level} 星 · 晶石 −$price")
+    }
+
+    fun changeAim(cell: Int) {
+        val t = tower ?: return
+        if (editable && t.cell == cell) t.aim = BeaconAim.entries[(t.aim.ordinal + 1) % BeaconAim.entries.size]
+    }
+
+    fun canSell(t: BeaconTower) = battle.towers.size > 1 ||
+        battle.crystals + t.refund >= map.towers.minOf { it.price } || answers < maxAnswers
+
+    fun offerSale(cell: Int) {
+        val t = tower ?: return
+        if (editable && t.cell == cell && canSell(t)) sale = true
+    }
+
+    fun sell(cell: Int) {
+        val t = tower ?: return
+        if (!playable || !sale || t.cell != cell || !canSell(t)) return
+        battle.towers.remove(t.cell)
+        battle.crystals += t.refund
+        battle.note("已拆除${t.kind.title} · 晶石 +${t.refund}")
+        if (battle.markedCell != null && !battle.breaking) battle.clearFocus()
+        towerCell = null
+        sale = false
+    }
+
+    fun launch() {
+        if (!editable || !ready) return
+        towerCell = null
+        preview = null
+        card = null
+        battle.start()
+    }
+
+    override fun advance() {
+        if (!running) return
+        repeat(if (doubleSpeed) 2 else 1) {
+            if (!running) return
+            battle.tick()
+            if (!battle.live) return@repeat
+            if (battle.lives == 0 || battle.remaining == 0) {
+                battle.live = false
+                battle.clearFocus()
+                battle.beams.clear()
+                card = null
+                preview = null
+                towerCell = null
+                when {
+                    battle.lives == 0 -> result = OrbitResult.LOST
+                    battle.wave == map.waves.size -> result = OrbitResult.WON
+                    else -> {
+                        battle.note("第 ${battle.wave} 波守住了！")
+                        battle.wave++
+                        battle.spawned = 0
+                        battle.spawnDelay = 0
+                        battle.towers.values.forEach { t -> t.cooldown = 0 }
+                        answers = 0
+                    }
+                }
+                return
+            }
+        }
+    }
+
+    /** Focus and resource hints are recomputed from the current board, even when dimmed by a dialog. */
+    val hint: String get() {
+        val selected = card
+        val ore = battle.markedCell?.let(battle.blocks::get)
+        val target = battle.enemies.firstOrNull { it.id == battle.markedId }
+        val note = battle.notice.takeIf { it.isNotBlank() && battle.noticeUntil > battle.clock }
+        if (selected != null) {
+            val shortage = selected.price - battle.crystals
+            if (shortage > 0) return "还差 $shortage 晶石 · " + when {
+                answers < maxAnswers -> "点上方答题"
+                battle.live -> "再击退 ${4 - battle.kills % 4} 只可得 1"
+                battle.blocks.isNotEmpty() -> "可换塔或先清障"
+                else -> "本波先用现有塔"
+            }
+            if (preview?.let { !canPlace(selected, it) } == true) return "离路太远，换个亮格"
+            if (note != null) return note
+            return "${selected.title} · 点亮格建造，点原卡取消"
+        }
+        if (ore != null) return "${ore.kind.title} ${ore.hp}/${ore.kind.hp} · 晶石 +${ore.kind.loot}，" +
+            if (battle.breaking) "再点可停" else "附近还缺塔"
+        if (target != null) return "集火${target.kind.title} · ${target.hp}/${target.maxHp}"
+        if (preview != null) return "选好塔，再点空位确认"
+        if (battle.towers.isEmpty()) return when {
+            battle.crystals < 4 -> "点上方答题，拿晶石建塔"
+            else -> "先选塔，再点亮格建造"
+        }
+        if (note != null) return note
+        if (!battle.live) return if (answers == 0) "本波先答对一题" else "点障碍清理，点塔升级"
+        return if (battle.spawned < battle.script.size)
+            "下一只 · ${battle.script[battle.spawned].title}，点敌人集火" else "还有 ${battle.remaining} 只 · 点敌人集火"
+    }
+
+    override fun save(out: BattleWriter) = with(out) {
+        writeInt(1)
+        writeLong(battle.random.state)
+        writeUTF(profile())
+        writeInt(answers)
+        enumOrNull(card)
+        optional(towerCell) { writeInt(it) }
+        optional(preview) { writeInt(it) }
+        writeBoolean(sale)
+        writeBoolean(guide)
+        writeBoolean(doubleSpeed)
+        enum(result)
+        writeInt(battle.lives)
+        writeInt(battle.crystals)
+        writeInt(battle.wave)
+        writeInt(battle.nextId)
+        writeInt(battle.spawned)
+        writeInt(battle.spawnDelay)
+        writeInt(battle.entrance)
+        writeInt(battle.kills)
+        writeInt(battle.escaped)
+        writeInt(battle.clock)
+        writeBoolean(battle.live)
+        enumOrNull(battle.breach)
+        optional(battle.markedCell) { writeInt(it) }
+        optional(battle.markedId) { writeInt(it) }
+        writeUTF(battle.notice)
+        writeInt(battle.noticeUntil)
+        items(battle.towers.values) {
+            writeInt(it.cell); enum(it.kind); writeInt(it.level); writeInt(it.cooldown)
+            enum(it.aim); writeBoolean(it.fired); writeFloat(it.heading)
+        }
+        items(battle.blocks.values) { writeInt(it.cell); writeInt(it.hp) }
+        items(battle.enemies) {
+            writeInt(it.id); enum(it.kind); writeInt(it.lane); writeInt(it.maxHp); writeInt(it.hp)
+            writeInt(it.age); writeInt(it.slow); writeInt(it.pushed); writeInt(it.flash)
+            writeInt(it.healed); writeFloat(it.distance)
+        }
+        items(battle.beams) {
+            writeFloat(it.from.x); writeFloat(it.from.y); writeFloat(it.to.x); writeFloat(it.to.y)
+            enum(it.kind); writeInt(it.ticks)
+        }
+    }
+
+    companion object {
+        fun load(stage: Int, input: BattleReader): BeaconGame = with(input) {
+            fun intIn(values: IntRange) = readInt().also { require(it in values) }
+            fun readPoint(): BeaconPoint {
+                val x = readFloat().also { require(it in 0f..BEACON_W.toFloat()) }
+                val y = readFloat().also { require(it in 0f..BEACON_H.toFloat()) }
+                return BeaconPoint(x, y)
+            }
+            require(readInt() == 1)
+            val g = BeaconGame(stage, readLong(), readUTF())
+            val b = g.battle
+            val map = g.map
+            g.answers = readInt()
+            g.card = enumOrNull<BeaconKind>()?.also { require(it in map.towers) }
+            g.towerCell = optional { readInt() }
+            g.preview = optional { intIn(0 until BEACON_SIZE) }
+            g.sale = readBoolean()
+            g.guide = readBoolean()
+            g.doubleSpeed = readBoolean()
+            g.result = enum()
+            b.lives = intIn(0..map.hearts)
+            b.crystals = intIn(0..1000)
+            b.wave = intIn(1..map.waves.size)
+            b.nextId = intIn(1..1000)
+            b.spawned = intIn(0..b.script.size)
+            b.spawnDelay = intIn(0..map.interval + 2)
+            b.entrance = intIn(map.roads.indices)
+            b.kills = intIn(0..b.nextId)
+            b.escaped = intIn(0..b.nextId)
+            b.clock = intIn(0..10_000_000)
+            b.live = readBoolean()
+            b.breach = enumOrNull<BeaconFoe>()
+            b.markedCell = optional { readInt() }
+            b.markedId = optional { readInt() }
+            b.notice = readUTF().also { require(it.length <= 128) }
+            b.noticeUntil = intIn(0..b.clock + 42)
+            b.blocks.clear()
+            items {
+                val cell = readInt()
+                val ore = BeaconOre(cell, requireNotNull(map.blocks[cell]))
+                ore.hp = intIn(1..ore.kind.hp)
+                require(b.blocks.put(cell, ore) == null)
+            }
+            items {
+                val cell = intIn(0 until BEACON_SIZE)
+                val kind = enum<BeaconKind>()
+                require(g.canPlace(kind, cell))
+                val t = BeaconTower(cell, kind)
+                t.level = intIn(1..3)
+                t.cooldown = intIn(0..kind.interval)
+                t.aim = enum()
+                t.fired = readBoolean()
+                t.heading = readFloat().also { require(it.isFinite()) }
+                b.towers[cell] = t
+            }
+            b.enemies += items {
+                val id = intIn(1 until b.nextId)
+                val kind = enum<BeaconFoe>()
+                val lane = intIn(map.roads.indices)
+                val unit = BeaconUnit(id, kind, lane, map.roads[lane], intIn(1..10000))
+                unit.hp = intIn(1..unit.maxHp)
+                unit.age = intIn(0..b.clock)
+                unit.slow = intIn(0..32); unit.pushed = intIn(0..56)
+                unit.flash = intIn(0..4); unit.healed = intIn(0..8)
+                unit.distance = readFloat().also { require(it in 0f..unit.road.length) }
+                unit
+            }
+            b.beams += items { BeaconBeam(readPoint(), readPoint(), enum(), intIn(1..5)) }
+            require(b.enemies.size <= 100 && b.beams.size <= 100)
+            require(b.enemies.distinctBy { it.id }.size == b.enemies.size)
+            require(b.markedId == null || b.markedCell == null && b.enemies.any { it.id == b.markedId })
+            require(b.markedCell == null || b.blocks.containsKey(b.markedCell!!))
+            require(g.towerCell == null || g.tower != null)
+            require(!g.sale || g.tower != null && !g.guide)
+            require(g.answers in 0..g.maxAnswers)
+            require(!b.live || g.answers > 0)
+            require(g.result != OrbitResult.PLAYING || b.lives > 0)
+            g
+        }
+    }
+}

@@ -1,0 +1,316 @@
+package com.game.maths
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import org.junit.Assert.*
+import org.junit.Test
+
+class PetGameTest {
+    private fun PetGame.bytes(): ByteArray = ByteArrayOutputStream().also { save(BattleWriter(it)) }.toByteArray()
+
+    private fun PetGame.resume(): PetGame {
+        val saved = bytes()
+        val input = BattleReader(ByteArrayInputStream(saved))
+        return PetGame.load(stage, input).also { restored ->
+            assertEquals(0, input.available())
+            assertArrayEquals(saved, restored.bytes())
+            assertEquals(trail, restored.trail)
+        }
+    }
+
+    private fun PetGame.charge(cost: Int): Int {
+        var questions = 0
+        while (energy < cost) {
+            assertNotNull(reward)
+            earn()
+            check(++questions <= 5)
+        }
+        return questions
+    }
+
+    private fun PetGame.turn(action: PetAction) {
+        assertTrue(available(action))
+        val before = hp
+        val opponent = targetHp
+        val stock = energy
+        val preview = forecast(action)
+        move(action)
+        assertTrue(running)
+        assertNull(reward)
+        repeat(PetGame.FRAMES) { advance() }
+        assertFalse(running)
+        assertEquals(stock - action.cost - preview.steal + preview.refund, energy)
+        assertEquals((before + preview.heal - preview.taken).coerceAtLeast(0), hp)
+        assertEquals(opponent - preview.hit + preview.enemyHeal, targetHp)
+        assertTrue(energy in 0..PetGame.LIMIT)
+    }
+
+    /** No injected stats, free energy or hidden state. Our only decisions are choosing
+     * a starter, protecting against a warned crash and alternating attacks. */
+    private fun PetGame.climb(path: List<PetStop>, collect: Boolean): Int {
+        var answers = 0
+        for (stop in path) {
+            focus(stop)
+            assertNull(lock(stop))
+            val leader = if (target.type == PetType.TIDE) 0 else 1
+            inspect(leader)
+            choose(leader)
+            enter(stop)
+            assertEquals(PetScene.DUEL, scene)
+            while (scene == PetScene.DUEL) {
+                assertTrue("stage $stage, $stop, ${targetName}, $hp : $targetHp", turns < 15)
+                val action = when {
+                    collect && canInvite -> PetAction.INVITE
+                    intent == PetIntent.CRASH -> PetAction.PARRY
+                    cooling -> PetAction.POKE
+                    else -> PetAction.GIFT
+                }
+                answers += charge(action.cost)
+                turn(action)
+                assertNotEquals("stage $stage, $stop, $turns", OrbitResult.LOST, result)
+            }
+            assertEquals(PetScene.REWARD, scene)
+            assertTrue(done(stop))
+            if (collect && canInvite) {
+                answers += charge(PetAction.INVITE.cost)
+                invite()
+                assertTrue(captured)
+            }
+            if (collect) assertTrue(journal.knows(target.id))
+            leave()
+            if (confirming) confirmLeave()
+        }
+        assertEquals(OrbitResult.WON, result)
+        assertEquals(path.size - 2, score)
+        return answers
+    }
+
+    @Test fun allTrailsAreWinnableFromScratchAndAllSpeciesCanJoinOverOneCampaign() {
+        assertEquals(24, PetTrail.story.size)
+        assertEquals(36, PetRoster.all.size)
+        assertEquals(108, PetRoster.all.flatMap { listOf(it.baby, it.grown, it.elder) }.distinct().size)
+        assertEquals(PetRoster.all.map { it.id }.toSet(), PetTrail.story.flatMap { it.residents }.toSet())
+        var profile = ""
+        val sample = mutableListOf<String>()
+        for (stage in 1..24) {
+            val run = PetGame(stage, 9L, profile)
+            assertEquals(0, run.energy)
+            assertEquals(0, run.stamps)
+            assertTrue(run.resident(PetStop.DEN).rare)
+            val collectAnswers = run.climb(PetStop.entries, true)
+            assertTrue(collectAnswers in 5..45)
+            profile = run.profile()
+            val fresh = PetGame(stage, 8L, "")
+            val freshAnswers = fresh.climb(PetStop.entries, false)
+            assertTrue(freshAnswers in 5..40)
+            sample += "$stage=$collectAnswers/$freshAnswers"
+        }
+        val journal = PetJournal.read(profile)
+        assertEquals(36, journal.count)
+        assertEquals(2, journal.form(1))
+        println("PET 24/24 five-stop wins, campaign collection / fresh starter answers: " + sample.joinToString(" "))
+    }
+
+    @Test fun randomRouteResumesExactlyAndOffersDifferentPaths() {
+        val maps = (1L..64L).map { seed ->
+            val run = PetGame(PetTrail.RANDOM, seed, "").resume()
+            assertEquals(5, run.trail.residents.distinct().size)
+            run.climb(PetStop.entries, false)
+            run.trail
+        }
+        assertEquals(PetRoute.entries.toSet(), maps.map { it.route }.toSet())
+        assertTrue(maps.distinct().size >= 40)
+    }
+
+    @Test fun cannotSkipAGuardianOrSpendOnMisdirectedInput() {
+        val g = PetGame(2, 0L, "")
+        g.focus(PetStop.GATE)
+        g.enter(PetStop.GATE)
+        assertEquals(PetScene.TRAIL, g.scene)
+        g.focus(PetStop.SWORD)
+        g.enter(PetStop.GUARD)
+        assertEquals(PetScene.TRAIL, g.scene)
+        g.inspect(35)
+        g.choose(35)
+        assertEquals(0, g.active.id)
+        assertEquals(35, g.resume().book)
+        assertTrue(g.cancel())
+        g.enter(PetStop.SWORD)
+        val blank = g.bytes()
+        for (a in PetAction.entries) g.move(a)
+        assertArrayEquals(blank, g.bytes())
+        repeat(6) { g.earn() }
+        assertEquals(12, g.energy)
+        assertNull(g.reward)
+        g.turn(PetAction.GIFT)
+        assertTrue(g.cooling)
+        val current = g.hp
+        g.inspect(2)
+        g.choose(2)
+        assertEquals(current, g.hp)
+        assertTrue(g.cooling)
+        g.move(PetAction.GIFT)
+        assertFalse(g.running)
+        g.leave()
+        assertTrue(g.confirming)
+        assertTrue(g.cancel())
+        assertEquals(PetScene.DUEL, g.scene)
+        g.leave()
+        val restored = g.resume()
+        restored.confirmLeave()
+        assertEquals(PetScene.TRAIL, restored.scene)
+        assertEquals(0, restored.stamps)
+        assertEquals(g.energy, restored.energy)
+        assertEquals(0, restored.journal.xp(0))
+    }
+
+    @Test fun pendingMoveIsStableAfterEveryFrameAndInviteCannotBeDoubled() {
+        var g = PetGame(1, 0L, "")
+        g.charge(12)
+        g.enter(PetStop.SWORD)
+        g.move(PetAction.GIFT)
+        repeat(PetGame.FRAMES) {
+            g = g.resume()
+            val saved = g.bytes()
+            g.earn()
+            g.move(PetAction.POKE)
+            g.inspect(2)
+            g.leave()
+            assertArrayEquals(saved, g.bytes())
+            g.advance()
+        }
+        assertEquals(8, g.energy)
+        assertEquals(8, g.targetHp)
+        assertTrue(g.canInvite)
+        g.turn(PetAction.INVITE)
+        g = g.resume()
+        val gained = g.profile()
+        g.invite()
+        g.advance()
+        g.earn()
+        assertEquals(gained, g.profile())
+        assertEquals(5, g.energy)
+        assertEquals(1, g.journal.xp(0))
+        assertEquals(4, g.journal.count)
+        g.leave()
+        g.focus(PetStop.SWORD)
+        g.enter(PetStop.SWORD)
+        assertEquals(PetScene.TRAIL, g.scene)
+        assertEquals(1, g.stamps)
+        val next = PetGame(2, 123L, gained)
+        assertTrue(next.journal.knows(3))
+        assertEquals(0, next.energy)
+        assertEquals(0, next.stamps)
+    }
+
+    @Test fun optionalStopsCanBeSkippedAndRetriedWithoutTouchingRareInvitations() {
+        val g = PetGame(1, 0L, "")
+        val minimum = listOf(PetStop.SWORD, PetStop.GATE, PetStop.PEAK)
+        assertTrue(g.climb(minimum, false) >= 3)
+        assertFalse(g.done(PetStop.DEN))
+        assertEquals(3, g.journal.count)
+        val done = g.bytes()
+        g.earn()
+        g.confirmLeave()
+        g.leave()
+        g.move(PetAction.GIFT)
+        assertArrayEquals(done, g.bytes())
+    }
+
+    @Test fun ignoringStrengthAndHeavyWarningsCanLoseButCannotEraseFriends() {
+        val g = PetGame(24, 0L, "")
+        g.inspect(2)
+        g.choose(2)
+        val before = g.profile()
+        g.enter(PetStop.SWORD)
+        repeat(4) {
+            g.charge(2)
+            g.turn(PetAction.POKE)
+        }
+        assertEquals(OrbitResult.LOST, g.result)
+        assertEquals(before, g.profile())
+        assertNull(g.reward)
+        assertEquals(0, g.score)
+        assertEquals(0, g.hp)
+    }
+
+    @Test fun damagedJournalCannotReplaceTheStarterOrResurrectUnknownPets() {
+        val p = PetJournal.read("").encode()
+        assertTrue(runCatching { PetJournal.read(p.dropLast(5)) }.isFailure)
+        assertTrue(runCatching { PetJournal.read("!not-a-journal!") }.isFailure)
+    }
+
+    @Test fun changingLeaderNeverRefreshesSkillOrHealsAndOnlyParticipantsEvolve() {
+        var g = PetGame(24, 44L, "")
+        g.enter(PetStop.SWORD)
+        g.charge(12)
+        g.turn(PetAction.GIFT)
+        val hp = g.hp
+        val previous = g.targetHp
+        val stock = g.energy
+        repeat(30) { step ->
+            g.inspect(step % 3)
+            if (step % 4 == 0) g = g.resume()
+            g.choose(step % 3)
+            assertEquals(step % 3, g.active.id)
+            assertEquals(hp, g.hp)
+            assertEquals(previous, g.targetHp)
+            assertEquals(stock, g.energy)
+            assertTrue(g.cooling)
+            g.move(PetAction.GIFT)
+            assertFalse(g.running)
+        }
+        g.inspect(1)
+        g.choose(1)
+        while (g.scene == PetScene.DUEL && g.turns < 8) {
+            val action = if (g.cooling) PetAction.POKE else PetAction.GIFT
+            g.charge(action.cost)
+            g.turn(action)
+        }
+        assertEquals(PetScene.REWARD, g.scene)
+        assertEquals(1, g.journal.xp(0))
+        assertEquals(1, g.journal.xp(1))
+        assertEquals(0, g.journal.xp(2))
+        g.leave()
+        assertTrue(g.confirming)
+        g = g.resume()
+        assertTrue(g.cancel())
+        g.charge(3)
+        g.invite()
+        assertTrue(g.captured)
+        val later = PetGame(1, 46L, g.profile())
+        assertEquals(1, later.active.id)
+        assertTrue(later.journal.knows(g.target.id))
+    }
+
+    @Test fun everyGiftWeatherAndOpponentPreviewSurvivesMidTurnRestore() {
+        // A full-collection fixture exercises every suit, distinct from the campaign test above.
+        val collection = PetJournal.read("")
+        PetRoster.all.filterNot { collection.knows(it.id) }.forEach { collection.befriend(it.id) }
+        for (stage in listOf(2, 6, 10, 14, 18, 22)) for (pet in PetRoster.all) {
+            var game = PetGame(stage, 417L, collection.encode())
+            game.inspect(pet.id)
+            game.choose(pet.id)
+            game.enter(PetStop.SWORD)
+            repeat(3) { i ->
+                if (game.scene == PetScene.DUEL && game.result == OrbitResult.PLAYING) {
+                    val action = if (i == 1) PetAction.GIFT else PetAction.PARRY
+                    game.charge(action.cost)
+                    val before = game.forecast(action)
+                    val answers = game.energy
+                    val hp = game.hp
+                    val opponent = game.targetHp
+                    game.move(action)
+                    repeat(8) { game.advance() }
+                    game = game.resume()
+                    assertEquals(before, game.forecast(action))
+                    repeat(PetGame.FRAMES - 8) { game.advance() }
+                    assertFalse(game.running)
+                    assertEquals(opponent - before.hit + before.enemyHeal, game.targetHp)
+                    assertEquals((hp + before.heal - before.taken).coerceAtLeast(0), game.hp)
+                    assertEquals(answers - action.cost + before.refund - before.steal, game.energy)
+                }
+            }
+        }
+    }
+}

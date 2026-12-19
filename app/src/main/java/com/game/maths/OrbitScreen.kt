@@ -1,0 +1,301 @@
+package com.game.maths
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+@Composable
+internal fun OrbitScreen(
+    settings: GameSettings, audio: AudioDirector, onSettings: () -> Unit, onBack: () -> Unit,
+    model: OrbitController = viewModel<OrbitViewModel>().controller
+) {
+    val lifecycle = LocalLifecycleOwner.current
+    DisposableEffect(lifecycle, model) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) model.foreground(true)
+            if (event == Lifecycle.Event.ON_PAUSE) model.foreground(false)
+        }
+        lifecycle.lifecycle.addObserver(observer)
+        model.foreground(lifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        onDispose {
+            lifecycle.lifecycle.removeObserver(observer)
+            if (model.foreground) model.foreground(false)
+        }
+    }
+    val back: () -> Unit = { model.back(onBack) }
+    BackHandler { back() }
+    val kind = model.kind
+    val book = model.book
+    val run = model.session
+    Box(Modifier.fillMaxSize().background(OrbitNight).windowInsetsPadding(WindowInsets.displayCutout)) {
+        when {
+            kind == null -> OrbitLobby(model, settings, audio, onSettings, back)
+            book == null -> RecoveryPanel(model, kind, audio, back)
+            run == null -> OrbitMap(book, model, audio, back)
+            else -> key(run) { OrbitPlay(run, kind, settings, model, audio) }
+        }
+        if (book != null && model.sheet != OrbitSheet.NONE) {
+            if (model.sheet == OrbitSheet.QUESTION && run != null) {
+                OrbitQuestion(model, run, settings, audio, back)
+            } else {
+                OrbitDialog(model, book, run, audio, onSettings, back)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.RecoveryPanel(
+    model: OrbitController, kind: OrbitKind, audio: AudioDirector, back: () -> Unit
+) {
+    var confirm by remember(kind) { mutableStateOf(false) }
+    BackHandler(enabled = confirm) { confirm = false }
+    GardenPanel(Modifier.align(Alignment.Center).widthIn(max = 520.dp).padding(12.dp)) {
+        Text(if (confirm) "重新开始${kind.title}？" else "暂时无法读取${kind.title}的进度",
+            color = SpaceInk, fontSize = 20.sp, fontWeight = FontWeight.Black)
+        Spacer(Modifier.height(12.dp))
+        if (confirm) {
+            Hint("新开一局后，这款游戏的旧进度、收集和记录将被替换。其他游戏不受影响。")
+            DialogPair("新建进度", "取消", model.loaded,
+                { audio.tap(); model.freshMap() }, { audio.tap(); confirm = false })
+        } else {
+            Hint("可以重试，或先玩其他游戏。返回不会改动原存档。")
+            DialogPair("返回乐园", if (model.loaded) "重新读取" else "读取中", model.loaded,
+                { audio.tap(); back() }, { audio.tap(); model.reload() })
+            Spacer(Modifier.height(12.dp))
+            GardenButton("新建进度", primary = false, enabled = model.loaded) { audio.tap(); confirm = true }
+        }
+    }
+}
+
+@Composable
+private fun OrbitPlay(
+    run: OrbitSession, kind: OrbitKind, settings: GameSettings, model: OrbitController, audio: AudioDirector
+) {
+    @Suppress("UNUSED_VARIABLE") val revision = model.revision
+    val game = run.game
+    val status = game.status
+    val label = game.reward
+    val waiting = run.pending != null && label != null
+    val paused = model.sheet != OrbitSheet.NONE || !model.foreground || model.saving
+    val advancing = !paused && game.running && game.result == OrbitResult.PLAYING
+    LaunchedEffect(run, advancing) {
+        if (!advancing) return@LaunchedEffect
+        var previous = withFrameNanos { it }
+        var remainder = 0L
+        while (game.running && game.result == OrbitResult.PLAYING) {
+            val frame = withFrameNanos { it }
+            // Cap catch-up after a slow frame; never replay time spent off screen.
+            remainder += (frame - previous).coerceIn(0L, 200_000_000L)
+            previous = frame
+            if (remainder >= 50_000_000L) {
+                val hits = game.impactCount
+                model.tick(run, (remainder / 50_000_000L).toInt())
+                if (hits != game.impactCount && game.result == OrbitResult.PLAYING) audio.plantHit()
+                remainder %= 50_000_000L
+            }
+        }
+    }
+    val controls = OrbitControls(audio, change = { action ->
+        model.change(run) {
+            action()
+            if (game.result == OrbitResult.PLAYING) audio.tap()
+        }
+    }, ask = { model.ask(run, settings) }, paused = paused)
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().background(OrbitNight).padding(horizontal = 7.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            GardenButton("暂停", primary = false) { audio.tap(); model.pause() }
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val stage = kind.world.stages[game.stage - 1]
+                val name = if (waiting) "有题待答 · ${stage.name}" else stage.name
+                if (maxWidth >= 370.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        kind.Emblem(Modifier.size(40.dp))
+                        OrbitFit(name, Modifier.weight(1f), StarGold, 17)
+                        OrbitFit(status, Modifier.weight(1.7f), OrbitAqua, 15)
+                    }
+                } else {
+                    Column {
+                        OrbitFit(name, color = StarGold, max = 14)
+                        OrbitFit(status, color = OrbitAqua, max = 14)
+                    }
+                }
+            }
+            GardenButton(label ?: game.idleLabel, enabled = label != null && !paused) {
+                audio.tap()
+                controls.ask()
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) { kind.world.Board(game, controls) }
+    }
+}
+
+@Composable
+private fun OrbitDialog(
+    model: OrbitController, book: OrbitBook, run: OrbitSession?, audio: AudioDirector,
+    onSettings: () -> Unit, back: () -> Unit
+) {
+    val stage = book.stages[model.stage - 1]
+    val current = model.sheet
+    val game = run?.game
+    val saving = model.saving
+    if (current == OrbitSheet.RESULT && game != null) {
+        LaunchedEffect(game) { audio.practiceAnswer(game.result != OrbitResult.LOST) }
+    }
+    val title = when (current) {
+        OrbitSheet.HELP -> "${book.kind.title}怎么玩"
+        OrbitSheet.PAUSE -> "已暂停 · ${stage.name}"
+        OrbitSheet.RESTART -> "重新开始这一关？"
+        OrbitSheet.SWITCH -> "换到「${stage.name}」？"
+        OrbitSheet.BAD_SAVE -> "这局进度暂时读不出来"
+        OrbitSheet.NO_MATH -> "暂时出不了题"
+        OrbitSheet.WRITE_FAILED -> "这次没能保存进度"
+        OrbitSheet.RESULT -> when (game?.result) {
+            OrbitResult.WON -> if (stage.bonus) "挑战完成" else "过关啦！"
+            OrbitResult.DRAW -> "平局"
+            else -> "这次没过关"
+        }
+        else -> return
+    }
+    fun command(action: () -> Unit) {
+        if (current == model.sheet && !model.saving) {
+            audio.tap()
+            action()
+        }
+    }
+    val dismiss = {
+        if (current == model.sheet && current != OrbitSheet.WRITE_FAILED) back()
+    }
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(
+        usePlatformDefaultWidth = false,
+        dismissOnClickOutside = current != OrbitSheet.RESULT && !saving,
+        dismissOnBackPress = !saving
+    )) {
+        key(current) {
+            GardenPanel(Modifier.widthIn(max = if (current == OrbitSheet.HELP) 620.dp else 510.dp)
+                .fillMaxWidth(.95f).padding(vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    book.kind.Emblem(Modifier.size(54.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(title, color = SpaceInk, fontSize = 21.sp, lineHeight = 27.sp,
+                        fontWeight = FontWeight.Black, modifier = Modifier.weight(1f).semantics { heading() })
+                }
+                Spacer(Modifier.height(8.dp))
+                when (current) {
+                    OrbitSheet.HELP -> {
+                        book.kind.world.instructions.forEachIndexed { index, line ->
+                            Row(Modifier.fillMaxWidth().padding(bottom = 9.dp)) {
+                                Text("${index + 1}", fontWeight = FontWeight.Black, color = SpaceInk,
+                                    textAlign = TextAlign.Center, modifier = Modifier.width(27.dp)
+                                        .background(StarGold, RoundedCornerShape(9.dp)))
+                                Spacer(Modifier.width(8.dp))
+                                Text(line, modifier = Modifier.weight(1f), color = SpaceInk, fontSize = 15.sp, lineHeight = 22.sp)
+                            }
+                        }
+                        Hint("答题时游戏暂停。点「稍后」会保留题目和输入，答错可以重试。")
+                        GardenButton(if (run == null) "返回关卡" else "返回暂停菜单", Modifier.fillMaxWidth()) { command(back) }
+                    }
+                    OrbitSheet.PAUSE -> {
+                        Hint(stage.goal)
+                        if (run != null) RoundStats(run)
+                        Spacer(Modifier.height(10.dp))
+                        DialogPair("玩法说明", "继续游戏", !saving, { command(model::help) }, { command(back) })
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            GardenButton("重新开始", Modifier.weight(1f), primary = false, enabled = !saving) {
+                                command(model::restart)
+                            }
+                            GardenButton(if (saving) "保存中…" else "保存退出", Modifier.weight(1f),
+                                primary = false, enabled = !saving) { command(model::leave) }
+                        }
+                    }
+                    OrbitSheet.RESTART, OrbitSheet.SWITCH, OrbitSheet.BAD_SAVE -> {
+                        val previous = book.displacedBy(model.stage)?.let { book.stages[it - 1].name } ?: stage.name
+                        val keep = when (book.kind) {
+                            OrbitKind.PET -> "已收集的伙伴和已通过的关卡会保留。"
+                            OrbitKind.TRIBE -> "岛上的建设和已通过的关卡会保留。"
+                            else -> "其他关卡的进度和通关记录会保留。"
+                        }
+                        Hint("开始后会替换「$previous」的本局进度。$keep")
+                        DialogPair(if (current == OrbitSheet.SWITCH) "确认换关" else "重新开始", "取消", !saving,
+                            { command(model::confirmStart) }, { command(back) })
+                    }
+                    OrbitSheet.RESULT -> if (game != null && run != null) {
+                        Hint(game.summary)
+                        RoundStats(run)
+                        Spacer(Modifier.height(10.dp))
+                        val next = book.next(model.stage, BuildConfig.UNLOCK_DEFENSE_CAMPAIGN)
+                        val won = game.result == OrbitResult.WON
+                        DialogPair("返回关卡", when {
+                            saving -> "保存中…"
+                            won && next != null && next in book.saves -> "继续下一关"
+                            won && next != null -> "下一关"
+                            else -> "再玩一次"
+                        }, !saving, { command(back) }, { command { model.afterResult(!won || next == null) } })
+                    }
+                    OrbitSheet.NO_MATH -> {
+                        Hint("当前范围内没有生成合适的算式。试试扩大数字范围或减少数字个数，回来接着玩。")
+                        DialogPair("返回暂停菜单", "调整题目", true,
+                            { command(back) }, { command { back(); onSettings() } })
+                    }
+                    OrbitSheet.WRITE_FAILED -> {
+                        Hint("这局仍在内存中。请检查设备剩余空间后重试，关闭应用可能丢失最近的进度。")
+                        DialogPair("暂不退出", "重试保存", !saving, { command(model::stay) }, { command(model::retrySave) })
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogPair(other: String, primary: String, enabled: Boolean, secondaryClick: () -> Unit, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        GardenButton(other, Modifier.weight(1f), primary = false, enabled = enabled, onClick = secondaryClick)
+        GardenButton(primary, Modifier.weight(1f), enabled = enabled, onClick = click)
+    }
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(text, Modifier.fillMaxWidth().padding(bottom = 12.dp), color = SpaceInk, fontSize = 15.sp, lineHeight = 21.sp)
+}
+
+@Composable
+private fun RoundStats(run: OrbitSession) {
+    val game = run.game
+    FlowRow(Modifier.fillMaxWidth().background(SpaceInk, RoundedCornerShape(12.dp)).padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        val title = when {
+            game.result == OrbitResult.PLAYING -> game.status
+            game.score > 0 -> "${game.score} ${game.scoreUnit}"
+            else -> ""
+        }
+        if (title.isNotBlank()) Text(title, color = StarGold, fontSize = 14.sp, fontWeight = FontWeight.Black)
+        Text("答对 ${run.answered} 题 · 一次答对 ${run.firstTry} 题", color = Color.White, fontSize = 14.sp)
+        if (game.result == OrbitResult.PLAYING && run.pending != null) {
+            Text("有题待答", color = OrbitAqua, fontSize = 14.sp)
+        }
+    }
+}

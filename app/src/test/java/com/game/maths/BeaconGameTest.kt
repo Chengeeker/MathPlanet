@@ -1,0 +1,332 @@
+package com.game.maths
+
+import com.game.maths.BeaconFoe.*
+import com.game.maths.BeaconKind.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import kotlin.math.abs
+
+class BeaconGameTest {
+    private fun BeaconGame.bytes(): ByteArray {
+        val stream = ByteArrayOutputStream()
+        save(BattleWriter(stream))
+        return stream.toByteArray()
+    }
+
+    private fun BeaconGame.resume(): BeaconGame {
+        val bytes = bytes()
+        val input = BattleReader(ByteArrayInputStream(bytes))
+        return BeaconGame.load(stage, input).also {
+            assertEquals(0, input.available())
+            assertArrayEquals(bytes, it.bytes())
+        }
+    }
+
+    private fun BeaconGame.build(kind: BeaconKind, cell: Int) {
+        val before = battle.crystals
+        choose(kind)
+        tap(cell)
+        assertEquals(kind, battle.towers[cell]?.kind)
+        assertEquals(before - kind.price, battle.crystals)
+        assertNull(card)
+    }
+
+    @Test fun everyRouteIsContinuousAndEveryObjectCanBeReachedFromABuildableCell() {
+        assertEquals(20, BeaconWorld.stages.count { !it.bonus })
+        assertEquals(2, BeaconWorld.stages.count { it.bonus })
+        for (stage in BeaconStages.all.indices) {
+            val g = BeaconGame(stage + 1, 0)
+            val map = g.map
+            for (lane in map.roads) {
+                assertEquals(map.end, lane.cells.last())
+                assertEquals(lane.cells.size, lane.cells.distinct().size)
+                for ((a, b) in lane.cells.zipWithNext()) {
+                    val dx = abs(a % BEACON_W - b % BEACON_W)
+                    val dy = abs(a / BEACON_W - b / BEACON_W)
+                    assertEquals(1, dx + dy)
+                }
+                assertEquals(beaconPoints[lane.cells.first()], lane.point(-1f))
+                assertEquals(beaconPoints[map.end], lane.point(999f))
+            }
+            if (map.roads.size == 2) {
+                val (a, b) = map.roads.map { it.cells }
+                val merge = a.first { it in b }
+                assertEquals(a.drop(a.indexOf(merge)), b.drop(b.indexOf(merge)))
+            }
+            assertTrue(map.blocks.keys.intersect(map.path).isEmpty())
+            val candidates = map.towers.flatMap { kind ->
+                (0 until BEACON_SIZE).filter { g.canPlace(kind, it) }.map { BeaconTower(it, kind) }
+            }
+            assertTrue(candidates.count { it.kind == ARROW } >= 3)
+            for (i in map.blocks.keys) {
+                assertTrue("Unreachable obstacle in ${map.name} at $i", candidates.any { it.covers(beaconPoints[i]) })
+            }
+        }
+    }
+
+    @Test fun invalidPlacementAndSelectionCannotSpendOrLaunchAndWaveFundingIsBounded() {
+        val g = BeaconGame(1, 1)
+        g.launch()
+        assertFalse(g.running)
+        g.choose(RAY)
+        assertNull(g.card)
+        g.choose(ARROW)
+        g.tap(0)
+        assertEquals(0, g.preview)
+        assertEquals(2, g.battle.crystals)
+        g.earn()
+        for (bad in listOf(-1, g.map.path.first(), g.map.blocks.keys.first(), BEACON_SIZE)) {
+            g.tap(bad)
+            assertEquals(ARROW, g.card)
+            assertEquals(6, g.battle.crystals)
+            assertTrue(g.battle.towers.isEmpty())
+        }
+        assertTrue(g.cancel())
+        assertNull(g.card)
+        g.launch()
+        assertFalse(g.running)
+        repeat(10) { g.earn() }
+        assertEquals(10, g.battle.crystals)
+        assertNull(g.reward)
+        g.build(ARROW, 0)
+        g.choose(ICE)
+        g.tap(0)
+        assertEquals(6, g.battle.crystals)
+        assertEquals(ARROW, g.battle.towers[0]?.kind)
+        g.choose(ICE)
+        assertNull(g.card)
+        g.launch()
+        assertTrue(g.battle.live)
+        repeat(3) { g.advance() }
+        val before = g.bytes()
+        g.launch()
+        g.earn()
+        assertArrayEquals(before, g.bytes())
+    }
+
+    @Test fun salvagePausesForGuidePersistsItsProgressAndAwardsTheDropExactlyOnce() {
+        var g = BeaconGame(1, 17)
+        g.earn()
+        g.build(ARROW, 0)
+        g.tap(1)
+        assertTrue(g.running)
+        g.advance()
+        assertTrue(g.impactCount > 0)
+        assertTrue(g.battle.blocks.getValue(1).hp < BeaconBlock.VINE.hp)
+        assertTrue(g.battle.enemies.isEmpty())
+        g.guide(true)
+        assertFalse(g.running)
+        assertNull(g.reward)
+        val frozen = g.bytes()
+        repeat(80) { g.advance() }
+        g.earn()
+        assertArrayEquals(frozen, g.bytes())
+        g = g.resume()
+        assertTrue(g.cancel())
+        repeat(100) { g.advance() }
+        assertFalse(g.running)
+        assertEquals(3, g.battle.crystals)
+        assertNull(g.battle.blocks[1])
+        assertNull(g.battle.markedCell)
+        g.earn()
+        g.build(ICE, 1)
+        assertEquals(3, g.battle.crystals)
+        assertEquals(1, g.battle.cleared)
+    }
+
+    @Test fun upgradeAndTwoStepSaleIgnoreStaleInputsAndDoNotMoveOtherTowers() {
+        var g = BeaconGame(1, 77)
+        g.earn()
+        g.earn()
+        g.build(ARROW, 0)
+        g.tap(0)
+        g.upgrade(0, 1)
+        g.upgrade(0, 1)
+        assertEquals(2, g.tower!!.level)
+        assertEquals(2, g.battle.crystals)
+        g.changeAim(0)
+        assertEquals(BeaconAim.STRONG, g.tower!!.aim)
+        g.sell(0)
+        assertNotNull(g.tower)
+        g.offerSale(0)
+        assertTrue(g.sale)
+        assertTrue(g.cancel())
+        g.sell(0)
+        assertNotNull(g.tower)
+        g.offerSale(0)
+        g = g.resume()
+        g.sell(0)
+        g.sell(0)
+        assertEquals(10, g.battle.crystals)
+        assertNull(g.tower)
+        g.build(ARROW, 0)
+        g.tap(1)
+        g.advance()
+        g.tap(0)
+        assertEquals(3, g.tower!!.refund)
+        g.offerSale(0)
+        assertFalse(g.running)
+        g.sell(0)
+        assertEquals(9, g.battle.crystals)
+        assertNull(g.battle.markedCell)
+    }
+
+    @Test fun targetOverrideHasRangePriorityAndDeadUnitsCannotSoakShots() {
+        val b = BeaconGame(1, 6).battle
+        val tower = BeaconTower(0, ARROW)
+        val front = b.make(PUFF, 0).apply { distance = 1f }
+        val strong = b.make(SHELL, 0).apply { distance = .1f }
+        val fast = b.make(RUNNER, 0).apply { distance = .25f }
+        b.enemies.addAll(listOf(front, strong, fast))
+        assertSame(front, b.target(tower))
+        tower.aim = BeaconAim.STRONG
+        assertSame(strong, b.target(tower))
+        tower.aim = BeaconAim.FAST
+        assertSame(fast, b.target(tower))
+        b.markedId = strong.id
+        assertSame(strong, b.target(tower))
+        strong.distance = 5f
+        assertSame(fast, b.target(tower))
+        fast.hp = 0
+        assertSame(front, b.target(tower))
+    }
+
+    @Test fun armorColdResistanceKnockbackImmunityAndClusterDamageMatchTheGuide() {
+        val b = BeaconGame(15, 3).battle
+        val target = b.make(SHELL, 0).apply { distance = 1.2f }
+        b.hit(BeaconTower(0, ARROW), target)
+        assertEquals(3, target.maxHp - target.hp)
+        b.hit(BeaconTower(0, RAY), target)
+        assertEquals(21, target.maxHp - target.hp)
+        val cold = b.make(FROST, 0)
+        b.hit(BeaconTower(0, ICE), cold)
+        assertEquals(0, cold.slow)
+        b.hit(BeaconTower(0, ICE), target)
+        assertEquals(32, target.slow)
+        b.hit(BeaconTower(0, WIND), target)
+        val pushed = target.distance
+        b.hit(BeaconTower(0, WIND), target)
+        assertTrue(pushed < 1.2f)
+        assertEquals(pushed, target.distance, .0001f)
+        repeat(4) { i -> b.enemies += b.make(PUFF, 0).apply { distance = .24f * i } }
+        b.hit(BeaconTower(0, FORK), b.enemies.first())
+        assertEquals(3, b.enemies.count { it.hp < it.maxHp })
+        b.hit(BeaconTower(0, BOMB), b.enemies.first())
+        assertEquals(4, b.enemies.count { it.hp < it.maxHp })
+    }
+
+    @Test fun splittingDoesNotClearTheWaveAndALeakingChiefAlwaysExtinguishesTheLamp() {
+        val g = BeaconGame(20, 4)
+        g.earn()
+        val b = g.battle
+        b.start()
+        b.spawned = b.script.size
+        b.enemies += b.make(TWIN, 0).apply { hp = 0; distance = 1.8f }
+        g.advance()
+        assertEquals(2, b.enemies.size)
+        assertTrue(b.enemies.all { it.kind == DROP })
+        assertTrue(b.live)
+        assertEquals(1, b.kills)
+        b.enemies += b.make(CHIEF, 1).apply { distance = road.length - .001f }
+        g.advance()
+        assertEquals(OrbitResult.LOST, g.result)
+        assertEquals(0, b.lives)
+        assertFalse(g.running)
+        assertNull(g.reward)
+    }
+
+    @Test fun realTimeAndDoubleSpeedResolveTheSameBoardIncludingAfterReloadAndGuideMerge() {
+        val g = BeaconGame(15, 42)
+        repeat(3) { g.earn() }
+        val a = (0 until BEACON_SIZE).first { g.canPlace(RAY, it) }
+        g.build(RAY, a)
+        g.build(WIND, (0 until BEACON_SIZE).first { g.canPlace(WIND, it) })
+        g.launch()
+        repeat(7) { g.advance() }
+        val h = g.resume()
+        h.speed()
+        repeat(21) {
+            g.advance()
+            g.advance()
+            h.advance()
+        }
+        h.speed()
+        assertArrayEquals(g.bytes(), h.bytes())
+        val k = h.resume()
+        val existing = k.battle.discovered.toList()
+        k.mergeProfile("CHIEF,DROP")
+        assertTrue(k.battle.discovered.containsAll(existing + listOf(CHIEF, DROP)))
+        assertEquals(k.battle.discovered, k.resume().battle.discovered)
+    }
+
+    /** Choose a legal bend maximizing coverage of the shorter lane, then total coverage.
+     * Starts with a pair of towers and upgrades before expanding. No direct board edits. */
+    private fun BeaconGame.equip() {
+        val order = if (stage >= 5) listOf(RAY, RAY, ARROW, ICE, FORK, ICE) else listOf(ARROW, ARROW, ICE, ARROW, BOMB, ARROW)
+        repeat(64) {
+            val count = battle.towers.size
+            val kind = order[count % order.size].takeIf { it in map.towers } ?: ARROW
+            val spot = (0 until BEACON_SIZE).filter { battle.crystals >= kind.price && canPlace(kind, it) }
+                .maxByOrNull { cell ->
+                    val tower = BeaconTower(cell, kind)
+                    val hits = map.roads.map { road -> road.cells.count { tower.covers(beaconPoints[it]) } }
+                    hits.sum() + 2 * hits.min()
+                }
+            val boost = battle.towers.values.filter { it.level < 3 && it.upgrade <= battle.crystals }.minByOrNull { it.level }
+            if (boost != null && (count >= 2 || spot == null)) {
+                tap(boost.cell)
+                upgrade(boost.cell, boost.level)
+                cancel()
+            } else if (spot != null) build(kind, spot) else return
+        }
+        error("Repeated an investment without spending")
+    }
+
+    @Test fun everyStageCanBeClearedUsingActualActionsAcrossSpawnSeeds() {
+        for (stage in 1..BeaconStages.all.size) {
+            var wins = 0
+            var hearts = 0
+            var ticks = 0
+            var totalAnswers = 0
+            for (seed in 0L..7L) {
+                var g = BeaconGame(stage, seed)
+                var questions = 0
+                var waves = 0
+                while (g.result == OrbitResult.PLAYING) {
+                    val wave = ++waves
+                    assertEquals(wave, g.battle.wave)
+                    assertTrue(waves <= g.map.waves.size)
+                    g.launch()
+                    assertFalse(g.battle.live)
+                    while (g.reward != null) {
+                        g.earn()
+                        questions++
+                        assertTrue(questions <= 19)
+                    }
+                    g.equip()
+                    g.launch()
+                    assertTrue(g.battle.live)
+                    var time = 0
+                    while (g.running) {
+                        if (seed == 0L && time % 47 == 0) g = g.resume()
+                        g.advance()
+                        assertTrue(++time < 3000)
+                    }
+                    ticks += time
+                }
+                totalAnswers += questions
+                hearts += g.battle.lives
+                if (g.result == OrbitResult.WON) {
+                    wins++
+                    assertEquals(g.map.waves.size, g.battle.wave)
+                    assertEquals(0, g.battle.remaining)
+                }
+            }
+            println("Beacon $stage: $wins/8 clears, ${totalAnswers / 8f} answers, ${hearts / 8f} hearts, ${ticks / 160f}s")
+            assertTrue("No clear path for stage $stage", wins > 0)
+            if (stage <= 5) assertEquals(8, wins)
+        }
+    }
+}
