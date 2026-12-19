@@ -1,0 +1,17 @@
+[
+  {
+    "name": "数学星球",
+    "license": "MIT",
+    "path": "app_info/project.txt"
+  },
+  {
+    "name": "AndroidX · Jetpack Compose · Material 3",
+    "license": "Apache-2.0",
+    "path": "app_info/apache-2.0.txt"
+  },
+  {
+    "name": "Kotlin · kotlinx.coroutines",
+    "license": "Apache-2.0",
+    "path": "app_info/apache-2.0.txt"
+  }
+]

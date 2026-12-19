@@ -26,7 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,7 +59,6 @@ fun SettingsScreen(
         mutableStateOf(initial.maxNumber !in listOf(10, 50, 100, 1000))
     }
     var showError by remember { mutableStateOf(false) }
-    var showPrivacyPolicy by rememberSaveable { mutableStateOf(false) }
     val max = maxText.toIntOrNull()
     val valid = max != null && max in 3..1_000_000
 
@@ -142,7 +142,8 @@ fun SettingsScreen(
                         ComplexitySection(edit, audio, { n -> edit = edit.copy(terms = n) }, { n -> edit = edit.copy(roundLength = n) })
                         Spacer(Modifier.height(12.dp))
                         AudioSection(edit, audio, { update(it) }, onPreviewAudio)
-                        SmallPill("隐私政策") { audio.tap(); showPrivacyPolicy = true }
+                        Spacer(Modifier.height(12.dp))
+                        GameAppInfo { audio.tap() }
                         Spacer(Modifier.height(10.dp))
                     }
                 }
@@ -187,7 +188,8 @@ fun SettingsScreen(
                     ComplexitySection(edit, audio, { n -> edit = edit.copy(terms = n) }, { n -> edit = edit.copy(roundLength = n) })
                     Spacer(Modifier.height(13.dp))
                     AudioSection(edit, audio, { update(it) }, onPreviewAudio)
-                    SmallPill("隐私政策") { audio.tap(); showPrivacyPolicy = true }
+                    Spacer(Modifier.height(12.dp))
+                    GameAppInfo { audio.tap() }
                     Spacer(Modifier.height(13.dp))
                 }
                 Spacer(Modifier.height(11.dp))
@@ -195,7 +197,6 @@ fun SettingsScreen(
             }
         }
     }
-    if (showPrivacyPolicy) PrivacyPolicyDialog(onClose = { showPrivacyPolicy = false })
 }
 
 @Composable
@@ -540,5 +541,24 @@ private fun SettingSwitch(
             audio.tap()
             onChange(it)
         })
+    }
+}
+
+@Composable
+private fun GameAppInfo(tap: () -> Unit) {
+    val info = dev.chengeeker.appinfo.rememberAppInfo()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+        .background(Color.White.copy(alpha = .94f)).padding(vertical = 4.dp)) {
+        listOf("检查更新" to info.check, "关于应用" to info.about,
+            "开放源代码许可" to info.licenses, "隐私政策" to info.privacy).forEach { (label, open) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .clickable(role = Role.Button) { tap(); open() }
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                PinyinText(label, Modifier.weight(1f), color = SettingInk,
+                    fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                androidx.compose.material3.Text("›", color = SettingInk.copy(alpha = .72f), fontSize = 22.sp)
+            }
+        }
     }
 }
