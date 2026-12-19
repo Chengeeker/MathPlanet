@@ -227,6 +227,7 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
         .padding(horizontal = 10.dp, vertical = 5.dp)) {
         val short = maxHeight < 410.dp
         val side = maxWidth >= 490.dp
+        val showEmblem = side && (maxWidth >= 560.dp || scale < 1.5f)
         val detailFraction = when {
             short && scale > 1.65f -> .44f
             scale > 1.2f -> .39f
@@ -237,7 +238,7 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (side && (maxWidth >= 560.dp || scale < 1.5f)) book.kind.Emblem(Modifier.size(46.dp))
+                if (showEmblem) book.kind.Emblem(Modifier.size(46.dp))
                 OrbitFit(book.kind.title, Modifier.weight(1f).semantics { heading() }, StarGold,
                     max = if (side) 21 else 16, min = 10)
                 GardenButton("玩法", primary = false) { audio.tap(); model.help() }
