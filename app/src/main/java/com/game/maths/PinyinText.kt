@@ -65,8 +65,39 @@ internal object PinyinReadings {
         "计算" to listOf("jì","suàn"),"数一数" to listOf("shǔ","yì","shǔ"),
         "数学" to listOf("shù","xué"),"数字" to listOf("shù","zì"),
         "数量" to listOf("shù","liàng"),"数学魔法" to listOf("shù","xué","mó","fǎ"),
-        "数值" to listOf("shù","zhí"),"数字范围" to listOf("shù","zì","fàn","wéi")
-    )
+        "数值" to listOf("shù","zhí"),"数字范围" to listOf("shù","zì","fàn","wéi"),
+        "乐园" to listOf("lè","yuán"), "重新" to listOf("chóng","xīn"),
+        "地图" to listOf("dì","tú"), "地点" to listOf("dì","diǎn"),
+        "落地" to listOf("luò","dì"), "地面" to listOf("dì","miàn"),
+        "场地" to listOf("chǎng","dì"), "空地" to listOf("kòng","dì"),
+        "空格" to listOf("kòng","gé"), "空店" to listOf("kòng","diàn"),
+        "空中" to listOf("kōng","zhōng"), "空路" to listOf("kōng","lù"),
+        "着急" to listOf("zháo","jí"), "顾着" to listOf("gù","zhe"),
+        "挑战" to listOf("tiǎo","zhàn"), "挑选" to listOf("tiāo","xuǎn"),
+        "成长" to listOf("chéng","zhǎng"), "特长" to listOf("tè","cháng"),
+        "累积" to listOf("lěi","jī"), "结伴" to listOf("jié","bàn"),
+        "挨打" to listOf("ái","dǎ"), "打倒" to listOf("dǎ","dǎo"),
+        "补给" to listOf("bǔ","jǐ"), "交给" to listOf("jiāo","gěi"),
+        "卡牌" to listOf("kǎ","pái"), "卡组" to listOf("kǎ","zǔ"),
+        "关卡" to listOf("guān","qiǎ"), "能量" to listOf("néng","liàng"),
+        "店铺" to listOf("diàn","pù"), "折扣" to listOf("zhé","kòu"),
+        "返还" to listOf("fǎn","huán"), "退还" to listOf("tuì","huán"),
+        "还会" to listOf("hái","huì"), "还可" to listOf("hái","kě"),
+        "还有" to listOf("hái","yǒu"), "一只" to listOf("yì","zhī"),
+        "每只" to listOf("měi","zhī"), "只顾" to listOf("zhǐ","gù")
+    ).entries.sortedBy { it.key.length }
+
+    // Longer phrases take priority. Never replace individual characters out of context.
+    internal fun correctReadings(sequence:String, syllables:MutableList<String>, afterNumber:Boolean=false) {
+        phrases.forEach { (phrase, reading) ->
+            var pos=sequence.indexOf(phrase)
+            while(pos>=0) {
+                for (j in reading.indices) syllables[pos+j]=reading[j]
+                pos=sequence.indexOf(phrase,pos+phrase.length)
+            }
+        }
+        if (afterNumber && sequence.startsWith("只")) syllables[0]="zhī"
+    }
 
     fun forText(text:String): List<Pair<Int,String>> {
         val translit=engine ?: return emptyList()
@@ -84,14 +115,9 @@ internal object PinyinReadings {
                 else sequence.map { letter ->
                     synchronized(translit) {translit.transliterate(letter.toString()).trim()}
                 }.toMutableList()
-            // Apply longest matching phrase overrides on contiguous runs.
-            phrases.entries.sortedByDescending {it.key.length}.forEach { (phrase, reading) ->
-                var pos=sequence.indexOf(phrase)
-                while(pos>=0) {
-                    for (j in reading.indices) syllables[pos+j]=reading[j]
-                    pos=sequence.indexOf(phrase,pos+phrase.length)
-                }
-            }
+            var before=start-1
+            while (before>=0 && text[before].isWhitespace()) before--
+            correctReadings(sequence, syllables, before>=0 && text[before].isDigit())
             syllables.forEachIndexed {offset,pronunciation ->
                 if(pronunciation.isNotBlank() && pronunciation.none {it in '\u3400'..'\u9fff'})
                     result += start+offset to pronunciation
