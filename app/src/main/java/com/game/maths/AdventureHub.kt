@@ -75,12 +75,12 @@ internal fun AdventureCardBlock(title: String, description: String, onClick: () 
 }
 
 @Composable
-fun AdventureHub(
+internal fun AdventureHub(
     rounds: Int, maxNumber: Int,
     onBack: () -> Unit, onSolo: (SoloGame) -> Unit,
     onClassic: () -> Unit, onDuel: () -> Unit,
     onPractice: () -> Unit, onSettings: () -> Unit, onParents: () -> Unit,
-    onDefense: () -> Unit, onOrbit: () -> Unit
+    onDefense: () -> Unit, onOrbit: (OrbitKind?) -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val wide = maxWidth > 700.dp && maxWidth > maxHeight

@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.unit.dp
+import kotlin.math.cos
 import kotlin.math.sin
 
 internal val TribeSand = Color(0xFFFFF2CF)
@@ -54,22 +56,168 @@ internal fun DrawScope.tribeWater(area: Int, home: Boolean) {
         drawLine(Color.White.copy(.32f), Offset(x, y), Offset(x + width, y),
             d * .008f, StrokeCap.Round)
     }
-    if (!home) return
-    for ((inset, color) in listOf(.012f to Color(0x886EF5FA), .026f to Color(0xFFF0BF75), .048f to Color(0xFF6BB974))) {
-        drawRoundRect(color, Offset(d * inset, d * inset), Size(w - d * 2 * inset, h - d * 2 * inset),
-            CornerRadius(.16f * d))
+    if (!home || d <= 0f) return
+    val k = d / 1000f
+    withTransform({ scale(k, k, Offset.Zero) }) { TribeShore(this).island(w / k, h / k, area) }
+}
+
+/** The full lot is selectable. Its marker stays small on a tablet, leaving
+ * a continuous stretch of meadow for paths, buildings and coastal details. */
+internal fun DrawScope.tribeVacancy(index: Int, selected: Boolean) {
+    val d = size.minDimension
+    if (d <= 0f) return
+    withTransform({ translate(center.x, center.y); scale(d / 100f, d / 100f, Offset.Zero) }) {
+        TribeShore(this).meadow(index)
     }
-    for (i in 1..2) {
-        drawLine(Color(0xFFD7C079), Offset(w * .04f, h * i / 3f), Offset(w * .96f, h * i / 3f), d * .028f)
-    }
-    for (i in 0..2) {
-        val x = if (i % 2 == 0) w * .965f else w * .035f
-        val y = h * (i + .5f) / 3
-        val logs = Color(0xFFB57848)
-        repeat(5) {
-            val ox = x + (it - 2) * .014f * d
-            drawLine(logs, Offset(ox, y - .061f * d), Offset(ox, y + .061f * d), d * .012f)
+    val r = minOf(d * .2f, 12.dp.toPx())
+    drawCircle(Color(0x45307144), r * 1.04f, center + Offset(0f, r * .14f))
+    drawCircle(if (selected) StarGold else Color(0xE8FFF9D6), r)
+    val leaf = if (selected) SpaceInk else Color(0xFF428060)
+    val arm = r * .48f
+    drawLine(leaf, center - Offset(arm, 0f), center + Offset(arm, 0f), r * .20f, StrokeCap.Round)
+    drawLine(leaf, center - Offset(0f, arm), center + Offset(0f, arm), r * .20f, StrokeCap.Round)
+}
+
+private class TribeShore(scope: DrawScope) : GardenArt(scope) {
+    private val turf = Color(0xFF509955)
+    private val grass = Color(0xFF78C668)
+    private val meadowLight = Color(0xFFDBF097)
+    private val sand = Color(0xFFFFE0A0)
+
+    fun island(w: Float, h: Float, area: Int) {
+        fun rim(inset: Float, color: Color) {
+            box(color, inset, inset, w - 2 * inset, h - 2 * inset, 225f - inset)
         }
+        rim(11f, Color(0x805DE7DD))
+        rim(24f, Color(0xD1C6FFF4))
+        rim(32f, Color(0xFFECB575))
+        rim(39f, sand)
+        rim(72f, Color(0xFFC8A55D))
+        rim(78f, turf)
+        val top = when (area) {
+            2 -> Color(0xFFD2E783)
+            3 -> Color(0xFFB6E4BF)
+            4 -> Color(0xFF9ADBAA)
+            else -> Color(0xFFBDE882)
+        }
+        scope.drawRoundRect(Brush.verticalGradient(listOf(top, Color(0xFF83CE70)), 0f, h),
+            Offset(78f, 75f), Size(w - 156f, h - 162f), CornerRadius(147f))
+        for (side in 0..1) {
+            val beach = if (side == 0) 55f else h - 55f
+            val foam = if (side == 0) 27f else h - 27f
+            for (i in 0..9) {
+                val x = 225f + (w - 450f) * (i + .48f * side) / 10
+                if (i % 3 == 0) line(cream, x - 18f, foam, x + 24f, foam, 5f)
+                if (i == 2 + side * 5) starfish(x, beach)
+                else {
+                    val y = beach + i * 13 % 15 - 7f
+                    oval(Color(0xFFDBAC6A), x, y, 7f, 3f)
+                    oval(cream, x + 12f, y - 3f, 4f, 2.8f)
+                }
+            }
+        }
+        // A path between the two middle columns joins the three shores.
+        val cross = .52f * w
+        for (pass in 0..1) {
+            val road = if (pass == 0) Color(0xFFAEBC6B) else Color(0xFFFFDC91)
+            val weight = if (pass == 0) 32f else 24f
+            line(road, cross, h * .14f, cross, h * .86f, weight)
+            for (i in 1..2) line(road, 93f, i * h / 3, w - 93f, i * h / 3, weight)
+        }
+        for (i in 1..2) repeat(16) { n ->
+            val x = 115f + (w - 230f) * (n + .3f) / 16
+            val y = i * h / 3 + (n * 7 % 11 - 5)
+            oval(cream.copy(.75f), x, y, 9f, 4f)
+        }
+        for (n in 1..8) oval(cream.copy(.75f), cross + n * 7 % 9 - 4, h * (.12f + n * .08f), 4f, 8f)
+        pier(w - 119f, h / 6f)
+        pier(w - 119f, h * .5f)
+        palm(121f, 125f, -1f)
+        palm(129f, h - 119f, 1f)
+        palm(w - 95f, h - 150f, -1f)
+    }
+
+    private fun pier(x: Float, y: Float) {
+        val timber = Color(0xFF955939)
+        box(ink.copy(.22f), x, y - 34f, 108f, 84f, 8f)
+        box(timber, x, y - 42f, 108f, 84f, 7f)
+        for (n in 0..4) {
+            val left = x + n * 21f + 3f
+            box(if (n % 2 == 0) Color(0xFFE8A35F) else Color(0xFFF1BA76), left, y - 39f, 18f, 77f, 4f)
+            line(cream.copy(.53f), left + 3f, y - 33f, left + 3f, y - 11f, 3f)
+        }
+        for (dx in listOf(12f, 96f)) for (dy in listOf(-34f, 34f)) {
+            dot(timber, x + dx, y + dy, 11f)
+            dot(cream, x + dx, y + dy - 2f, 6f)
+        }
+    }
+
+    private fun palm(x: Float, y: Float, lean: Float) {
+        val base = x + 22f * lean
+        oval(ink.copy(.15f), base, y + 69f, 40f, 10f)
+        line(Color(0xFF915438), base, y + 65f, x, y, 19f)
+        line(Color(0xFFE8A764), base - 3f, y + 61f, x - 2f, y, 9f)
+        for (side in listOf(-1f, 1f)) {
+            val leaf = Color(0xFF268466)
+            poly(leaf, x, y, x + side * 29f, y - 10f, x + side * 50f, y + 8f,
+                x + side * 55f, y + 36f, x + side * 28f, y + 20f, x + side * 16f, y + 22f, edge = 3f)
+            poly(grass, x, y, x + side * 10f, y - 29f, x + side * 37f, y - 40f,
+                x + side * 68f, y - 19f, x + side * 37f, y - 16f, x + side * 24f, y - 5f, edge = 3f)
+            line(meadowLight, x + side * 10f, y - 15f, x + side * 32f, y - 27f, 4f)
+            dot(Color(0xFFC57937), x + side * 9f, y + 5f, 10f, 2f)
+        }
+    }
+
+    private fun starfish(x: Float, y: Float) {
+        repeat(5) {
+            val a = it * 1.257f - 1.58f
+            line(Color(0xFFEA8265), x, y, x + cos(a) * 13f, y + sin(a) * 13f, 8f)
+        }
+        dot(cream, x, y, 4f)
+    }
+
+    fun meadow(index: Int) {
+        val variant = (index * 3 + index / 4) % 5
+        val sign = if (index % 3 == 1 || index == 2) -1f else 1f
+        oval(meadowLight.copy(.36f), 0f, 0f, 38f, 17f)
+        oval(meadowLight.copy(.30f), -10f * sign, 10f, 22f, 12f)
+        val x = sign * 31f
+        val y = if (index < 4) 17f else -16f
+        sprout(-x, -y * .73f, .83f)
+        sprout(x * .74f, y, 1f)
+        when (variant) {
+            0, 3 -> {
+                flower(x, y - 4f, cream)
+                flower(x + sign * 5f, y + 3f, if (variant == 3) TribePoppy else gold)
+            }
+            1 -> {
+                oval(turf.copy(.65f), x, y, 8f, 3f)
+                oval(Color(0xFF839791), x, y - 2f, 6f, 4f)
+                oval(Color(0xFFCBD6BF), x - 2f, y - 3.5f, 3.8f, 2f)
+                oval(Color(0xFFA7B7AF), x + sign * 6f, y, 2.6f, 2f)
+            }
+            2 -> {
+                oval(turf, x, y, 9f, 5f)
+                dot(grass, x, y - 3.5f, 6f)
+                dot(grass, x - sign * 5f, y - 1f, 4f)
+                oval(meadowLight, x - 1f, y - 7f, 3f, 1.6f)
+                dot(TribePoppy, x + 4f, y - 3.5f, 1.6f)
+            }
+            else -> sprout(x + 4f, -y * .78f, .75f)
+        }
+        oval(cream.copy(.45f), -x * .79f, y * .5f, 3.8f, 1.3f)
+    }
+
+    private fun sprout(x: Float, y: Float, k: Float) {
+        for (i in -1..1) {
+            val top = y - (if (i == 0) 6f else 3f) * k
+            line(turf.copy(.76f), x + i * k, y, x + i * 4f * k, top, 2.4f * k)
+        }
+    }
+
+    private fun flower(x: Float, y: Float, petals: Color) {
+        for (i in 0..3) dot(petals, x + (i % 2 * 2 - 1) * 1.45f, y + (i / 2 * 2 - 1) * 1.45f, 2f)
+        dot(Color(0xFFE99639), x, y, 1.65f)
     }
 }
 

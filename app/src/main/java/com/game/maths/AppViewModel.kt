@@ -151,7 +151,14 @@ class MathViewModel(application: Application) : AndroidViewModel(application) {
     fun hub() { screen = Screen.HUB }
     fun practice() { screen = Screen.PRACTICE }
     fun launchDefense() { screen = Screen.DEFENSE }
-    fun launchOrbit() { screen = Screen.ORBIT }
+    internal var orbitShortcut by mutableStateOf<OrbitKind?>(null)
+        private set
+    internal fun launchOrbit(shortcut: OrbitKind?) {
+        if (screen != Screen.HUB) return
+        orbitShortcut = shortcut
+        screen = Screen.ORBIT
+    }
+    internal fun usedOrbitShortcut() { orbitShortcut = null }
     fun parentDashboard() { screen = Screen.PARENTS }
     fun duelPicker() { screen = Screen.DUEL_PICK }
     fun launchDuel(options: DuelOptions) {

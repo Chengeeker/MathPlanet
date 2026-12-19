@@ -115,7 +115,7 @@ internal class EstateGame(override val stage: Int, seed: Long) : OrbitGame {
         phase == WALK -> "移动中"
         else -> "本轮已领牌"
     }
-    override val status get() = if (phase == SETUP) "家人同屏" else "$round/$turns 轮 · ${name(active)}"
+    override val status get() = if (phase == SETUP) "选择人数、轮数和地图" else "$round/$turns 轮 · ${name(active)}"
     override val score get() = if (family) players.indices.maxOf(::wealth) else wealth(0)
     override val scoreUnit get() = "元"
 

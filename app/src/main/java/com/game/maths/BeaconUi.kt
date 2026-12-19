@@ -33,7 +33,7 @@ internal object BeaconWorld : OrbitWorld {
         "每波有两次答题补给。第 7 关起，第一波可答三题。答题和看图鉴时都会暂停。每击退 4 只还会得到 1 晶石。",
         "取消选塔后点障碍，射程内的塔会优先清障，再点可停。星藤、岩石、宝匣分别掉 1、2、4 晶石，原位可建塔。开波时自动取消清障。",
         "点敌人可以集火，超出射程的塔仍保护自己的区域。点塔可以升级、切换目标或拆除。未开火的塔可全额拆回，开火后返还四分之三，舍去零头。",
-        "两条路交汇时，两座门交替放出敌人。点图鉴查看下一波阵容和各类敌人的应对办法。"
+        "两座门交替放出敌人时，先守住较短的路。让棱镜穿甲，旁边放焰果或雷云清理成群的敌人。点图鉴可看下一波阵容。"
     )
 
     override fun start(stage: Int, seed: Long, profile: String) = BeaconGame(stage, seed, profile)
@@ -105,15 +105,16 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
                     when {
                         selected != null -> BeaconText("${selected.title} · ${selected.feature}", beaconPale)
                         battle.live -> BeaconText("本波还可答 ${g.maxAnswers - g.answers} 题", beaconPale)
-                        BeaconFoe.CHIEF in battle.script -> BeaconText("夜枭王怕棱镜，别只放快箭。", StarGold)
+                        BeaconFoe.CHIEF in battle.script -> BeaconText("棱镜打夜枭王，旁边放群攻塔。", StarGold)
                         BeaconFoe.SHELL in battle.script && BeaconKind.RAY !in g.map.towers ->
                             BeaconText("铁盔挡箭，用焰果群攻。", StarGold)
-                        else -> BeaconText("来敌 · " + battle.script.distinct().joinToString("、") { it.title }, beaconPale)
+                        else -> Unit
                     }
                     if (battle.markedCell != null || battle.markedId != null) {
                         GardenButton(if (battle.markedCell != null) "停止清障" else "取消集火",
                             Modifier.fillMaxWidth(), primary = false) { controls.change { g.clearFocus() } }
                     }
+                    if (!battle.live) BeaconPreview(battle.script)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -198,6 +199,43 @@ private fun BeaconTowerMenu(
 }
 
 @Composable
+private fun BeaconPreview(wave: List<BeaconFoe>) {
+    val counts = remember(wave) { wave.groupingBy { it }.eachCount().entries.toList() }
+    Column(Modifier.fillMaxWidth().padding(top = 5.dp).background(OrbitNight, RoundedCornerShape(12.dp))
+        .padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        BeaconText("本波来敌 · ${wave.size} 只", beaconMint)
+        if (counts.size < 3) {
+            counts.forEach { (enemy, count) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BeaconFace(enemy, Modifier.size(40.dp))
+                    Column(Modifier.weight(1f)) {
+                        BeaconText("${enemy.title} × $count", StarGold)
+                        BeaconText(enemy.tip, beaconPale)
+                    }
+                }
+            }
+        } else {
+            for (line in counts.chunked(2)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    line.forEach { (enemy, count) ->
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            BeaconFace(enemy, Modifier.size(26.dp))
+                            OrbitFit("${enemy.title} × $count", Modifier.weight(1f), beaconPale, 13)
+                        }
+                    }
+                    if (line.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BeaconFace(enemy: BeaconFoe, modifier: Modifier) {
+    Canvas(modifier) { beaconSprite(center, size.minDimension * .46f) { monster(enemy, 0f, false, false) } }
+}
+
+@Composable
 private fun BeaconGuide(g: BeaconGame, controls: OrbitControls) {
     val b = g.battle
     val content = rememberScrollState()
@@ -233,7 +271,7 @@ private fun BeaconGuide(g: BeaconGame, controls: OrbitControls) {
             for (kind in BeaconFoe.entries.sortedByDescending { it in script }) {
                 Row(Modifier.fillMaxWidth().background(SpaceInk, RoundedCornerShape(10.dp)).padding(5.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Canvas(Modifier.size(52.dp)) { beaconSprite(center, size.minDimension * .49f) { monster(kind, 0f, false, false) } }
+                    BeaconFace(kind, Modifier.size(52.dp))
                     Column(Modifier.weight(1f)) {
                         val seen = if (kind in b.discovered) "已发现" else "未遇见"
                         BeaconText("${kind.title} · $seen" + if (kind in script) " · 即将入场" else "", beaconMint)

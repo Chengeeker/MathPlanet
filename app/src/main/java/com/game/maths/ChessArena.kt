@@ -228,7 +228,7 @@ internal fun ChessArena(
     game: ChessGame, controls: OrbitControls, modifier: Modifier, inspect: (ChessPiece) -> Unit
 ) {
     // A new immutable scene drives draw invalidation even though the engine is mutable.
-    val preview = game.fight ?: remember(game.party, game.wave, game.charms, game.ground) {
+    val preview = game.fight ?: remember(game, game.party, game.wave, game.charms, game.ground) {
         ChessFight(game.party + game.enemy, game.ground, game.charms)
     }
     val hot = when {

@@ -204,7 +204,7 @@ internal class ChessGame(
                 release()
                 val bond = picked.clan.takeIf { it in chessBonds(party) }
                 note = (if (rank > 1) "升至 $rank 星" else "招募") + "${picked.label} −${picked.cost} 币" + when {
-                    !ready -> " · 答题点亮阵眼"
+                    !ready -> " · 再答对 1 题可出战"
                     bond != null -> " · ${bond.label}族联手"
                     else -> " · 可出战"
                 }
@@ -261,7 +261,8 @@ internal class ChessGame(
         selected?.let { return placementHint(it) }
         focused?.let { return "${it.name} · 点另一格换位，原地再点取消" }
         return when {
-            earned == 0 -> "先答对 1 题点亮阵眼，赚取 3 币"
+            earned == 0 && deployed == 0 -> "先答题赚 3 币，再到右边选星兽"
+            earned == 0 -> "本轮答对 1 题就能出战"
             deployed == 0 -> "选商店星兽，再点左侧空位"
             deployed >= capacity -> "阵容已满 · 可换位、升星或出战"
             else -> "可出战，也可继续招募 · ${ground.label}"
@@ -313,7 +314,7 @@ internal class ChessGame(
         if (wave % 2 == 0) {
             prizes = ChessCharm.entries.filterNot { it in charms }.shuffled(random).take(2)
         } else {
-            note = "守住第 ${wave - 1} 轮 · 答题点亮新阵眼"
+            note = "守住第 ${wave - 1} 轮 · 再答对 1 题可出战"
         }
         restock(opening = true)
     }
@@ -326,7 +327,7 @@ internal class ChessGame(
             freeRoll = true
         }
         prizes = emptyList()
-        note = "${charm.label}已装备 · 再答 1 题点亮阵眼"
+        note = "${charm.label}已装备 · 再答对 1 题可出战"
     }
 
     override fun save(out: BattleWriter) = with(out) {

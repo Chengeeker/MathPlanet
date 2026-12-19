@@ -203,10 +203,13 @@ class BeaconGameTest {
         assertEquals(3, target.maxHp - target.hp)
         b.hit(BeaconTower(0, RAY), target)
         assertEquals(21, target.maxHp - target.hp)
+        b.hit(BeaconTower(0, BOMB), target)
+        assertEquals(29, target.maxHp - target.hp)
         val cold = b.make(FROST, 0)
         b.hit(BeaconTower(0, ICE), cold)
         assertEquals(0, cold.slow)
         b.hit(BeaconTower(0, ICE), target)
+        assertEquals(30, target.maxHp - target.hp)
         assertEquals(32, target.slow)
         b.hit(BeaconTower(0, WIND), target)
         val pushed = target.distance
@@ -321,15 +324,26 @@ class BeaconGameTest {
         assertEquals(k.battle.discovered, k.resume().battle.discovered)
     }
 
-    /** Choose a legal bend maximizing coverage of the shorter lane, then total coverage.
-     * Starts with a pair of towers and upgrades before expanding. No direct board edits. */
-    private fun BeaconGame.equip() {
-        val order = if (stage >= 5) listOf(RAY, RAY, ARROW, ICE, FORK, ICE) else listOf(ARROW, ARROW, ICE, ARROW, BOMB, ARROW)
+    private enum class Plan { MIXED, CENTER_RAYS, BEND_RAYS }
+
+    /** Invest in two towers, then upgrade before expanding. The center plan uses only the
+     * distance to the middle of the board. The other two plans use identical road coverage. */
+    private fun BeaconGame.equip(plan: Plan) {
+        val order = when {
+            plan != Plan.MIXED -> listOf(RAY)
+            stage >= 5 -> listOf(RAY, FORK, ICE)
+            else -> listOf(ARROW, ARROW, ICE, ARROW, BOMB, ARROW)
+        }
         repeat(64) {
             val count = battle.towers.size
             val kind = order[count % order.size].takeIf { it in map.towers } ?: ARROW
             val spot = (0 until BEACON_SIZE).filter { battle.crystals >= kind.price && canPlace(kind, it) }
                 .maxByOrNull { cell ->
+                    if (plan == Plan.CENTER_RAYS) {
+                        val dx = 2 * (cell % BEACON_W) + 1 - BEACON_W
+                        val dy = 2 * (cell / BEACON_W) + 1 - BEACON_H
+                        return@maxByOrNull -(dx * dx + dy * dy)
+                    }
                     val tower = BeaconTower(cell, kind)
                     val hits = map.roads.map { road -> road.cells.count { tower.covers(beaconPoints[it]) } }
                     hits.sum() + 2 * hits.min()
@@ -344,49 +358,77 @@ class BeaconGameTest {
         error("Repeated an investment without spending")
     }
 
+    private data class Trial(val lives: Int, val answers: Int, val ticks: Int)
+
+    private fun trial(stage: Int, seed: Long, plan: Plan): Trial {
+        var g = BeaconGame(stage, seed)
+        var session = OrbitSession(g, BattleRandom(seed + 71))
+        val settings = GameSettings()
+        var ticks = 0
+        var waves = 0
+        while (g.result == OrbitResult.PLAYING) {
+            val wave = ++waves
+            assertEquals(wave, g.battle.wave)
+            assertTrue(wave <= g.map.waves.size)
+            g.launch()
+            assertFalse(g.battle.live)
+            while (g.reward != null) {
+                val now = session.answered * 1000L + ticks * 50L
+                assertTrue(session.open(settings, now))
+                val q = session.pending!!
+                assertEquals(AttemptOutcome.CORRECT, session.answer(q, q.problem.answer.toDouble(), now + 900))
+                assertTrue(session.answered <= 19)
+            }
+            g.equip(plan)
+            if (plan != Plan.MIXED) assertTrue(g.battle.towers.values.all { it.kind == RAY })
+            g.launch()
+            assertTrue(g.battle.live)
+            var time = 0
+            while (g.running) {
+                if (plan == Plan.MIXED && seed == 0L && time % 47 == 0) {
+                    val output = ByteArrayOutputStream()
+                    session.save(BattleWriter(output), session.answered * 1000L + (ticks + time) * 50L)
+                    val input = BattleReader(ByteArrayInputStream(output.toByteArray()))
+                    val before = g.bytes()
+                    val count = session.answered
+                    session = OrbitSession.load(BeaconWorld, input)
+                    g = session.game as BeaconGame
+                    assertEquals(0, input.available())
+                    assertEquals(count, session.answered)
+                    assertArrayEquals(before, g.bytes())
+                }
+                g.advance()
+                assertTrue(++time < 3000)
+            }
+            ticks += time
+        }
+        if (g.result == OrbitResult.WON) {
+            assertEquals(g.map.waves.size, g.battle.wave)
+            assertEquals(0, g.battle.remaining)
+        } else assertEquals(0, g.battle.lives)
+        return Trial(g.battle.lives, session.answered, ticks)
+    }
+
     @Test fun everyStageCanBeClearedUsingActualActionsAcrossSpawnSeeds() {
         for (stage in 1..BeaconStages.all.size) {
-            var wins = 0
-            var hearts = 0
-            var ticks = 0
-            var totalAnswers = 0
-            for (seed in 0L..7L) {
-                var g = BeaconGame(stage, seed)
-                var questions = 0
-                var waves = 0
-                while (g.result == OrbitResult.PLAYING) {
-                    val wave = ++waves
-                    assertEquals(wave, g.battle.wave)
-                    assertTrue(waves <= g.map.waves.size)
-                    g.launch()
-                    assertFalse(g.battle.live)
-                    while (g.reward != null) {
-                        g.earn()
-                        questions++
-                        assertTrue(questions <= 19)
-                    }
-                    g.equip()
-                    g.launch()
-                    assertTrue(g.battle.live)
-                    var time = 0
-                    while (g.running) {
-                        if (seed == 0L && time % 47 == 0) g = g.resume()
-                        g.advance()
-                        assertTrue(++time < 3000)
-                    }
-                    ticks += time
-                }
-                totalAnswers += questions
-                hearts += g.battle.lives
-                if (g.result == OrbitResult.WON) {
-                    wins++
-                    assertEquals(g.map.waves.size, g.battle.wave)
-                    assertEquals(0, g.battle.remaining)
-                }
-            }
+            val attempts = (0L..7L).map { trial(stage, it, Plan.MIXED) }
+            val wins = attempts.count { it.lives > 0 }
+            val totalAnswers = attempts.sumOf { it.answers }
+            val hearts = attempts.sumOf { it.lives }
+            val ticks = attempts.sumOf { it.ticks }
             println("Beacon $stage: $wins/8 clears, ${totalAnswers / 8f} answers, ${hearts / 8f} hearts, ${ticks / 160f}s")
-            assertTrue("No clear path for stage $stage", wins > 0)
+            assertTrue("Mixed towers should be reliable on stage $stage", wins >= 6)
             if (stage <= 5) assertEquals(8, wins)
         }
+    }
+
+    @Test fun stackingOnlyPrismsCannotSweepTheLateCampaignEvenWithFullFunding() {
+        val stages = 12..20
+        fun wins(plan: Plan) = stages.map { stage -> (0L..7L).count { trial(stage, it, plan).lives > 0 } }
+        val center = wins(Plan.CENTER_RAYS)
+        val bends = wins(Plan.BEND_RAYS)
+        println("Prisms only 12–20: center $center, route coverage $bends (out of 8 each)")
+        assertTrue("Placing every prism in the center should fail on multiple maps", center.count { it <= 2 } >= 2)
+        assertTrue("Even well-placed prisms should need support on the final maps", bends.takeLast(2).sum() <= 8)
     }
 }

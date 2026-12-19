@@ -192,7 +192,7 @@ private fun MathPlanetApp(model: MathViewModel = viewModel()) {
                 onPractice = { audio.stopVoice(); audio.tap(); model.practice() },
                 onDuel = { audio.tap(); model.duelPicker() },
                 onDefense = { audio.tap(); model.launchDefense() },
-                onOrbit = { audio.stopVoice(); audio.tap(); model.launchOrbit() },
+                onOrbit = { kind -> audio.stopVoice(); audio.tap(); model.launchOrbit(kind) },
                 onSettings = { audio.tap(); model.settings() },
                 onParents = { audio.tap(); model.parentDashboard() }
             )
@@ -225,6 +225,7 @@ private fun MathPlanetApp(model: MathViewModel = viewModel()) {
             Screen.DEFENSE -> DefenseScreen(settings, audio,
                 onBack = { audio.stopVoice(); model.hub() })
             Screen.ORBIT -> OrbitScreen(settings, audio,
+                shortcut = model.orbitShortcut, onShortcutUsed = model::usedOrbitShortcut,
                 onSettings = { audio.stopVoice(); model.settings() },
                 onBack = { audio.stopVoice(); model.hub() })
             Screen.PARENTS -> ParentDashboard(

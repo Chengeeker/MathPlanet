@@ -64,7 +64,11 @@ internal class SiegeGame(
                 else "还差 $need 能量 · ${remaining} 秒后可答题"
             }
             card != null && cooling(card) > 0 -> "${card.title} · 再等 ${siegeSeconds(cooling(card))} 秒"
+            card == SiegeCard.WARD && battle.units.none { !it.foe && it.ward <= battle.ticks } ->
+                "没有需要护盾的伙伴 · 再点卡牌取消"
             card == SiegeCard.WARD -> "点我方队员所在格，保护附近伙伴"
+            card != null && card.spell && battle.units.none { it.foe } ->
+                "等对手出现，或再点卡牌取消"
             card != null && card.spell -> "点对手附近亮格 · 不伤塔"
             card != null && !battle.room(card) -> "我方队伍已满 · 稍后再派"
             card != null -> "${card.title} −${card.energy} 能量 · 点左边亮格${if (started) "出发" else "开战"}"
@@ -138,7 +142,7 @@ internal class SiegeGame(
         if (!battle.place(card, lane, column)) {
             message(when {
                 card == SiegeCard.WARD -> "这里没有需要护盾的伙伴"
-                card.spell -> "没有对手 · 点有敌人的亮格"
+                card.spell -> "这里没有对手 · 选亮格或取消"
                 !battle.room(card) -> "队伍已满 · 稍后再派"
                 else -> "只能放在河的左边 · 不扣能量"
             })

@@ -33,7 +33,7 @@ import androidx.compose.ui.window.DialogProperties
 internal object ChessWorld : OrbitWorld {
     override val stages = ChessRoutes.all.map { it.mapEntry }
     override val instructions = listOf(
-        "对手在右边。每轮先答对 1 题点亮阵眼，每题得 3 币，每轮最多 3 题。余币带到下一轮。",
+        "对手在右边。每轮至少答对 1 题才能出战，最多答 3 题。每题得 3 币，余币带到下一轮。",
         "选商店星兽，再点左半边空格才扣币。点自己的星兽可移位、交换或送回。靠河是前排，会先挨打。",
         "两种不同的同族伙伴能互相加强。买第 3 只同种星兽时，点亮框合成 2 星。3 只 2 星会合成 3 星。",
         "点出战自动对战，打倒右边全部星兽就赢。下一轮恢复全队生命，每两轮挑一次装备，每局有一次护符救援。",
@@ -283,7 +283,23 @@ private fun ChessReport(game: ChessGame, ticks: Int, modifier: Modifier) {
             Canvas(Modifier.weight(1f).fillMaxWidth()) { drawChessBeast(boss, center, size.minDimension) }
             ChessLabel(boss.label + " · " + boss.trick, paper, Modifier.fillMaxWidth(), 13, centered = true)
         } else {
-            ChessLabel(game.ground.rule, Color.White, Modifier.fillMaxWidth(), 14, 3, true)
+            // Keep the same actor from wind-up to impact. The figures below still
+            // total the whole team, including multiple attacks and counters.
+            val action = remember(beat) {
+                val moves = beat.strikes.filter { it.from < 6 }
+                moves.firstOrNull { it.healing && it.from != it.to } ?: moves.maxBy { it.amount }
+            }
+            val actor = checkNotNull(fight.pieces[action.from]).beast
+            val target = checkNotNull(fight.pieces[action.to]).beast.label
+            val detail = when {
+                action.healing && !hit -> "治疗$target"
+                action.healing -> "$target +${action.amount} 生命"
+                !hit -> "瞄准$target"
+                else -> "击中$target ${action.amount}点"
+            }
+            Canvas(Modifier.weight(1f).fillMaxWidth()) { drawChessBeast(actor, center, size.minDimension) }
+            ChessLabel("我方${actor.label}", paper, Modifier.fillMaxWidth(), 14, centered = true)
+            ChessLabel(detail, if (action.healing) sea else Color.White, Modifier.fillMaxWidth(), 13, centered = true)
         }
         Column {
             ChessLabel(if (hit) "我方打出 $dealt 点" else "我方蓄力中", sea, Modifier.fillMaxWidth(), 14, centered = true)

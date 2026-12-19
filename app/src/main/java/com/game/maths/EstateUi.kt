@@ -104,7 +104,7 @@ private fun EstateTable(g: EstateGame, controls: OrbitControls, modifier: Modifi
                     else -> quote.tile.title
                 }
                 val detail = if (quote.owner >= 0) "${g.name(quote.owner)}的 ${quote.level} 星店，租金 ${quote.rent} 元"
-                    else quote.message
+                    else quote.message.removePrefix(quote.tile.title).trimStart(' ', '·')
                 val present = g.players.indices.filter { g.players[it].position == index }.joinToString("、") { g.name(it) }
                 val description = listOf(quote.tile.title, detail, if (present.isEmpty()) "" else "$present 在这里",
                     if (step > 0) "前进 $step 步" else "").filter { it.isNotEmpty() }.joinToString("，")

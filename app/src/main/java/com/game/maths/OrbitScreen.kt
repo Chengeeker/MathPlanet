@@ -25,8 +25,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 @Composable
 internal fun OrbitScreen(
     settings: GameSettings, audio: AudioDirector, onSettings: () -> Unit, onBack: () -> Unit,
+    shortcut: OrbitKind?, onShortcutUsed: () -> Unit,
     model: OrbitController = viewModel<OrbitViewModel>().controller
 ) {
+    LaunchedEffect(model, shortcut, model.loaded) {
+        if (shortcut != null && model.loaded) {
+            model.select(shortcut)
+            onShortcutUsed()
+        }
+    }
     val lifecycle = LocalLifecycleOwner.current
     DisposableEffect(lifecycle, model) {
         val observer = LifecycleEventObserver { _, event ->
@@ -47,6 +54,11 @@ internal fun OrbitScreen(
     val run = model.session
     Box(Modifier.fillMaxSize().background(OrbitNight).windowInsetsPadding(WindowInsets.displayCutout)) {
         when {
+            kind == null && shortcut != null -> {
+                GardenSky()
+                Text("正在进入${shortcut.title}…", color = SpaceInk, fontSize = 20.sp,
+                    fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.Center))
+            }
             kind == null -> OrbitLobby(model, settings, audio, onSettings, back)
             book == null -> RecoveryPanel(model, kind, audio, back)
             run == null -> OrbitMap(book, model, audio, back)

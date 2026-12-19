@@ -151,6 +151,74 @@ private data class SiegeFrame(
     val sparks: List<SiegeSpark>, val preview: SiegeOrder?
 )
 
+private class RoadFigure(val actor: SiegeFighter, val foot: Offset, val diameter: Float)
+
+private fun RoadLayout.figures(fighters: List<SiegeFighter>): List<RoadFigure> =
+    fighters.map { actor ->
+        val foot = this.actor(actor)
+        // Make space gradually as sprites converge. Neither the centre of the
+        // sprite nor the point a projectile tracks moves away from its lane.
+        var nearest = diameter
+        for (other in fighters) if (other !== actor && other.lane == actor.lane) {
+            nearest = minOf(nearest, abs(x(other.x) - foot.x))
+        }
+        val crowd = ((.90f - nearest / diameter) * 2).coerceIn(0f, 1f)
+        val scale = when {
+            actor.card.boss -> 1.23f - .11f * crowd
+            actor.card == PACK -> .72f - .10f * crowd
+            else -> 1f - .18f * crowd
+        }
+        RoadFigure(actor, foot, diameter * scale)
+    }.sortedWith(compareBy<RoadFigure> { it.actor.card.flying }.thenBy { it.foot.y })
+
+private class RoadBar(val figure: RoadFigure, val track: Int, val half: Float, val x: Float)
+
+private fun DrawScope.drawRoadBars(g: RoadLayout, figures: List<RoadFigure>) {
+    val u = g.diameter
+    val height = .09f * u
+    val gap = .035f * u
+    val outer = minOf(.73f * u, g.h * .219f)
+    val inner = outer - height - gap
+    val offsets = floatArrayOf(-inner, inner, -outer, outer)
+    val high = intArrayOf(0, 2, 1, 3)
+    val low = intArrayOf(1, 3, 0, 2)
+    val tall = intArrayOf(2, 3, 0, 1)
+    val corner = CornerRadius(height / 2)
+    for (lane in 0..1) {
+        val y = g.roadY(lane)
+        val bars = mutableListOf<RoadBar>()
+        val edge = FloatArray(4)
+        for (figure in figures.filter { it.actor.lane == lane }.sortedBy { it.foot.x }) {
+            val half = .35f * figure.diameter
+            val foot = figure.foot
+            val order = when {
+                figure.actor.card.flying || figure.actor.card.boss -> tall
+                figure.diameter < u && foot.y > y + .10f * u -> low
+                else -> high
+            }
+            // Keep each gauge centred on its actor unless all four tracks
+            // are occupied. Only surplus gauges shift, never the fighters.
+            val track = order.firstOrNull { edge[it] <= foot.x - half } ?: order.minBy { edge[it] }
+            val x = maxOf(foot.x, edge[track] + half)
+            bars += RoadBar(figure, track, half, x)
+            edge[track] = x + half + gap
+        }
+        // Bound a dense group at the right gate without merging health totals.
+        edge.fill(g.w - g.margin * .65f)
+        for (bar in bars.asReversed()) {
+            val actor = bar.figure.actor
+            val left = minOf(bar.x + bar.half, edge[bar.track]) - 2 * bar.half
+            edge[bar.track] = left - gap
+            val top = y + offsets[bar.track] - height / 2
+            val pad = .017f * u
+            val hp = actor.hp.coerceAtLeast(0).toFloat() / actor.card.hp
+            drawRoundRect(SpaceInk, Offset(left, top), Size(bar.half * 2, height), corner)
+            drawRoundRect(if (actor.foe) SiegeCoral else OrbitAqua, Offset(left + pad, top + pad),
+                Size((bar.half - pad) * 2 * hp, height - 2 * pad), corner)
+        }
+    }
+}
+
 private fun DrawScope.drawSiegeLayer(frame: SiegeFrame) {
     val g = RoadLayout(size)
     val tick = frame.tick
@@ -205,21 +273,26 @@ private fun DrawScope.drawSiegeLayer(frame: SiegeFrame) {
         drawCircle(white, u * .037f, p + Offset(0f, .14f) * u)
     }
 
-    for (actor in frame.fighters) {
+    val figures = g.figures(frame.fighters)
+    for (figure in figures) {
+        val foot = figure.foot
+        val radius = figure.diameter
+        val actor = figure.actor
+        drawOval(SpaceInk.copy(.28f), foot + Offset(-.33f, .30f) * radius, Size(.66f * radius, .14f * radius))
+        if (actor.charged) drawLine(StarGold, foot - Offset(actor.sign * .3f, 0f) * radius,
+            foot - Offset(actor.sign * .78f, 0f) * radius, radius * .06f, StrokeCap.Round)
+    }
+    for (figure in figures) {
+        val actor = figure.actor
         val age = tick - actor.born
         val stride = if (actor.ready <= tick && actor.stun <= tick)
             sin((tick + actor.id) * .58f) else 0f
         val cast = (1f - (tick - actor.strike) / 6f).coerceIn(0f, 1f)
         val shake = (1f - (tick - actor.hurt) / 5f).coerceIn(0f, 1f)
-        val radius = u * when {
-            actor.card.boss -> 1.23f
-            actor.card == PACK -> .72f
-            else -> 1f
-        }
-        val foot = g.actor(actor)
+        val radius = figure.diameter
+        val foot = figure.foot
         val body = foot + Offset((cast * .12f - shake * .08f) * actor.sign,
             -.05f * abs(stride) - if (actor.card.flying) .07f else 0f) * radius
-        drawOval(SpaceInk.copy(.28f), foot + Offset(-.33f, .30f) * radius, Size(.66f * radius, .14f * radius))
         drawSiegeCard(actor.card, body, radius * minOf(1f, .70f + age * .06f), actor.foe, stride, cast)
         if (actor.ward > tick || actor.chill > tick) {
             val tint = if (actor.ward > tick) Color(0xFFE5CBFF) else Color(0xFFADF9FF)
@@ -230,13 +303,6 @@ private fun DrawScope.drawSiegeLayer(frame: SiegeFrame) {
             for (x in -1..1) drawCircle(StarGold, radius * .052f,
                 body + Offset(.16f * x, -.32f + x * .05f) * radius)
         }
-        if (actor.charged) drawLine(StarGold, foot - Offset(actor.sign * .3f, 0f) * radius,
-            foot - Offset(actor.sign * .78f, 0f) * radius, radius * .06f, StrokeCap.Round)
-        val bar = foot + Offset(-.36f * radius, if (actor.card.flying) .37f * radius else -.55f * radius)
-        val corner = CornerRadius(.042f * radius)
-        drawRoundRect(SpaceInk, bar, Size(.72f * radius, .095f * radius), corner)
-        drawRoundRect(if (actor.foe) SiegeCoral else OrbitAqua, bar + Offset(.018f, .018f) * radius,
-            Size(.684f * radius * actor.hp / actor.card.hp, .059f * radius), corner)
     }
 
     for (shot in frame.shots) {
@@ -281,6 +347,7 @@ private fun DrawScope.drawSiegeLayer(frame: SiegeFrame) {
             drawCircle(col.copy(alpha = .34f * (1f - f)), r * .7f, spot)
         }
     }
+    drawRoadBars(g, figures)
 }
 
 @Composable

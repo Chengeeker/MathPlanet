@@ -185,15 +185,15 @@ private fun TribeLots(s: TribeSession) {
                                 val selectedCell = g.cell == index
                                 val label = "${coast.title}第 ${col + 1} 格，" + if (site == null) "空地"
                                     else "${site.type.title} ${site.level} 级"
-                                val stroke = when {
-                                    selectedCell -> StarGold
-                                    moving && index != TribeIsland.HALL -> TribeMint
-                                    else -> Color(0xFF417953)
-                                }
                                 val shape = RoundedCornerShape(10.dp)
-                                Column(Modifier.weight(1f).fillMaxHeight()
-                                    .clip(shape).background(if (selectedCell) TribeSand else Color(0xB5BEE57F))
-                                    .border(if (selectedCell) 3.dp else 1.5.dp, stroke, shape)
+                                val focus = when {
+                                    selectedCell -> Modifier.background(TribeSand.copy(.68f))
+                                        .border(3.dp, StarGold, shape)
+                                    moving && index != TribeIsland.HALL -> Modifier.background(TribeMint.copy(.25f))
+                                        .border(2.dp, TribeMint, shape)
+                                    else -> Modifier
+                                }
+                                Column(Modifier.weight(1f).fillMaxHeight().clip(shape).then(focus)
                                     .semantics(mergeDescendants = true) {
                                         contentDescription = label
                                         selected = selectedCell
@@ -202,14 +202,8 @@ private fun TribeLots(s: TribeSession) {
                                     }.padding(2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
                                     Canvas(Modifier.weight(1f).fillMaxWidth()) {
-                                        if (site == null) {
-                                            val r = size.minDimension * .2f
-                                            drawCircle(TribeSand.copy(.76f), r * 1.45f)
-                                            drawLine(SpaceInk, center - Offset(r, 0f), center + Offset(r, 0f),
-                                                r * .35f, StrokeCap.Round)
-                                            drawLine(SpaceInk, center - Offset(0f, r), center + Offset(0f, r),
-                                                r * .35f, StrokeCap.Round)
-                                        } else tribeBuilding(site, center, size.minDimension)
+                                        if (site == null) tribeVacancy(index, selectedCell)
+                                        else tribeBuilding(site, center, size.minDimension)
                                         if (selectedCell) {
                                             val p = Offset(9.dp.toPx(), 9.dp.toPx())
                                             drawCircle(SpaceInk, 8.dp.toPx(), p)
@@ -220,7 +214,9 @@ private fun TribeLots(s: TribeSession) {
                                         }
                                     }
                                     if (name && site != null) Text(site.type.title, color = SpaceInk, fontSize = 12.sp,
-                                        lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+                                        lineHeight = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier
+                                            .background(TribeSand.copy(.92f), RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 3.dp))
                                 }
                             }
                         }
@@ -252,6 +248,7 @@ private fun TribeBuildActions(s: TribeSession) {
             }
             TribeText("点空地建造，点已有建筑升级或移位。下次远航仍保留家园。")
             TribeText("木石各存 36，令旗连同小队最多 9 面。")
+            TribeBuildMeter(island)
         }
         site == null && type == null -> {
             TribeText("$coast · 选择建筑", true)
@@ -309,6 +306,23 @@ private fun TribeBuildActions(s: TribeSession) {
             }
             GardenButton("收起详情", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }
             TribeText(g.incomeLine)
+            TribeBuildMeter(island)
+        }
+    }
+}
+
+@Composable
+private fun TribeBuildMeter(island: TribeIsland) {
+    val used = island.buildings + 1 // Include the permanent hall in the twelve plots.
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("已建 $used/${TribeIsland.CELLS} 座", color = SpaceInk, fontWeight = FontWeight.Bold,
+            fontSize = 13.sp, lineHeight = 18.sp)
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            repeat(TribeIsland.CELLS) { n ->
+                Spacer(Modifier.weight(1f).height(8.dp).background(
+                    if (n < used) Color(0xFF318164) else Color(0xFFDFD3B2), RoundedCornerShape(3.dp)))
+            }
         }
     }
 }

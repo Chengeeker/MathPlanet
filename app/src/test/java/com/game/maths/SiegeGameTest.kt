@@ -252,6 +252,31 @@ class SiegeGameTest {
         }
     }
 
+    @Test fun everyImpactOnTheLastTickCountsBeforeCheckingTheWinningSide() {
+        val route = SiegeRoutes.all.first().copy(seconds = 1, integrity = 17)
+        for (firstFoe in listOf(false, true)) {
+            val duel = SiegeBattle(route, 9)
+            repeat(18) { duel.step() }
+            for (foe in listOf(firstFoe, !firstFoe)) {
+                duel.shots += SiegeShot(RAM, foe, 0, if (foe) 80 else 1120,
+                    if (foe) 0 else 1200, 0, RAM.power, 18, 20)
+            }
+            duel.step()
+            assertEquals(OrbitResult.PLAYING, duel.result)
+            duel.step()
+            assertEquals(OrbitResult.DRAW, duel.result)
+            assertEquals(0, duel.home)
+            assertEquals(0, duel.rival)
+            assertEquals(2, duel.impactCount)
+            duel.step()
+            assertEquals(20, duel.ticks)
+        }
+        val timer = SiegeBattle(route, 8)
+        repeat(20) { timer.step() }
+        assertEquals(OrbitResult.DRAW, timer.result)
+        assertEquals(route.integrity, timer.home)
+    }
+
     @Test fun eachMapSupportsAWinWithAVisibleFiveCardDeck() {
         for (stage in 1..20) {
             val outcomes = (0L..7L).map { simulate(stage, it) }
@@ -266,13 +291,18 @@ class SiegeGameTest {
 
     private fun simulate(stage: Int, seed: Long): Simulation {
         val game = SiegeGame(stage, seed)
-        var count = 0
+        val practice = TacticsPractice(game, seed)
         val deck = game.deck
         val battle = game.battle
         fun charge() {
             if (game.reward != null) {
-                game.earn()
-                count++
+                val balance = game.energy
+                val supplies = game.charges
+                val frozen = battle.ticks
+                practice.solve()
+                assertEquals(balance + 4, game.energy)
+                assertEquals(supplies - 1, game.charges)
+                assertEquals(frozen, battle.ticks)
             }
         }
         repeat(3) { charge() }
@@ -301,6 +331,6 @@ class SiegeGameTest {
             assertTrue(battle.ticks <= game.route.seconds * 20)
             assertTrue(battle.units.all { it.hp in 1..it.card.hp && it.x in 0..1200 })
         }
-        return Simulation(game.result == OrbitResult.WON, count, battle.ticks / 20)
+        return Simulation(game.result == OrbitResult.WON, practice.answered, battle.ticks / 20)
     }
 }

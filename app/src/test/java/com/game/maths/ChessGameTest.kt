@@ -7,6 +7,65 @@ import kotlin.random.Random
 import org.junit.Assert.*
 import org.junit.Test
 
+/** Both tactics campaigns use the app's actual planner and answer evaluator. Their
+ * battle clocks are kept still while a question is on screen, just like OrbitPlay. */
+internal class TacticsPractice(private val game: OrbitGame, seed: Long) {
+    private val session = OrbitSession(game, BattleRandom(seed + 43L * game.stage))
+    private val settings = GameSettings(
+        maxNumber = 30,
+        terms = if (seed % 3 == 0L) 3 else 2,
+        operations = Operation.entries.toSet(),
+        answerMode = if (seed % 2 == 0L) AnswerMode.NUMERIC_INPUT else AnswerMode.MULTIPLE_CHOICE
+    )
+    val answered get() = session.answered
+    private var now = 0L
+
+    private fun snapshot() = ByteArrayOutputStream().let {
+        game.save(BattleWriter(it))
+        it.toByteArray()
+    }
+
+    fun solve() {
+        val before = answered
+        assertTrue(session.open(settings, now))
+        val prompt = checkNotNull(session.pending)
+        val task = prompt.problem
+        val solution = MathEngine.evaluate(task.start, task.steps)
+        assertTrue(solution in task.choices)
+        fun submit(value: Int): AttemptOutcome {
+            val reply = when (settings.answerMode) {
+                AnswerMode.NUMERIC_INPUT -> {
+                    prompt.draft = value.toString()
+                    checkNotNull(AnswerExpression.evaluate(prompt.draft))
+                }
+                AnswerMode.MULTIPLE_CHOICE -> task.choices.single { it == value }.toDouble()
+            }
+            now += 2_000
+            return session.answer(prompt, reply, now)
+        }
+
+        if (before == 0) {
+            val unopened = snapshot()
+            assertEquals(AttemptOutcome.RETRY, submit(task.choices.first { it != solution }))
+            assertEquals("", prompt.draft)
+            assertEquals(1, prompt.mistakes)
+            session.defer(now)
+            assertFalse(session.asking)
+            assertEquals(AttemptOutcome.IGNORED, session.answer(prompt, solution.toDouble(), now))
+            assertTrue(session.open(settings, now))
+            assertSame(prompt, session.pending)
+            assertArrayEquals(unopened, snapshot())
+        }
+
+        val expected = if (before == 0) AttemptOutcome.CORRECT_AFTER_RETRY else AttemptOutcome.CORRECT
+        assertEquals(expected, submit(solution))
+        assertEquals(before + 1, answered)
+        assertEquals(before, session.firstTry)
+        assertEquals(AttemptOutcome.IGNORED, session.answer(prompt, solution.toDouble(), now))
+        assertNull(session.pending)
+    }
+}
+
 class ChessGameTest {
     private fun ChessGame.bytes(): ByteArray = ByteArrayOutputStream().let {
         save(BattleWriter(it))
@@ -141,6 +200,70 @@ class ChessGameTest {
         assertTrue(game.ready)
     }
 
+    @Test fun ninePurchasesMergeIntoOneThreeStarLeaderWithoutGhostCopies() {
+        val game = ChessGame(5, 16)
+        val practice = TacticsPractice(game, 16)
+        var bought = 0
+        var lastTarget = -1
+        repeat(3) {
+            if (game.choosing) game.equip(game.prizes.first())
+            repeat(ChessGame.QUOTA) { practice.solve() }
+            while (bought < 9 && game.coins >= BEAR.cost) {
+                if (BEAR !in game.shelves) {
+                    if (game.coins < BEAR.cost + game.rollCost) break
+                    assertTrue(game.canRefresh)
+                    game.refresh()
+                    assertTrue(BEAR in game.shelves)
+                }
+                game.select(game.shelves.indexOf(BEAR))
+                lastTarget = listOf(3, 1, 5, 2, 0, 4).first { game.canPlace(it) }
+                game.tap(lastTarget)
+                bought++
+                assertEquals(bought % 3, game.matches(BEAR).size)
+                assertEquals((bought / 3) % 3, game.matches(BEAR, 2).size)
+                if (bought == 3) break
+            }
+            if (bought == 9) {
+                assertEquals(1, game.deployed)
+                assertEquals(ChessPiece(BEAR, 3), game.party[lastTarget])
+                assertEquals(3, copy(game).rank(BEAR))
+                return
+            }
+            game.deploy()
+            assertTrue(game.running)
+            game.finishWave()
+        }
+        fail("Insufficient chances to recruit a three-star bear")
+    }
+
+    @Test fun aSingleRescueKeepsTheArmyAndRestartsTheAnswerBudgetForThatWave() {
+        val game = ChessGame(2, 33)
+        game.earn()
+        game.select(1)
+        game.tap(3)
+        val original = game.party
+        val wave = game.enemy
+        game.deploy()
+        game.finishWave()
+        assertTrue(game.rescued)
+        assertEquals(original, game.party)
+        assertEquals(wave, game.enemy)
+        assertEquals(0, game.earned)
+        val rescued = copy(game)
+        rescued.deploy()
+        assertFalse(rescued.running)
+        rescued.earn()
+        rescued.deploy()
+        rescued.finishWave()
+        assertEquals(OrbitResult.LOST, rescued.result)
+        val settled = rescued.bytes()
+        rescued.earn()
+        rescued.deploy()
+        rescued.refresh()
+        rescued.advance()
+        assertArrayEquals(settled, rescued.bytes())
+    }
+
     @Test fun rosterMergesAcrossIndependentlySavedStagesAndNeverPowersUpANewRun() {
         val left = ChessGame(1, 32)
         left.earn()
@@ -265,16 +388,19 @@ class ChessGameTest {
      * uses the same action guards and the same answer budget as a child playing. */
     private fun play(stage: Int, seed: Long): Pair<ChessGame, Int> {
         val game = ChessGame(stage, seed)
+        val practice = TacticsPractice(game, seed)
         var attempts = 0
-        var answered = 0
         while (game.result == OrbitResult.PLAYING && attempts++ < 12) {
             if (game.choosing) {
                 val priorities = listOf(ChessCharm.SABRE, ChessCharm.APRON, ChessCharm.BUCKLER, ChessCharm.LANCE)
                 game.equip(priorities.firstOrNull { it in game.prizes } ?: game.prizes.first())
             }
-            repeat(if (seed % 2 == 0L) 3 else 2) {
-                game.earn()
-                answered++
+            val budget = if (seed % 2 == 0L) 3 else 2
+            repeat(budget) { index ->
+                val balance = game.coins
+                practice.solve()
+                assertEquals(balance + 3, game.coins)
+                assertEquals(index + 1, game.earned)
             }
             var decisions = 0
             while (game.coins > 0 && decisions++ < 16) {
@@ -313,7 +439,7 @@ class ChessGameTest {
         }
         assertNotEquals(OrbitResult.PLAYING, game.result)
         if (game.result == OrbitResult.WON) assertTrue(game.score >= game.route.waves.size * 100)
-        return game to answered
+        return game to practice.answered
     }
 
     @Test fun fuzzedPlanningCannotProduceOrphanedSelectionOrOverspend() {

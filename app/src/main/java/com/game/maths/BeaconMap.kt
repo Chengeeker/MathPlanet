@@ -19,7 +19,7 @@ internal enum class BeaconKind(
     ARROW("快箭", 4, 9, 9, 1.85f, "连发快，适合弯道补刀"),
     ICE("冰铃", 4, 6, 14, 1.86f, "冰缓 1.6 秒，搭配群攻塔"),
     BOMB("焰果", 6, 16, 22, 1.92f, "炸到周围一格内的整群敌人"),
-    RAY("棱镜", 6, 18, 16, 2.60f, "射程远，光束无视护甲"),
+    RAY("棱镜", 6, 18, 23, 2.60f, "远射穿甲，发射慢，搭配群攻塔"),
     FORK("雷云", 7, 10, 14, 2.04f, "电弧最多跳到三个相邻敌人"),
     WIND("风轮", 8, 16, 20, 2.12f, "击退目标，同一敌人 2.8 秒内只退一次")
 }
@@ -30,7 +30,7 @@ internal enum class BeaconFoe(
 ) {
     PUFF('p', "墨团", 36, .99f, "行动平稳，快箭塔适合对付它"),
     RUNNER('s', "飞耳", 27, 1.61f, "跑得快，冰铃能拖住它"),
-    SHELL('h', "铁盔", 63, .79f, "快箭只打三分之一，棱镜穿甲，其他攻击挡 4 点", 4),
+    SHELL('h', "铁盔", 63, .79f, "快箭只打三分之一，棱镜穿甲，其他攻击挡 8 点，至少受 1 点伤害", 8),
     ECHO('e', "闪尾", 39, .98f, "闪光时冲刺，提前在终点补火力"),
     FROST('f', "雪精", 48, 1.22f, "免疫冰缓，可以用风轮击退"),
     TWIN('m', "双子", 50, .95f, "被打散会变成两个小墨点，用群攻清理"),
@@ -130,11 +130,11 @@ internal object BeaconStages {
         BeaconStage("古堡甬道", CANYON, "A4 D4 D2 B2 B1 F1 F3 G3", "A1v B3r E3x F4r",
             "ppmppsp mmppspp hhmhpffp smmspehpp pshphmmhsp", 19, 6, 130),
         BeaconStage("碎岩峡谷", CANYON, "G1 E1 E2 C2 C4 A4 A1", "C1x F2r B3v E3x G3r",
-            "hmpsspp fmmhepsp sfsfhhmps hhmpmehps pehpphhmsf", 18, 6, 122),
+            "hmpsspp fmmhepsp sfsfhhmps hhmpmehps pehpphhmsf", 18, 6, 140),
         BeaconStage("阶梯天桥", CANYON, "A1 A3 C3 C2 E2 E4 G4|G1 E1 E2 E4 G4", "C1x B2r F2x G3v C4r",
             "pphmshpp ppehmessp hfhsmmpsh fmmhpesssh hpehmsshpp", 18, 6, 118),
         BeaconStage("灯笼石窟", CANYON, "G4 E4 E2 C2 C4 A4 A1|D1 C1 C2 C4 A4 A1", "B1r F1v B3x D3r G3x",
-            "spsmshpp rppphfhhp pmrmphepss hhmrfshpsp smhpphrmmsh", 18, 6, 120),
+            "spsmshpp rppphfhhp pmrmphepss hhmrfshpsp smhpphrmmsh", 18, 6, 140),
         BeaconStage("风暴堡垒", CANYON, "A3 B3 B1 D1 D3 F3 F1 G1|G4 F4 F3 F1 G1", "A2v C2r E1x A4r D4x",
             "mmpshphp hhpfmsspe rpehhhepsp mssmfphhsh pfmmrehpess hhmbphrsps", 17, 6, 115),
         BeaconStage("月影天街", AURORA, "A4 B4 B2 D2 D4 G4 G1|F1 D1 D2 D4 G4 G1", "B1v E2r C3x F3r",

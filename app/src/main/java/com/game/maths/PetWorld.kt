@@ -19,9 +19,12 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -203,11 +206,6 @@ private fun PetMarker(s: PetSession, stop: PetStop, modifier: Modifier, diameter
         stop == PetStop.DEN || g.trail.biome >= 3 -> 1
         else -> 0
     }
-    val marker = when {
-        passed -> "✓"
-        locked -> "锁"
-        else -> ""
-    }
     val hidden = g.hidden(stop)
     val label = listOf(stop.title, if (hidden) "未显现" else pet.name(rank),
         when { passed -> "已通过"; locked -> "未解锁"; else -> "可挑战" }).joinToString("，")
@@ -221,10 +219,35 @@ private fun PetMarker(s: PetSession, stop: PetStop, modifier: Modifier, diameter
             if (hidden) Text("?", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
             else Canvas(Modifier.fillMaxSize(.94f)) { drawPet(pet, rank, center, size.minDimension) }
         }
-        Text((if (chosen) "› " else "") + marker + stop.title, color = if (chosen) SpaceInk else Color.White, fontWeight = FontWeight.Bold,
-            fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.clearAndSetSemantics { }
-                .background(if (chosen) StarGold else SpaceInk, RoundedCornerShape(8.dp))
-                .padding(horizontal = 6.dp, vertical = 1.dp))
+        Row(Modifier.clearAndSetSemantics { }
+            .background(if (chosen) StarGold else SpaceInk, RoundedCornerShape(8.dp))
+            .padding(horizontal = if (locked) 5.dp else 6.dp, vertical = 1.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (locked) {
+                // The lock is part of the label. The whole stop still opens
+                // the requirements, including when selected in the fog.
+                Canvas(Modifier.size(12.dp)) {
+                    val d = size.minDimension
+                    val metal = if (chosen) SpaceInk else StarGold
+                    drawArc(if (chosen) SpaceInk else Color.White, 180f, 180f, false,
+                        Offset(.27f * d, .10f * d), Size(.46f * d, .62f * d),
+                        style = Stroke(.12f * d, cap = StrokeCap.Round))
+                    drawRoundRect(metal, Offset(.12f * d, .39f * d), Size(.76f * d, .54f * d),
+                        CornerRadius(.12f * d))
+                    val key = if (chosen) StarGold else SpaceInk
+                    drawCircle(key, .09f * d, Offset(.50f * d, .60f * d))
+                    drawLine(key, Offset(.50f * d, .62f * d), Offset(.50f * d, .75f * d), .09f * d, StrokeCap.Round)
+                }
+                Spacer(Modifier.width(2.dp))
+            }
+            val marker = when {
+                passed -> "✓ "
+                chosen && !locked -> "› "
+                else -> ""
+            }
+            Text(marker + stop.title, color = if (chosen) SpaceInk else Color.White, fontWeight = FontWeight.Bold,
+                fontSize = 12.sp, lineHeight = 16.sp)
+        }
     }
 }
 

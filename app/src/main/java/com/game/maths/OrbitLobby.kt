@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,22 +52,39 @@ internal fun OrbitKind.Emblem(modifier: Modifier) {
 }
 
 @Composable
-internal fun OrbitEntrance(onOpen: () -> Unit) {
+internal fun OrbitEntrance(onOpen: (OrbitKind?) -> Unit) {
     val shape = RoundedCornerShape(23.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(AdventureCard).border(2.dp, Color.White, shape)
-        .clickable(role = Role.Button, onClick = onOpen).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        PinyinText("星球乐园", color = AdventureInk, fontSize = 20.sp, fontWeight = FontWeight.Black)
-        Row(Modifier.fillMaxWidth().widthIn(max = 520.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            OrbitKind.entries.forEach { kind ->
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    kind.Emblem(Modifier.widthIn(max = 62.dp).fillMaxWidth().aspectRatio(1f))
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(shape).background(AdventureCard).border(2.dp, Color.White, shape)
+        .padding(horizontal = 10.dp, vertical = 6.dp)) {
+        val cell = 86.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.65f)
+        val columns = when {
+            maxWidth >= cell * 6 -> 6
+            maxWidth >= cell * 3 -> 3
+            else -> 2
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                .clickable(role = Role.Button, onClickLabel = "进入星球乐园") { onOpen(null) }
+                .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PinyinText("星球乐园", Modifier.weight(1f), color = AdventureInk, fontSize = 20.sp,
+                    fontWeight = FontWeight.Black)
+                PinyinText("进入乐园 →", color = Color(0xFF99501E), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            }
+            OrbitKind.entries.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { kind ->
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
+                            .clickable(role = Role.Button) { onOpen(kind) }
+                            .padding(top = 3.dp, bottom = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            kind.Emblem(Modifier.size(if (columns == 6) 62.dp else 52.dp))
+                            PinyinText(kind.title, color = AdventureInk, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                                lineHeight = 20.sp, textAlign = TextAlign.Center)
+                        }
+                    }
                 }
             }
         }
-        PinyinText(OrbitKind.entries.joinToString("、") { it.title },
-            color = Color(0xFF516887), fontSize = 13.sp, lineHeight = 19.sp)
-        PinyinText("选择游戏 →", color = Color(0xFF99501E), fontWeight = FontWeight.Bold, fontSize = 14.sp)
     }
 }
 
@@ -147,7 +165,8 @@ private fun WorldCard(kind: OrbitKind, progress: String, tall: Boolean, space: D
     val legend = @Composable {
         Text(kind.title, color = SpaceInk, fontSize = if (tall) 21.sp else 18.sp,
             lineHeight = if (tall) 27.sp else 23.sp, fontWeight = FontWeight.Black)
-        Text(kind.hint, color = SpaceInk, fontSize = 12.sp, lineHeight = 17.sp)
+        Text(if (tall) kind.hint else kind.hint.replace("，", "\n"),
+            color = SpaceInk, fontSize = 12.sp, lineHeight = 17.sp)
         Text(progress, color = SpaceInk, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 4.dp))
     }
