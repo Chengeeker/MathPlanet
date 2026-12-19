@@ -12,14 +12,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
@@ -29,6 +31,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
@@ -76,6 +79,20 @@ internal class ChessGrid(val size: Size) {
         return IntRect(start.x.roundToInt(), start.y.roundToInt(),
             (start.x + width(slot)).roundToInt(), (start.y + h).roundToInt())
     }
+}
+
+// The grain, inlays and hinges are stationary. Rasterize them once per size/field
+// so the GPU never needs to tessellate dozens of tiny stroked curves during play.
+private fun chessWoodLayer(field: ChessGround) = Modifier.drawWithCache {
+    val target = IntSize(size.width.roundToInt(), size.height.roundToInt())
+    if (target.width <= 0 || target.height <= 0) return@drawWithCache onDrawBehind {}
+    val scale = minOf(1f, 2048f / maxOf(target.width, target.height))
+    val w = (target.width * scale).roundToInt().coerceAtLeast(1)
+    val h = (target.height * scale).roundToInt().coerceAtLeast(1)
+    val board = ImageBitmap(w, h)
+    CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(board),
+        Size(w.toFloat(), h.toFloat())) { chessBoardWood(field) }
+    onDrawBehind { drawImage(board, dstSize = target) }
 }
 
 private fun DrawScope.chessBoardWood(field: ChessGround) {
@@ -382,8 +399,8 @@ internal fun ChessArena(
     val landing = remember(game) { ChessLanding(party) }
     val visible = game.planning && !controls.paused && !covered
     LaunchedEffect(landing, party, visible) { landing.show(party, visible) }
-    Box(modifier.clip(RoundedCornerShape(13.dp))) {
-        Canvas(Modifier.matchParentSize().graphicsLayer()) { chessBoardWood(ground) }
+    val wood = remember(ground) { chessWoodLayer(ground) }
+    Box(modifier.clip(RoundedCornerShape(13.dp)).then(wood)) {
         Canvas(Modifier.matchParentSize()) { chessField(scene, landing) }
         val wave = game.wave
         val stock = game.stock
