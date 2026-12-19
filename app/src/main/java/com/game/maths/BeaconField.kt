@@ -235,7 +235,7 @@ internal fun BeaconField(g: BeaconGame, controls: OrbitControls, modifier: Modif
                     tower != null -> "${tower.kind.title}塔，${tower.level} 星"
                     ore != null -> "${ore.kind.title}，清除得 ${ore.kind.loot} 晶石"
                     enemy != null -> "${enemy.kind.title}，点按集火"
-                    i == map.end -> "星灯"
+                    i == map.end -> "灯笼"
                     i in map.path -> if (map.roads.any { it.cells.first() == i }) "入口" else "道路"
                     g.card?.let { g.canPlace(it, i) } == true -> "可建${g.card?.title}"
                     else -> "空位"

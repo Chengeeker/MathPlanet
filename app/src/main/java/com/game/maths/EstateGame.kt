@@ -273,7 +273,7 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
         val message = when (tile) {
             START -> "停站再领 10 元"
             MARKET -> "集市 +${market()} 元"
-            COUPON -> if (current.coupon) "已有券，换 10 元" else "下次投资省 $discount 元"
+            COUPON -> if (current.coupon) "已有券，换 10 元" else "下次开店或升星省 $discount 元"
             PASS -> if (current.pass) "已有券，换 10 元" else "获得免租券"
             PARADE -> "彩车 +${parade()} 元"
             FUND -> "储蓄 +${interest(funds)} 元"

@@ -84,9 +84,26 @@ internal object PinyinReadings {
         "卡牌" to listOf("kǎ","pái"), "卡组" to listOf("kǎ","zǔ"),
         "关卡" to listOf("guān","qiǎ"), "能量" to listOf("néng","liàng"),
         "店铺" to listOf("diàn","pù"), "折扣" to listOf("zhé","kòu"),
+        "大亨" to listOf("dà","hēng"), "几步" to listOf("jǐ","bù"),
+        "选择" to listOf("xuǎn","zé"), "切换" to listOf("qiē","huàn"),
+        "答题" to listOf("dá","tí"), "答对" to listOf("dá","duì"),
+        "攒能量" to listOf("zǎn","néng","liàng"), "赚金币" to listOf("zhuàn","jīn","bì"),
+        "上阵" to listOf("shàng","zhèn"), "挡住" to listOf("dǎng","zhù"),
+        "倒下" to listOf("dǎo","xià"), "重击" to listOf("zhòng","jī"),
+        "石头" to listOf("shí","tou"), "灯笼" to listOf("dēng","long"),
+        "尽头" to listOf("jìn","tóu"), "步数" to listOf("bù","shù"),
+        "一排" to listOf("yì","pái"), "前排" to listOf("qián","pái"),
+        "后排" to listOf("hòu","pái"), "同一行" to listOf("tóng","yì","háng"),
+        "两行" to listOf("liǎng","háng"), "三行" to listOf("sān","háng"),
+        "一波" to listOf("yì","bō"), "一题" to listOf("yì","tí"),
+        "一轮" to listOf("yì","lún"), "一张" to listOf("yì","zhāng"),
+        "一颗" to listOf("yì","kē"), "一枚" to listOf("yì","méi"),
         "返还" to listOf("fǎn","huán"), "退还" to listOf("tuì","huán"),
         "还会" to listOf("hái","huì"), "还可" to listOf("hái","kě"),
+        "还能" to listOf("hái","néng"), "还是" to listOf("hái","shì"),
         "还有" to listOf("hái","yǒu"), "一只" to listOf("yì","zhī"),
+        "两只" to listOf("liǎng","zhī"), "三只" to listOf("sān","zhī"),
+        "这只" to listOf("zhè","zhī"), "几只" to listOf("jǐ","zhī"),
         "每只" to listOf("měi","zhī"), "只顾" to listOf("zhǐ","gù")
     ).entries.sortedBy { it.key.length }
 
@@ -96,10 +113,14 @@ internal object PinyinReadings {
             var pos=sequence.indexOf(phrase)
             while(pos>=0) {
                 for (j in reading.indices) syllables[pos+j]=reading[j]
+                // Ordinals retain the first tone, e.g. 第一波 versus 下一波.
+                if (pos>0 && sequence[pos-1]=='第' && phrase[0]=='一') syllables[pos]="yī"
                 pos=sequence.indexOf(phrase,pos+phrase.length)
             }
         }
         if (afterNumber && sequence.startsWith("只")) syllables[0]="zhī"
+        if (afterNumber && (sequence=="行" || sequence.startsWith("行前排") ||
+                sequence.startsWith("行后排"))) syllables[0]="háng"
     }
 
     fun forText(text:String): List<Pair<Int,String>> {

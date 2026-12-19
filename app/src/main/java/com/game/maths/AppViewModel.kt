@@ -52,6 +52,7 @@ private object SavedProgress {
             operations = op,
             voiceEnabled = p.getBoolean("voice", true),
             pinyinEnabled = p.getBoolean("pinyin", false),
+            gardenExtraChallenge = p.getBoolean("garden_extra_challenge", false),
             soundEnabled = p.getBoolean("sound", true),
             musicEnabled = p.getBoolean("music", true),
             musicVolume = loadMusicVolume(p),
@@ -71,6 +72,7 @@ private object SavedProgress {
             .putString("ops", s.operations.joinToString(",") { it.name })
             .putBoolean("voice", s.voiceEnabled)
             .putBoolean("pinyin", s.pinyinEnabled)
+            .putBoolean("garden_extra_challenge", s.gardenExtraChallenge)
             .putBoolean("sound", s.soundEnabled)
             .putBoolean("music", s.musicEnabled)
             .putFloat("music_volume", s.musicVolume)
@@ -150,15 +152,17 @@ class MathViewModel(application: Application) : AndroidViewModel(application) {
 
     fun hub() { screen = Screen.HUB }
     fun practice() { screen = Screen.PRACTICE }
-    fun launchDefense() { screen = Screen.DEFENSE }
-    internal var orbitShortcut by mutableStateOf<OrbitKind?>(null)
+    internal lateinit var orbitKind: OrbitKind
         private set
-    internal fun launchOrbit(shortcut: OrbitKind?) {
+    internal fun launchGame(game: OrbitKind?) {
         if (screen != Screen.HUB) return
-        orbitShortcut = shortcut
-        screen = Screen.ORBIT
+        if (game == null) {
+            screen = Screen.DEFENSE
+        } else {
+            orbitKind = game
+            screen = Screen.ORBIT
+        }
     }
-    internal fun usedOrbitShortcut() { orbitShortcut = null }
     fun parentDashboard() { screen = Screen.PARENTS }
     fun duelPicker() { screen = Screen.DUEL_PICK }
     fun launchDuel(options: DuelOptions) {
@@ -263,7 +267,7 @@ class MathViewModel(application: Application) : AndroidViewModel(application) {
     private var settingsReturnScreen = Screen.HOME
     fun settings() {
         settingsReturnScreen = when (screen) {
-            Screen.HUB, Screen.DUEL_PICK, Screen.PRACTICE, Screen.ORBIT -> screen
+            Screen.HUB, Screen.DUEL_PICK, Screen.PRACTICE, Screen.ORBIT, Screen.DEFENSE -> screen
             else -> Screen.HOME
         }
         screen = Screen.SETTINGS

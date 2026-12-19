@@ -27,13 +27,13 @@ internal enum class TribeBuilding(
     fun effect(level: Int, harvest: Int = 1): String = when (this) {
         HALL -> "建筑最高可升到 $level 级"
         MILL -> "每答对一题，多采 ${level * harvest} 木材"
-        MINE -> "每答对一题，多采 ${level * harvest} 石料"
+        MINE -> "每答对一题，多采 ${level * harvest} 石头"
         CAMP -> "可把各兵种训练至 ${level + 1} 级，回收后保留已练等级"
-        PORT -> "攻岛时，每一路援助 +$level"
-        WALL -> "守岛时，本路对钳甲蟹和岩壳龟援助 +${2 * level}"
-        TOWER -> "守岛时，本路援助 +${level + 1}"
-        LAMP -> "攻守时，本路对铁翼鸥和墨团章援助 +${2 * level}"
-        FORGE -> "攻岛时，本路援助 +${level + 1}"
+        PORT -> "攻岛时，每一路支援 +$level"
+        WALL -> "守岛时，本路对大钳蟹和硬壳龟支援 +${2 * level}"
+        TOWER -> "守岛时，本路支援 +${level + 1}"
+        LAMP -> "攻守时，本路对海鸥和章鱼支援 +${2 * level}"
+        FORGE -> "攻岛时，本路支援 +${level + 1}"
     }
 }
 

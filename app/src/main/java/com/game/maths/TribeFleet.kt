@@ -239,7 +239,7 @@ private fun TribePlanOrders(s: TribeSession) {
     val risk = g.atRisk.isNotEmpty()
     val boost = g.combo(row, enrolled, foe.counter)
     val headline = when {
-        !g.canSail -> "先回家园建造"
+        !g.canSail -> "议事厅外再建一座"
         ready -> "战力够了"
         !open -> "差$gap·换兵"
         enrolled == 0 && gap == 0 -> "需派1队"
@@ -250,8 +250,9 @@ private fun TribePlanOrders(s: TribeSession) {
         val warning = when {
             g.hearts < TribeGame.HEARTS -> "耐久 ${g.hearts}/3 · 点兵撤回"
             over -> if (g.used > budget) "已超标" else "超标·可撤"
-            short -> "余旗不够"
+            short -> "三星用旗超额"
             tooMany -> "再派超标"
+            enrolled == 0 -> "点兵种派兵"
             else -> "点兵撤回"
         }
         val limit = if (g.hearts == TribeGame.HEARTS) "三星 ${g.committed}/$budget 旗 · " else ""
@@ -297,7 +298,9 @@ private fun TribePlanOrders(s: TribeSession) {
         val label = when {
             !g.canSail -> "先建家园"
             navigate -> "去${TribeCoast.entries[checkNotNull(next)].title}配兵"
-            enrolled == 0 -> if (g.flags == 0) "答题得旗再选兵" else "1 旗派 1 队"
+            enrolled == 0 && g.flags == 0 -> "点右上角答题拿旗"
+            enrolled == 0 && g.stage == 1 -> "点盾卫守北岸"
+            enrolled == 0 -> "1 旗派 1 队"
             g.uncovered != null -> "查看未派兵处"
             risk -> "查看出发风险"
             short && g.hearts == TribeGame.HEARTS -> "出发 · 最多二星"

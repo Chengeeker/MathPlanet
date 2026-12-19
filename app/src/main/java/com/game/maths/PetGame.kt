@@ -66,7 +66,7 @@ internal class PetJournal private constructor(private val exp: IntArray, active:
 internal enum class PetStop(val title: String, val perk: String) {
     SWORD("剑印", "获得后每招多打 2 点"),
     GUARD("盾印", "获得后每次少受 2 点伤害"),
-    GATE("星门", "击败守卫打开通往首领的路"),
+    GATE("关口", "这里是去找首领的必经之路"),
     DEN("隐巢", "住着本区稀有伙伴"),
     PEAK("首领", "获胜即可结束远征")
 }
@@ -218,7 +218,7 @@ internal class PetGame(
     override val scoreUnit get() = "星"
     override val summary get() = if (result == OrbitResult.WON)
         "走过 ${passed.size}/5 个地点，新交 $joined 位伙伴。图鉴已收集 ${journal.count}/${PetRoster.all.size}。"
-    else "全队体力耗尽。看准重击用反击，也可以换上${target.type.weakAgainst.title}系伙伴。已结伴和进化的星宠都会保留。"
+    else "全队体力用完了。看到重击用反击，也可以换上${target.type.weakAgainst.title}系伙伴。已结伴的宠物和成长都会保留。"
 
     override fun profile() = journal.encode()
 
@@ -235,7 +235,7 @@ internal class PetGame(
         }
         PetStop.DEN -> if (stamps < 2) "拿齐两枚印记，隐巢就会打开" else null
         PetStop.PEAK -> when {
-            !done(PetStop.GATE) -> "先通过星门"
+            !done(PetStop.GATE) -> "先通过关口"
             trail.route == PetRoute.RARE && !done(PetStop.DEN) -> "还要通过隐巢"
             else -> null
         }

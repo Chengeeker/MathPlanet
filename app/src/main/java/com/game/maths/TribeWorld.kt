@@ -38,13 +38,14 @@ internal object TribeWorld : OrbitWorld {
         OrbitStage(it.title, it.goal, it.region)
     } + OrbitStage("漂流瓶委托", "随机海域的三站攻守，最后一站有首领", "特别航线", true)
     override val instructions = listOf(
-        "答对得 2 木、2 石、1 旗。从第 5 关起和漂流瓶委托中，木、石和令旗都翻倍。木石各存 36，令旗含已派小队共 9 面。",
-        "点家园空地选建筑，再点建造。中湾的议事厅可以升级。移位可以交换两座建筑，固定的议事厅除外。仓库装不下的回收材料会丢失。",
-        "盾卫克钳甲蟹，弓手克铁翼鸥，锤匠克岩壳龟，鹰骑克墨团章。克制加 4 战力，还有各自特长。建兵营后可在练兵页提升等级。",
-        "换兵种接力，后面一队克制对手就再加 3。连续派同种又不克制对手，后面一队少 2。卡片已算好这队的战力。",
-        "布阵时先点一路，再点兵种。每面旗派一队，上限三队。点已派队员可以撤回，出发前全额退旗。每条有敌人的路线都要派兵。",
-        "建筑每路最多支援 8 点。每路战力不低于对手体力就能拿下。没拿下的一路扣 1 耐久，下次只需对付剩余体力。耐久耗尽时本次远航结束。",
-        "过关得一星，满耐久过关得两星，再达到本关节约令旗的目标得三星。岛上建筑、兵种等级和木石长期保留，新远航从零面旗开始。"
+        "第一次上岛，点「在北岸建箭塔」，再点「建造」。右上角答对一题拿旗。点「布阵」，选「盾卫」，再点「开始守岛」。",
+        "答对一题，起初得 2 木、2 石、1 面旗。第 5 关起和漂流瓶委托里，奖励翻倍。木材和石头各存 36，旗和待出发的小队合计最多 9。",
+        "在「家园」点空地上的加号，选好建筑再点「建造」。点建筑能升级或移位。议事厅不能移。回收前看好能拿回多少木材和石头。",
+        "点「航线」看对手。点「布阵」，先选海岸，再点兵种。每面旗派一队，每路最多三队。有敌人的海岸都要派兵。出发前点已派小队能退旗。",
+        "兵种选对了，战力加 4。盾卫克大钳蟹，弓手克海鸥，锤匠克硬壳龟，鹰骑克章鱼。建好兵营，点「练兵」能升级。",
+        "同一路换兵种接力，后一队克制对手再加 3。连派同种兵又不克制对手，后一队少 2。看牌上的数字，已经算好了。",
+        "每路战力达到敌人体力就能拿下。建筑每路最多帮 8 点。每失守一路扣 1 耐久，再派兵只需打掉剩下的体力。耐久用完就失败。",
+        "过关得一星，满耐久过关得两星。满耐久又没超过用旗目标，就得三星。建筑、兵种等级和木石都会保留。新一关要重新答题拿旗。"
     )
 
     override fun start(stage: Int, seed: Long, profile: String) = TribeGame(stage, seed, profile)
@@ -425,10 +426,12 @@ private fun TribeBuildActions(s: TribeSession) {
                 OrbitFit(if (large) g.incomeLine.replace(" ", "") else g.incomeLine, color = SpaceInk, max = 13, min = 10)
             }
             if (!g.canSail) {
-                TribeText("先建箭塔，再派盾卫守北岸。")
+                TribeText("先选箭塔，再点「建造」。")
                 GardenButton("在北岸建箭塔", Modifier.fillMaxWidth()) { s.change { locate(TribeBuilding.TOWER) } }
             } else {
-                TribeText(g.phase)
+                TribeText(if (g.stage == 1 && g.assigned == 0) {
+                    if (g.flags == 0) "右上角答题拿旗，再去布阵。" else "去布阵，派盾卫守北岸。"
+                } else g.phase)
                 GardenButton("去布阵", Modifier.fillMaxWidth()) { s.change { show(TribePage.PLAN) } }
                 val unit = g.enemy(g.lane)?.counter
                 val camp = island.level(TribeBuilding.CAMP)
@@ -451,7 +454,7 @@ private fun TribeBuildActions(s: TribeSession) {
                     }
                 }
             }
-            TribeText("点空地建造，家园会保留。\n点建筑可以升级或移位。")
+            TribeText("点加号选建筑，点建筑可升级。\n造好的房子会一直保留。")
             TribeBuildMeter(island)
             OrbitFit("上限 · 木石各${TribeIsland.STORE}，旗和小队共${TribeGame.FLAGS}",
                 color = SpaceInk, max = 13, min = 11, weight = FontWeight.Medium)
@@ -498,6 +501,10 @@ private fun TribeBuildActions(s: TribeSession) {
             val reason = island.upgradeReason(index)
             TribeText("$coast · ${site.type.title} ${site.level} 级", true)
             TribeText(site.type.effect(site.level, g.harvest))
+            if (g.stage == 1 && g.canSail && site.type != TribeBuilding.HALL && g.assigned == 0) {
+                TribeText(if (g.flags == 0) "右上角答题拿旗，再点「布阵」。"
+                    else "点「布阵」，选盾卫守北岸。", color = Color(0xFF155D51))
+            }
             when {
                 reason == null -> {
                     TribeText("升级后 · ${site.type.effect(site.level + 1, g.harvest)}")

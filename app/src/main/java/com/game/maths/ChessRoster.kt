@@ -92,8 +92,8 @@ internal object ChessRoutes {
             }
             add(ChessRoute(name, field, tip, waves.map(::formation), region, size >= 18))
         }
-        route("初入松果谷", ChessGround.MEADOW, "答题得币，点商店星兽再点左边空位。", "...r..", "...b.r")
-        route("并肩的伙伴", ChessGround.MEADOW, "上阵不同的两种林族星兽，试试加生命。", "...p.r", ".rrp..", ".pdb.r")
+        route("初入松果谷", ChessGround.MEADOW, "答对得币，选动物放左边，打赢对手。", "...r..", "...b.r")
+        route("并肩的伙伴", ChessGround.MEADOW, "派两种林族动物上阵，给林族加生命。", "...p.r", ".rrp..", ".pdb.r")
         route("藤墙后的鹿", ChessGround.VINES, "挡住冲锋，派火羽雀直扑后排。", "..dr..", ".pdb..", ".rdb.P")
         route("火花擂台", ChessGround.EMBERS, "强化中路，让输出躲在护卫后面。", "...f.r", "r..pk.", ".pfb.K")
         route("三颗星的约定", ChessGround.VINES, "买第三只同类，点发亮的伙伴升星。", "...b.p", ".pfr..", ".pdb.F", "r.Bbdp")
@@ -111,6 +111,6 @@ internal object ChessRoutes {
         route("暮钟审判", ChessGround.BELL, "首领再临，第三拍要格外小心。", ".b.g..", "f..ctr", "a..Bar", "dP.cAK", ".P.oGk", "RB.w.S")
         route("风暴王座", ChessGround.PRISM, "地形轮换。龙王每第三拍打全体后排。", ".g.p..", "r..csp", ".s.Gbk", "ap.gCT", ".Bt.GA", "SG.v.A")
         route("双王巡游", ChessGround.PRISM, "轮流挑战三位首领，最后迎战双王。", ".c.g..", "s..bpr", ".p.o.r", "T..w.B", "jG.v.A", ".o.KAw")
-        route("星兽冠军杯", ChessGround.PRISM, "八轮长赛，保留装备和星级，迎战三王。", ".p.c..", "ac..rp", ".g.F.d", ".tbgSa", "R..o.G", ".Gws.S", "Pk.v.A", ".oKwAv")
+        route("动物冠军杯", ChessGround.PRISM, "八轮长赛，保留装备和星级，迎战三王。", ".p.c..", "ac..rp", ".g.F.d", ".tbgSa", "R..o.G", ".Gws.S", "Pk.v.A", ".oKwAv")
     }
 }

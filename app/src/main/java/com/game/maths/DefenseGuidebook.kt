@@ -40,14 +40,14 @@ import androidx.compose.ui.unit.sp
 internal fun DefenseGuidebook(
     onBack: () -> Unit, battlefield: DefenseBattlefield = DefenseBattlefield.LAWN_POOL,
     initialZombie: ZombieKind? = null, initialPlant: DefensePlant? = null,
-    inspected: DefenseZombieUnit? = null
+    inspected: DefenseZombieUnit? = null, gardenExtraChallenge: Boolean = false
 ) {
     var tab by remember { mutableIntStateOf(if (initialZombie != null) 1 else 0) }
     var plant by remember { mutableStateOf(initialPlant ?: DefensePlant.PEA) }
     var zombie by remember { mutableStateOf(initialZombie ?: ZombieKind.DRIFTER) }
     val active = inspected?.takeIf { it.type == zombie }
     val graft = active?.bud
-    Column(Modifier.fillMaxSize().background(Color(0xFF17223F)).padding(10.dp),
+    Column(Modifier.fillMaxSize().background(Color(0xFF17223F)).gameSafeArea().padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("←", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black,
@@ -135,7 +135,10 @@ internal fun DefenseGuidebook(
                         battlefield.hasPool -> "陆地有草地小推车，水路有泳池清扫器。"
                         else -> "每条开放路线配有草地小推车。"
                     } + "每台只能用一次，僵尸抵达防线时会沿该行清场。")
-                    GuideSection("阳光收集", "普通阳光答对 +$STAR_REWARD；阳光菇前 120 秒每份 +$SMALL_SUN_REWARD。每份普通阳光有 20% 概率变成大阳光，连续 4 份普通后第 5 份保底出现；大阳光答对 +75，必须手动答题，自动收集不会领取。大阳光题只提高一项：扩大数字范围或多算一步，并随当前题目设置变化。答错或放弃只失去当前这份阳光。")
+                    GuideSection("阳光收集", "普通阳光答对 +$STAR_REWARD，阳光菇前 120 秒每份 +$SMALL_SUN_REWARD。每份普通阳光有 20% 概率变成大阳光，连续 4 份普通后第 5 份一定出现。大阳光只能手动答题领取，答对 +75。答错或放弃会失去这一份，噩梦中答错还会扣 25 阳光。")
+                    GuideSection("大阳光出题", if (gardenExtraChallenge)
+                        "已开启进阶。每题只扩大数字范围或多算一步，运算和答题方式不变。无法加难时，可在设置中降低上限、减少数字个数或关闭进阶。"
+                    else "当前跟随练习设置。大小阳光都按你选的数字范围、运算、数字个数和答题方式出题。在设置中可以单独给大阳光开启进阶。")
                     GuideSection("种植顺序", "左侧选植物，再点高亮格。绿点标出可种的空地，绿框标出可以使用的底座、植物或墓碑。选择铲除后点击已有植物可移除。")
                     GuideSection("主线特别挑战", "每章第 5 和第 10 关有特别玩法。传送带会自动送卡，砸罐子能收集卡片。可以提前答题解锁多张，选中后点棋盘使用。简单答题暂停，困难继续战斗，噩梦继续战斗且答错销毁当前卡。稍后再答会保留原题。")
                     GuideSection("我是僵尸", "左侧僵尸卡的位置固定。点卡答题，答对后直接点右侧蓝格派出。再点选中的卡可取消。派出才扣阳光，吃掉一株向日葵自动获得 125 阳光。")

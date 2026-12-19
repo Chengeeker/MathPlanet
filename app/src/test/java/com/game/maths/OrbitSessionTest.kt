@@ -64,7 +64,10 @@ class OrbitSessionTest {
         assertEquals("", run.pending!!.draft)
         assertEquals(Operation.MULTIPLY, run.pending!!.problem.steps.single().operator)
         run.defer(4)
-        assertFalse(run.open(GameSettings(maxNumber = 3, terms = 5, operations = setOf(Operation.ADD)), 5))
+        // Five terms can include zeros at 0..3. A legacy minimum of 2 on
+        // 2..5 is genuinely impossible without violating that minimum.
+        assertFalse(run.open(GameSettings(minNumber = 2, maxNumber = 5, terms = 5,
+            operations = setOf(Operation.ADD)), 5))
         assertNull(run.pending)
         assertFalse(run.asking)
         game.coins = 1000
@@ -135,6 +138,56 @@ class OrbitSessionTest {
                 assertTrue(idle < 12)
                 assertTrue(skills.size > 20)
                 if (signed) assertTrue(negatives in 1..119)
+            }
+        }
+    }
+
+    @Test fun singleStepProductsIncludeBasicFactsWithoutLettingOnesDominate() {
+        for (op in listOf(Operation.MULTIPLY, Operation.DIVIDE)) {
+            for (high in listOf(10, 50, 100, 1000, 1_000_000)) {
+                val s = GameSettings(maxNumber = high, operations = setOf(op))
+                val raw = BattleRandom(high + 19L)
+                val run = OrbitSession(Bank(), BattleRandom(high + 19L))
+                fun basic(q: MathProblem) = q.steps.single().operand == 1 ||
+                    (if (op == Operation.MULTIPLY) q.start else q.answer) == 1
+                var engineBasics = 0
+                var orbitBasics = 0
+                val frequencies = mutableMapOf<String, Int>()
+                repeat(512) {
+                    if (basic(checkNotNull(MathEngine.generate(s, raw)))) engineBasics++
+                    assertTrue(run.open(s, 0))
+                    val p = checkNotNull(run.pending)
+                    if (basic(p.problem)) orbitBasics++
+                    val key = RoundProblemPlanner.learningKey(p.problem)
+                    frequencies[key] = frequencies.getOrDefault(key, 0) + 1
+                    assertEquals(AttemptOutcome.CORRECT, run.answer(p, p.problem.answer.toDouble(), 10))
+                }
+                val top = frequencies.values.max()
+                println("math $op 0..$high: 512 draws, basic raw=$engineBasics orbit=$orbitBasics, " +
+                    "distinct=${frequencies.size}, most frequent=$top")
+                assertTrue(engineBasics in 16..120)
+                assertTrue(orbitBasics in 1..120)
+                assertTrue(frequencies.size >= minOf(300, high / 3))
+                if (high >= 1000) assertTrue(top < 16)
+            }
+        }
+    }
+
+    @Test fun smallProductTablesRotateEquivalentSkillsInsteadOfRepeatingOneTuple() {
+        for (op in listOf(Operation.MULTIPLY, Operation.DIVIDE)) {
+            for (high in listOf(3, 4, 5, 8, 10, 16, 32)) for (terms in 2..5) {
+                val s = GameSettings(maxNumber = high, operations = setOf(op), terms = terms)
+                val run = OrbitSession(Bank(), BattleRandom(87L))
+                val keys = mutableListOf<String>()
+                repeat(48) {
+                    assertTrue(run.open(s, 1))
+                    val p = checkNotNull(run.pending)
+                    keys += RoundProblemPlanner.learningKey(p.problem)
+                    assertEquals(AttemptOutcome.CORRECT, run.answer(p, p.problem.answer.toDouble(), 2))
+                }
+                val label = "$op $high $terms"
+                assertTrue(label, keys.distinct().size >= 2)
+                assertTrue(label, keys.zipWithNext().count { (a, b) -> a == b } < 12)
             }
         }
     }

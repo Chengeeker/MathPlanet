@@ -42,13 +42,13 @@ private val LocalEstateWide = staticCompositionLocalOf { false }
 internal object EstateWorld : OrbitWorld {
     override val stages = EstateTrips.all.map { it.info }
     override val instructions = listOf(
-        "每轮大家拿同样的牌。轮到你，答对一题领 10 元和 3 张数字牌。电脑也只领一次。",
-        "选一张直接走，选两张可以相加或大数减小数。看清金框的落点，再点出发。再点选中的牌可取消。",
-        "停在空店可以买下，回到自己的店可以升星。每星都按店牌原价投资，店值按原价再加 5 元计算。满 3 星再来领 15 元。",
-        "停在别人店上要付租金，最多付到现金用完。同类开两家，每家租金加 5 元，松果镇加 10 元。免租券和折扣券自动用。",
-        "在凑齐店铺种类或同类连锁的任务中，你还可以先付租，再用店值加 10 元收购电脑的店。收购保留星级，不消耗折扣券。",
-        "每过车站领 25 元，每颗店星多领 5 元。点格子看详情，点中央账本查总资产。开店、升星和圈数等任务达标就能通关。比总资产时要让大家走完最后一轮。",
-        "家人同屏可选 2 到 4 人。结束回合后把设备交给下一位。总资产等于现金加店值，最高者获胜，可以并列。同屏答题不计入个人练习统计。"
+        "第一关要在 6 轮内开 2 家店。点右上角「答题领牌」，答对得 3 张数字牌和 10 元。试试点 1，再点「出发」，走到面包店后点「开店」。",
+        "每轮大家领到的牌相同。选一张就走这么多步。选两张会相加，点「改减」就用大数减小数。再点选中的牌可取消。金色格子是你会停下的地方。",
+        "空店上的数字是开店原价。停在空店可以开店，回到自己的店可以升星。点「路过」就结束回合。满 3 星的店再回来能领 15 元。",
+        "对手停在你的店里会付租金。你停在别人店里也要付，最多付到现金用完。开两家同类店，每家租金多 5 元，松果镇多 10 元。免租券和折扣券会自动用。",
+        "在凑齐店铺种类或同类连锁的任务里，付租后还可以点「收购」。价格是店值加 10 元，保留原来的星级，不用掉折扣券。",
+        "每过车站领 25 元，每颗店星多领 5 元。点格子看详情，点「账本」查总资产。总资产是现金加店值，每颗星的店值是原价加 5 元。",
+        "任务完成就点「通关结算」。比总资产的关卡要玩完最后一轮，第一名可以并列。「家人同屏」可选 2 到 4 人轮流玩，答题不计入个人练习统计。"
     )
     override fun start(stage: Int, seed: Long, profile: String) = EstateGame(stage, seed)
     override fun load(stage: Int, input: BattleReader) = EstateGame.load(stage, input)
@@ -310,10 +310,13 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifi
                     when (phase) {
                         WAIT -> {
                             if (g.family) EstateLine("轮到 ${g.name(g.active)}，把设备交给这位玩家。", StarGold)
-                            EstateLine("答对领 3 张数字牌", StarGold)
+                            EstateLine("点右上角「答题领牌」", StarGold)
+                            EstateLine("答对得 3 张牌和 10 元", estateMint)
                             EstateLine(g.trip.title)
                             if (g.canBuyOut) EstateLine("可付租后收购电脑的店。", estateMint)
                             if (g.previous.isNotEmpty()) EstateLine(g.previous, estateMint)
+                            else if (g.stage == 1 && g.round == 1)
+                                EstateLine("选 1 走到面包店，再点「开店」。", estateSky)
                             else EstateLine("顺时针走，点格子看详情。", estateSky)
                             if (!wide) EstateLine(g.region.specialty, estateSky)
                         }
@@ -471,8 +474,13 @@ private fun EstatePlay(g: EstateGame, controls: OrbitControls) {
         }
     }
     if (move.first == 0) {
-        EstateLine("选一两张，看金框落点。", StarGold)
-        EstateLine("两张可加减，再点取消。", estateSky)
+        if (g.stage == 1 && g.round == 1 && 1 in g.hand) {
+            EstateLine("试试点 1，再点「出发」。", StarGold)
+            EstateLine("金色格子是你会停下的地方。", estateSky)
+        } else {
+            EstateLine("选一两张牌，看金色格子。", StarGold)
+            EstateLine("两张能加减，点已选牌取消。", estateSky)
+        }
     } else {
         val q = g.preview()
         EstateLine("${move.expression} · ${q.preview}", if (q.hasOffer && !q.affordable) estateRose else StarGold)

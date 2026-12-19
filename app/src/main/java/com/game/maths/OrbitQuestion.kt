@@ -186,9 +186,8 @@ internal fun OrbitQuestion(
 }
 
 @Composable
-private fun OrbitKeypad(typed: String, compact: Boolean, roomy: Boolean,
-                        onKey: (String) -> Unit, submit: () -> Unit) {
-    val answer = AnswerExpression.evaluate(typed)
+internal fun OrbitKeypad(typed: String, compact: Boolean, roomy: Boolean,
+                         onKey: (String) -> Unit, showActions: Boolean = true, submit: () -> Unit) {
     val height = if (roomy) 68.dp else if (compact) 48.dp else 54.dp
     val gap = if (roomy) 9.dp else if (compact) 4.dp else 6.dp
     Column(verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -207,11 +206,11 @@ private fun OrbitKeypad(typed: String, compact: Boolean, roomy: Boolean,
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+        if (showActions) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
             DefenseAnswerKey("清空", Color(0xFFFFE8DF), Color(0xFFE9B29B), Modifier.weight(1f).heightIn(min = height),
                 enabled = typed.isNotEmpty()) { onKey("清空") }
             DefenseAnswerKey("提交答案", StarGold, Color(0xFFE6AD3B), Modifier.weight(2f).heightIn(min = height),
-                enabled = answer != null, onClick = submit)
+                enabled = AnswerExpression.evaluate(typed) != null, onClick = submit)
         }
     }
 }

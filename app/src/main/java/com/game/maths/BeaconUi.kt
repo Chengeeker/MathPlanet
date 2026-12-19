@@ -30,11 +30,11 @@ private val LocalBeaconWide = staticCompositionLocalOf { false }
 internal object BeaconWorld : OrbitWorld {
     override val stages = BeaconStages.all.map { it.info }
     override val instructions = listOf(
-        "守护金色星灯。墨团从石拱门沿箭头前进，每漏掉一只扣一颗心。拦住夜枭王，它一旦抵达就会熄灯。",
-        "每波先答对一题得 4 晶石。选塔，再点路边的亮格建造。点原卡取消，点道路或障碍都不花钱。准备好再开波。",
-        "每波答对一次、有塔就能开波。还可再答一题补给，第 7 关起首波最多答三题。晶石能留到下波。答题和看图鉴时都会暂停。每击退 4 只还会得到 1 晶石。",
-        "取消选塔后点障碍，射程内的塔会优先清障，再点可停。星藤、岩石、宝匣分别掉 1、2、4 晶石，原位可建塔。开波时自动取消清障。",
-        "点敌人可以集火，超出射程的塔仍保护自己的区域。点塔可以升级、切换目标或拆除。未开火的塔可全额拆回，开火后返还四分之三，舍去零头。",
+        "敌人沿箭头走向灯笼。漏一只扣一颗心，守到最后还有心就赢。夜枭王碰到灯笼就会输，必须拦住它。",
+        "答对一题得 4 晶石。选塔，再点路边的亮格建塔。再点同一张卡就取消，点道路或障碍不花晶石。",
+        "每波先答对一题，有塔就能开波。每波最多答对两题，第 7 关起第一波可答三题。晶石能留到下一波。答题或看图鉴会暂停。每击退 4 只再得 1 晶石。",
+        "取消选塔后点障碍，能打到的塔会先清障，再点可停。星藤、岩石、宝匣分别掉 1、2、4 晶石，原位可建塔。开波时自动停止清障。",
+        "点一个敌人，能打到它的塔会一起打，其他塔照常防守。点塔可升级、切换目标或拆除。未开火就拆，晶石全退。开火后退四分之三，舍去零头。",
         "两座门交替放出敌人时，先守住较短的路。让棱镜穿甲，旁边放焰果或雷云清理成群的敌人。点图鉴可看下一波阵容。"
     )
 
@@ -324,7 +324,7 @@ private fun BeaconGuide(g: BeaconGame, controls: OrbitControls) {
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BeaconText("星灯图鉴 · 战场已暂停", StarGold, true, Modifier.weight(1f).semantics { heading() })
+            BeaconText("塔防图鉴 · 战场已暂停", StarGold, true, Modifier.weight(1f).semantics { heading() })
             GardenButton("返回战场", primary = false) { controls.change { g.guide(false) } }
         }
         Column(Modifier.fillMaxWidth().weight(1f).orbitScroll(content), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -336,8 +336,8 @@ private fun BeaconGuide(g: BeaconGame, controls: OrbitControls) {
                     "${it.key.title} × ${it.value}"
                 }, beaconPale)
             }
-            BeaconText("灯塔 · ${g.map.towers.size} 种可用", StarGold, true)
-            BeaconText("首次升级花 4 晶石，再升级花 6 晶石。点目标可在离星灯最近、生命最高、速度最快之间切换。")
+            BeaconText("防御塔 · ${g.map.towers.size} 种可用", StarGold, true)
+            BeaconText("首次升级花 4 晶石，再升级花 6 晶石。点目标可在离灯笼最近、生命最高、速度最快之间切换。")
             for (kind in BeaconKind.entries) {
                 Row(Modifier.fillMaxWidth().background(SpaceInk, RoundedCornerShape(10.dp)).padding(5.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {

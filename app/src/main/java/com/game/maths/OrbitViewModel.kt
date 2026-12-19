@@ -181,10 +181,11 @@ internal class OrbitController(
                 sheet = OrbitSheet.NONE
                 saveSoon()
             }
-            OrbitSheet.NONE -> when {
-                run != null -> if (run.game.cancel()) refresh() else pause()
-                kind != null -> kind = null
-                else -> exit()
+            OrbitSheet.NONE -> if (run != null) {
+                if (run.game.cancel()) refresh() else pause()
+            } else {
+                kind = null
+                exit()
             }
         }
     }

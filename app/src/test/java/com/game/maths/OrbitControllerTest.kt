@@ -37,6 +37,26 @@ class OrbitControllerTest {
 
     private fun OrbitController.closeLayer() = back { error("unexpected exit") }
 
+    @Test fun allMapBackActionsReturnDirectlyToTheSharedSelection() = runBlocking {
+        val c = load(folder.newFolder())
+        var exits = 0
+        OrbitKind.entries.forEachIndexed { i, kind ->
+            c.select(kind)
+            assertEquals(kind, c.book?.kind)
+            c.preview(2)
+            c.foreground(false)
+            c.foreground(true)
+            c.select(kind) // returning after adjusting questions keeps the selected stage
+            assertEquals(2, c.stage)
+            c.help()
+            c.closeLayer()
+            assertEquals(OrbitSheet.NONE, c.sheet)
+            c.back { exits++ }
+            assertEquals(i + 1, exits)
+            assertNull(c.kind)
+        }
+    }
+
     @Test fun modalBackSelectionBackgroundAndLateInputAreIsolated() = runBlocking {
         val dir = folder.newFolder()
         val c = load(dir)
@@ -167,7 +187,9 @@ class OrbitControllerTest {
         c.pause()
         c.leave()
         c.waitForDisk()
-        c.closeLayer()
+        var returned = false
+        c.back { returned = true }
+        assertTrue(returned)
         c.select(OrbitKind.ESTATE)
         repeat(2) {
             c.preview(it + 1)

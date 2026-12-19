@@ -185,7 +185,7 @@ internal fun PetDuelActions(s: PetSession) {
     val primary = g.suggestion
     PetBattleScale {
         PetLabel(when {
-            g.running -> "星宠正在出招…"
+            g.running -> "宠物正在出招…"
             primary == null -> "出招会输，换宠或撤回"
             g.energy < primary.cost -> "点金色按钮答题攒能量"
             invite -> "可以邀请结伴了"
@@ -201,7 +201,7 @@ internal fun PetDuelActions(s: PetSession) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically) {
             PetSkill(s, PetAction.GIFT, g.active.gift.title, primary, Modifier.weight(1f))
-            GardenButton("图鉴", Modifier.weight(1f), primary = primary == null, enabled = !g.running, subtitle = "换星宠") {
+            GardenButton("图鉴", Modifier.weight(1f), primary = primary == null, enabled = !g.running, subtitle = "换宠物") {
                 s.change { inspect(active.id) }
             }
         }

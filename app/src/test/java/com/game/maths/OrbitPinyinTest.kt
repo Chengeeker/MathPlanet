@@ -27,6 +27,35 @@ class OrbitPinyinTest {
         assertEquals("_ _", corrected("只在"))
     }
 
+    @Test fun adventureLabelsResolveOnlyTheAmbiguousWords() {
+        assertEquals("xuǎn zé shù xué _ _", corrected("选择数学冒险"))
+        assertEquals("kǎ pái _ _ _", corrected("卡牌攻城战"))
+        assertEquals("_ _ dà hēng", corrected("开店大亨"))
+        assertEquals("dá tí zhuàn jīn bì", corrected("答题赚金币"))
+        assertEquals("sān zhī _ _ _", corrected("三只相同的"))
+        assertEquals("dá tí zǎn néng liàng", corrected("答题攒能量"))
+        assertEquals("hái néng _ _", corrected("还能邀请"))
+        assertEquals("shí tou", corrected("石头"))
+        assertEquals("_ _ _ hái shì _ _", corrected("走上路还是下路"))
+        assertEquals("_ jǐ bù", corrected("走几步"))
+        assertEquals("shù zì _ _ _ bù shù", corrected("数字牌算好步数"))
+        assertEquals("_ jìn tóu _ dēng long", corrected("路尽头的灯笼"))
+    }
+
+    @Test fun gameActionsKeepCountersRowsAndOrdinalsDistinct() {
+        assertEquals("dá duì yì tí", corrected("答对一题"))
+        assertEquals("qiē huàn _ _", corrected("切换目标"))
+        assertEquals("shàng zhèn dǎng zhù zhòng jī", corrected("上阵挡住重击"))
+        assertEquals("yì pái qián pái hòu pái", corrected("一排前排后排"))
+        assertEquals("tóng yì háng qián pái", corrected("同一行前排"))
+        assertEquals("háng hòu pái", corrected("行后排", afterNumber = true))
+        assertEquals("xíng chéng", corrected("行程", afterNumber = true))
+        assertEquals("_ yī bō _ yì bō", corrected("第一波下一波"))
+        assertEquals("_ yī zhī _ yì zhī", corrected("第一只下一只"))
+        assertEquals("_ _ _ _", corrected("只攻击它"))
+        assertEquals("dǎo xià", corrected("倒下"))
+    }
+
     @Test fun countingInWorkedSolutionsUsesTheVerbReading() {
         val add = MathTeachingSteps.explainSingle(1, Operation.ADD, 3, 4)
         val subtract = MathTeachingSteps.explainSingle(7, Operation.SUBTRACT, 2, 5)

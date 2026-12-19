@@ -82,6 +82,22 @@ class ChessGameTest {
         }
     }
 
+    @Test fun oldShopHintUsesTheNewNameWithoutRewritingTheCheckpoint() {
+        val game = ChessGame(1, 0)
+        game.tap(0)
+        val raw = game.bytes()
+        val current = "动物".toByteArray()
+        val old = "星兽".toByteArray()
+        // Both names have the same modified UTF-8 length in BattleWriter.writeUTF.
+        val offset = (0..raw.size - current.size).first { start ->
+            current.indices.all { raw[start + it] == current[it] }
+        }
+        old.copyInto(raw, offset)
+        val resumed = ChessGame.load(1, BattleReader(ByteArrayInputStream(raw)))
+        assertTrue(resumed.hint.contains("动物"))
+        assertArrayEquals(raw, resumed.bytes())
+    }
+
     private fun ChessGame.finishWave() {
         var steps = 0
         while (running && steps++ < 500) advance()

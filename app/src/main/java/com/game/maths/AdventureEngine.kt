@@ -15,14 +15,15 @@ enum class ShopRole { CUSTOMER, CASHIER }
 data class SkillQuestion(
     val a: Int, val b: Int, val add: Boolean = true,
     val price: Int = 0, val paid: Int = 0, val role: ShopRole = ShopRole.CUSTOMER,
-    val rawExpression: String = "", val rawAnswer: Int = 0,
-    val sourceKey: String = ""
+    val sourceKey: String = "",
+    val calculation: MathProblem? = null,
+    val reviewMode: AnswerMode = AnswerMode.MULTIPLE_CHOICE
 ) {
     val isMoney get() = price > 0
-    val answer get() = if (rawExpression.isNotEmpty()) rawAnswer else if (isMoney) {
+    val answer get() = calculation?.answer ?: if (isMoney) {
         if (role == ShopRole.CUSTOMER) price else paid - price
     } else if (add) a + b else a - b
-    val expression get() = if (rawExpression.isNotEmpty()) rawExpression else if (isMoney) {
+    val expression get() = calculation?.expression ?: if (isMoney) {
         if (role == ShopRole.CUSTOMER) "商品 ¥$price · 请付款"
         else "商品 ¥$price · 收到 ¥$paid · 请找零"
     } else "$a ${if (add) "+" else "−"} $b = ?"
@@ -31,7 +32,84 @@ data class SkillQuestion(
     } else "${if (add) "ADD" else "SUB"}:$a:$b"
     val strategyStep get() = if (add) 10 - a else b
     val resultBreak get() = 10 - b + (a - 10)
+
+    fun arithmeticProblem(): MathProblem {
+        require(!isMoney)
+        return calculation ?: MathProblem(a, listOf(MathStep(if (add) Operation.ADD else Operation.SUBTRACT, b)),
+            answer, emptyList())
+    }
+
+    /** An unfinished expression isn't a wrong attempt. */
+    internal fun checkReviewDraft(draft: String): Boolean? =
+        AnswerExpression.evaluate(draft)?.let { kotlin.math.abs(it - answer) <= 1e-9 }
 }
+
+/** Decode the stored key rather than evaluating the printed label. A key can
+ * come from a historical two-number game or a multi-step arithmetic round. */
+internal fun parseRecordedQuestion(key: String): SkillQuestion? = runCatching {
+    val parts = key.split(":")
+    when (parts.first()) {
+        "ADD", "SUB" -> {
+            require(parts.size == 3)
+            SkillQuestion(parts[1].toInt(), parts[2].toInt(), add = parts[0] == "ADD")
+        }
+        "MONEY" -> {
+            require(parts.size == 4)
+            val price = parts[2].toInt()
+            val paid = parts[3].toInt()
+            val role = ShopRole.valueOf(parts[1])
+            require(price > 0 && paid >= 0 && (role == ShopRole.CUSTOMER || paid > price))
+            SkillQuestion(0, 0, price = price, paid = paid, role = role)
+        }
+        else -> {
+            val start: Int
+            val steps: List<MathStep>
+            if (parts.first() == "MULTIPLY") {
+                require(parts.size == 3)
+                start = parts[1].toInt()
+                steps = listOf(MathStep(Operation.MULTIPLY, parts[2].toInt()))
+            } else {
+                val split = key.split("|")
+                require(split.size in 2..5)
+                start = split.first().toInt()
+                steps = split.drop(1).map { token ->
+                    val terms = token.split(":")
+                    require(terms.size == 2)
+                    MathStep(Operation.valueOf(terms[0]), terms[1].toInt())
+                }
+            }
+            val result = steps.fold(start) { value, step -> MathEngine.evaluate(value, listOf(step)) }
+            SkillQuestion(start, steps.first().operand, add = steps.first().operator == Operation.ADD,
+                sourceKey = key, calculation = MathProblem(start, steps, result, emptyList()))
+        }
+    }
+}.getOrNull()
+
+/** Keep history intact. Only the exercise list is scoped to today's settings. */
+internal fun questionsForReview(
+    mistakes: List<TrainingRecord>, settings: GameSettings, random: Random = Random.Default
+): List<SkillQuestion> {
+    val s = settings.normalized()
+    val range = s.minNumber..s.maxNumber
+    return mistakes.mapNotNull { record ->
+        val q = parseRecordedQuestion(record.key) ?: return@mapNotNull null
+        if (q.answer !in range) return@mapNotNull null
+        if (q.isMoney) return@mapNotNull q.takeIf { it.price in range && it.paid in 0..s.maxNumber }
+        var problem = q.arithmeticProblem()
+        // The learning key sorts commutative pairs. Restore the order the
+        // child saw only if the exact reverse is confirmed by the saved text.
+        val step = problem.steps.singleOrNull()
+        if (step != null && (step.operator == Operation.ADD || step.operator == Operation.MULTIPLY)) {
+            val reverse = problem.copy(start = step.operand, steps = listOf(step.copy(operand = problem.start)))
+            if (reverse.expression == record.question) problem = reverse
+        }
+        val choices = MathEngine.choices(q.answer, s.minNumber, s.maxNumber, random)
+        val task = problem.copy(choices = choices)
+        if (!task.fitsPractice(s)) return@mapNotNull null
+        q.copy(calculation = task, reviewMode = s.answerMode)
+    }
+}
+
 object AdventureBank {
     /** All operands, results, listed prices and given payments stay inside 0..maxNumber. */
     fun generate(
@@ -191,7 +269,7 @@ object TrainingHistory {
                 record.game == "自由算术探险" -> "算数探险"
                 record.game.startsWith("基础加减法对决·") ->
                     record.game.replaceFirst("基础加减法对决·", "计算对决·")
-                else -> record.game
+                else -> OrbitKind.entries.firstOrNull { it.formerTitle == record.game }?.title ?: record.game
             }
             if (title == "算数探险" || title == SoloGame.SHOP.title ||
                 title == SoloGame.REVIEW.title ||

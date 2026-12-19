@@ -27,14 +27,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 @Composable
 internal fun OrbitScreen(
     settings: GameSettings, audio: AudioDirector, onSettings: () -> Unit, onBack: () -> Unit,
-    shortcut: OrbitKind?, onShortcutUsed: () -> Unit,
+    destination: OrbitKind,
     model: OrbitController = viewModel<OrbitViewModel>().controller
 ) {
-    LaunchedEffect(model, shortcut, model.loaded) {
-        if (shortcut != null && model.loaded) {
-            model.select(shortcut)
-            onShortcutUsed()
-        }
+    LaunchedEffect(model, destination, model.loaded) {
+        if (model.loaded) model.select(destination)
     }
     val lifecycle = LocalLifecycleOwner.current
     DisposableEffect(lifecycle, model) {
@@ -56,26 +53,27 @@ internal fun OrbitScreen(
     val run = model.session
     val taps = remember { OrbitTapGuard() }
     val screen = remember(kind, run, book == null) { Any() }
-    BoxWithConstraints(Modifier.fillMaxSize().background(OrbitNight).windowInsetsPadding(WindowInsets.displayCutout)
-        .orbitTapBoundary(taps) { screen to run?.game?.touchPage() }) {
-        OrbitBoardText(maxWidth.value.toInt(), maxHeight.value.toInt()) {
-            when {
-                kind == null && shortcut != null -> {
-                    GardenSky()
-                    Text("正在进入${shortcut.title}…", color = SpaceInk, fontSize = 20.sp,
-                        fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.Center))
+    Box(Modifier.fillMaxSize().background(OrbitNight)) {
+        if (kind == null) GardenSky()
+        BoxWithConstraints(Modifier.fillMaxSize().gameSafeArea()
+            .orbitTapBoundary(taps) { screen to run?.game?.touchPage() }) {
+            OrbitBoardText(maxWidth.value.toInt(), maxHeight.value.toInt()) {
+                when {
+                    kind == null -> {
+                        Text("正在进入${destination.title}…", color = SpaceInk, fontSize = 20.sp,
+                            fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.Center))
+                    }
+                    book == null -> RecoveryPanel(model, kind, audio, back)
+                    run == null -> OrbitMap(book, model, audio, onSettings, back)
+                    else -> key(run) { OrbitPlay(run, kind, settings, model, audio) }
                 }
-                kind == null -> OrbitLobby(model, settings, audio, onSettings, back)
-                book == null -> RecoveryPanel(model, kind, audio, back)
-                run == null -> OrbitMap(book, model, audio, back)
-                else -> key(run) { OrbitPlay(run, kind, settings, model, audio) }
             }
-        }
-        if (book != null && model.sheet != OrbitSheet.NONE) {
-            if (model.sheet == OrbitSheet.QUESTION && run != null) {
-                OrbitQuestion(model, run, settings, audio, back, taps)
-            } else {
-                OrbitDialog(model, book, run, audio, onSettings, back, taps)
+            if (book != null && model.sheet != OrbitSheet.NONE) {
+                if (model.sheet == OrbitSheet.QUESTION && run != null) {
+                    OrbitQuestion(model, run, settings, audio, back, taps)
+                } else {
+                    OrbitDialog(model, book, run, audio, onSettings, back, taps)
+                }
             }
         }
     }
@@ -97,7 +95,7 @@ private fun BoxScope.RecoveryPanel(
                 { audio.tap(); model.freshMap() }, { audio.tap(); confirm = false })
         } else {
             Hint("可以重试，或先玩其他游戏。返回不会改动原存档。")
-            DialogPair("返回乐园", if (model.loaded) "重新读取" else "读取中", model.loaded,
+            DialogPair("返回大厅", if (model.loaded) "重新读取" else "读取中", model.loaded,
                 { audio.tap(); back() }, { audio.tap(); model.reload() })
             Spacer(Modifier.height(12.dp))
             GardenButton("新建进度", Modifier.align(Alignment.Start).fillMaxWidth(.48f),
@@ -247,6 +245,8 @@ private fun OrbitDialog(
                 Spacer(Modifier.height(8.dp))
                 when (current) {
                     OrbitSheet.HELP -> {
+                        PinyinText(book.kind.howToPlay, color = SpaceInk, fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp, lineHeight = 23.sp, modifier = Modifier.padding(bottom = 12.dp))
                         book.kind.world.instructions.forEachIndexed { index, line ->
                             Row(Modifier.fillMaxWidth().padding(bottom = 9.dp)) {
                                 Text("${index + 1}", fontWeight = FontWeight.Black, color = SpaceInk,

@@ -88,13 +88,15 @@ internal class SiegeGame(
             card != null && card.spell -> "点对手附近亮格 · 不伤塔"
             card != null && !battle.room(card) -> "我方队伍已满 · 稍后再派"
             card != null -> "${card.title} −${card.energy} 能量 · 点左边亮格${if (started) "出发" else "开战"}"
-            !started && energy == 0 -> "答对 1 题就能派兵 · 选队员点左边开战"
+            !started && energy == 0 -> "点右上角答题 · 答对 1 题就能派兵"
+            !started && stage == 1 && SiegeCard.GUARD in deck ->
+                "点下方${SiegeCard.GUARD.title}，再点${siegeRoad(next.lane)}左边亮格"
             !started && energy == 12 -> "能量已满 · 选队员点我方亮格开战"
-            !started && assisted -> "现在能开战 · 再答对 ${MANUAL - supplyStep} 题可自动补 2 次"
+            !started && assisted -> "选下方队员，再点左边亮格开战"
             !started -> "可再答题备战 · 选队员点我方亮格开战"
             energy < deck.minOf { it.energy } && automaticLeft > 0 -> autoHint
             energy < deck.minOf { it.energy } && charges > 0 -> "能量不足 · 点上方答题"
-            battle.seconds <= 15 -> "还剩 ${battle.seconds} 秒 · 时间到比较塔血"
+            battle.seconds <= 15 -> "还剩 ${battle.seconds} 秒 · 比哪座塔生命多"
             else -> route.field.tip
         }
     }
@@ -109,7 +111,7 @@ internal class SiegeGame(
             automaticReceipt -> "$stock · 自动 +4 能量"
             !started && automaticLeft > 0 -> "$stock · 开战后自动补 2 次"
             automaticLeft > 0 -> "$stock · 自动剩${automaticLeft}次"
-            !started && supplyStep == 0 -> "$stock · 答3题自动补2次"
+            !started && supplyStep == 0 -> "$stock · 答对3题自动补2次"
             else -> "$stock · 再答${MANUAL - supplyStep}题自动补"
         }
     }

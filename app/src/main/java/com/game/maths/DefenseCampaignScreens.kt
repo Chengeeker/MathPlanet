@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,46 +55,52 @@ internal fun DefenseModeMenu(
     onAdventure: () -> Unit,
     onGarden: (GardenMode) -> Unit,
     onFreeBattle: () -> Unit,
+    onSettings: () -> Unit,
     onBack: () -> Unit
 ) {
     Box(Modifier.fillMaxSize()) {
         GardenSky()
-        Row(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
-                Text("花园保卫战", color = CampaignCream, fontSize = 34.sp,
-                    fontWeight = FontWeight.Black)
-                Text("选择任务模式", color = CampaignInk, fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
-                Spacer(Modifier.height(15.dp))
-                Text("50 关冒险 · 51 项独立挑战",
-                    color = CampaignInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                if (recent != null) {
-                    Spacer(Modifier.height(10.dp))
-                    GardenButton("继续上次游戏", primary = false, subtitle = battleTitle(recent)) {
-                        audio.tap()
-                        onResume(recent)
+        BoxWithConstraints(Modifier.fillMaxSize().gameSafeArea()) {
+            val short = maxHeight < 420.dp || maxWidth < 720.dp
+            OrbitBoardText(maxWidth.value.toInt(), maxHeight.value.toInt()) {
+                Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (short) 12.dp else 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+                        Text("花园保卫战", color = CampaignCream, fontSize = if (short) 25.sp else 34.sp,
+                            fontWeight = FontWeight.Black)
+                        Text("选择任务模式", color = CampaignInk, fontSize = if (short) 16.sp else 19.sp,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+                        Spacer(Modifier.height(15.dp))
+                        Text("50 关冒险 · 51 项独立挑战",
+                            color = CampaignInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        if (recent != null) {
+                            Spacer(Modifier.height(10.dp))
+                            GardenButton("继续上次游戏", primary = false, subtitle = battleTitle(recent)) {
+                                audio.tap()
+                                onResume(recent)
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            GardenButton("调整题目", primary = false) { audio.tap(); onSettings() }
+                            GardenButton("返回大厅", primary = false) { audio.tap(); onBack() }
+                        }
                     }
-                }
-                Spacer(Modifier.height(12.dp))
-                Text("返回游戏大厅", color = CampaignCream, fontSize = 14.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xA9243453)).clickable { audio.tap(); onBack() }
-                        .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp))
-            }
-            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                ModeStoneButton("冒险模式", "50 个逐步解锁的关卡", CampaignGold, onAdventure)
-                Spacer(Modifier.height(4.dp))
-                ModeStoneButton("迷你游戏", "20 个短局挑战", Color(0xFFF3D49B)) { audio.tap(); onGarden(GardenMode.MINI) }
-                Spacer(Modifier.height(4.dp))
-                ModeStoneButton("益智模式", "砸罐子、我是僵尸 · 各 10 关", Color(0xFFE8D2A8)) { audio.tap(); onGarden(GardenMode.PUZZLE) }
-                Spacer(Modifier.height(4.dp))
-                ModeStoneButton("生存模式", "五片战场 · 11 关", Color(0xFFE9C990)) { audio.tap(); onGarden(GardenMode.SURVIVAL) }
-                Spacer(Modifier.height(6.dp))
-                GardenButton("自由战斗", Modifier.fillMaxWidth(.92f), primary = false) {
-                    audio.tap()
-                    onFreeBattle()
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                        ModeStoneButton("冒险模式", "50 个逐步解锁的关卡", CampaignGold, onAdventure)
+                        Spacer(Modifier.height(4.dp))
+                        ModeStoneButton("迷你游戏", "20 个短局挑战", Color(0xFFF3D49B)) { audio.tap(); onGarden(GardenMode.MINI) }
+                        Spacer(Modifier.height(4.dp))
+                        ModeStoneButton("益智模式", "砸罐子、我是僵尸 · 各 10 关", Color(0xFFE8D2A8)) { audio.tap(); onGarden(GardenMode.PUZZLE) }
+                        Spacer(Modifier.height(4.dp))
+                        ModeStoneButton("生存模式", "五片战场 · 11 关", Color(0xFFE9C990)) { audio.tap(); onGarden(GardenMode.SURVIVAL) }
+                        Spacer(Modifier.height(6.dp))
+                        GardenButton("自由战斗", Modifier.fillMaxWidth(.92f), primary = false) {
+                            audio.tap()
+                            onFreeBattle()
+                        }
+                    }
                 }
             }
         }
@@ -129,8 +137,8 @@ private fun ModeStoneButton(title: String, subtitle: String, tint: Color, onClic
         Column(Modifier.weight(1f)) {
             Text(title, color = CampaignInk, fontWeight = FontWeight.Black, fontSize = 18.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = CampaignInk.copy(alpha = .82f), fontSize = 9.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = CampaignInk.copy(alpha = .9f), fontSize = 12.sp,
+                lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Text("›", color = CampaignInk, fontSize = 28.sp, fontWeight = FontWeight.Black)
     }
@@ -152,7 +160,7 @@ internal fun DefenseCampaignMap(
     val levels = DefenseCampaign.levels.filter { it.chapter == chapter + 1 }
     val preview = DefenseCampaign.level(previewId)?.takeIf { it.chapter == chapter + 1 }
         ?: levels.first()
-    Box(Modifier.fillMaxSize().background(Color(0xFF17223F)).padding(horizontal = 10.dp, vertical = 8.dp)) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF17223F)).gameSafeArea().padding(horizontal = 10.dp, vertical = 8.dp)) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

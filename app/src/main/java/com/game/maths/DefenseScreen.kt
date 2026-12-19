@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,10 +32,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
@@ -59,13 +61,14 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,6 +111,7 @@ private fun plantStackOffset(layer: Int, base: DefensePlant?): Float {
 internal fun DefenseScreen(
     settings: GameSettings,
     audio: AudioDirector,
+    onSettings: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -202,7 +206,10 @@ internal fun DefenseScreen(
     }
     if (started && !engine.finished) {
         BattleAutosave(engine, deck, actionRevision, paused,
-            onBackground = { if (!resting) paused = true }, save = { if (!saveError) saveBattle(false) })
+            onBackground = {
+                if (engine.question != null) audio.stopVoice()
+                if (!resting) paused = true
+            }, save = { if (!saveError) saveBattle(false) })
     }
     fun removeFinished(slot: String) {
         val removal = store.remove(slot)
@@ -339,7 +346,7 @@ internal fun DefenseScreen(
         paused = false
         focusedCell = null
         pending = null
-        statusMessage = if (saved != null) "已恢复上次进度" else ""
+        statusMessage = saved?.game?.resumePractice(settings) ?: if (saved != null) "已恢复上次进度" else ""
         statusTone = OrbitMint
         actionRevision++
     }
@@ -371,6 +378,7 @@ internal fun DefenseScreen(
             onAdventure = { audio.tap(); gardenKey = ""; flowPage = "CAMPAIGN" },
             onGarden = { gardenMode = it; flowPage = "GARDEN" },
             onFreeBattle = { open(FREE_BATTLE) },
+            onSettings = onSettings,
             onBack = onBack
         )
         return
@@ -392,7 +400,7 @@ internal fun DefenseScreen(
 
     if (guideOpen) {
         DefenseGuidebook(onBack = { guideOpen = false; guideZombieName = null; guidePlantName = null; inspected = null },
-            battlefield = activeBattlefield, inspected = inspected,
+            battlefield = activeBattlefield, inspected = inspected, gardenExtraChallenge = settings.gardenExtraChallenge,
             initialZombie = guideZombieName?.let { name -> ZombieKind.entries.firstOrNull { it.name == name } },
             initialPlant = guidePlantName?.let { name -> DefensePlant.entries.firstOrNull { it.name == name } })
         return
@@ -438,11 +446,32 @@ internal fun DefenseScreen(
     }
 
     val question = engine.question
+    if (question != null && !engine.finished && !paused && settings.voiceEnabled) {
+        // A new prompt or a deliberate resume speaks once. HUD frames, attempts
+        // on a retained card and keyboard edits do not restart the narration.
+        DisposableEffect(question) {
+            val retries = question.card?.mistakes ?: 0
+            val index = engine.answeredCorrectly.toLong() + engine.answeredIncorrectly + 1 - retries
+            audio.sayQuestion(question.problem, index.coerceIn(1L, 1_000_000L).toInt())
+            onDispose { audio.stopVoice() }
+        }
+    }
     val special = engine.special
     val mech = special?.mech
     val balance = engine.gardenBalance
     val prompt = special?.promptCard(engine)
-    Box(Modifier.fillMaxSize().background(SpaceNight).padding(4.dp)) {
+    val answerTaps = remember(engine) { OrbitTapGuard() }
+    DefenseWindow(Modifier.padding(4.dp).orbitTapBoundary(answerTaps) {
+        when {
+            engine.finished -> "result"
+            paused -> "paused"
+            else -> engine.question ?: engine
+        }
+    }) {
+        // Read these inside the subcomposition too. The engine changes in place,
+        // so an action or a HUD-only update may otherwise skip this subtree.
+        @Suppress("UNUSED_VARIABLE") val action = actionRevision
+        @Suppress("UNUSED_VARIABLE") val hud = hudRevision
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -618,14 +647,14 @@ internal fun DefenseScreen(
                             val opened = engine.question
                             if (tapped != null && opened != null) {
                                 statusMessage = if (opened.largeSun)
-                                    "大阳光挑战（${opened.challengeHint}）：答对得 ${opened.value} 阳光"
+                                    "大阳光 · ${opened.challengeHint} · 答对得 ${opened.value} 阳光"
                                 else "阳光题已开启：答对可得 ${opened.value} 阳光"
                                 statusTone = StarGold
                                 audio.tap()
                             }
                             else {
-                                statusMessage = if (engine.sunQuestion(id)?.largeSun == true)
-                                    "无法生成更难的大阳光题，请降低范围或计算项数"
+                                statusMessage = if (engine.sunQuestion(id)?.largeSun == true && settings.gardenExtraChallenge)
+                                    GARDEN_NO_CHALLENGE
                                 else "暂时无法打开这份阳光"
                                 statusTone = StarGold
                             }
@@ -658,17 +687,30 @@ internal fun DefenseScreen(
                             }
                         }
                     }
-                    if (question != null && !paused) {
+                    if (question != null && !paused && !engine.finished) {
+                        var missed by remember(question) { mutableStateOf<Int?>(null) }
                         DefenseQuestionPanel(question.problem, question.value, difficulty, settings.answerMode,
                             question.largeSun, question.challengeHint,
-                            draft = question.draft, onDraft = { question.draft = it; actionRevision++ },
+                            draft = question.draft, planning = run?.planning == true,
+                            onKey = { key ->
+                                if (engine.question === question && !engine.finished && !paused) {
+                                    audio.keypadTap()
+                                    question.enterKey(key)
+                                    actionRevision++
+                                }
+                            },
                             cardName = question.card?.let { it.label(checkNotNull(special).rule) },
                             fixedDeck = special?.fixedDeck == true,
                             mistakes = question.card?.mistakes ?: 0,
-                            onAnswer = { answer ->
-                                if (engine.question !== question) return@DefenseQuestionPanel
+                            missed = missed,
+                            onAnswer = { choice ->
+                                if (engine.question !== question || engine.finished || paused) return@DefenseQuestionPanel
+                                if (choice != null && missed == choice.toInt()) return@DefenseQuestionPanel
+                                val answer = choice ?: AnswerExpression.evaluate(question.draft) ?: return@DefenseQuestionPanel
                                 val correct = engine.answer(answer, difficulty)
-                                if (correct) audio.success() else audio.retry()
+                                if (!correct && engine.question === question) missed = choice?.toInt()
+                                audio.stopVoice()
+                                audio.practiceAnswer(correct)
                                 val autoPickupEarned = correct && engine.lastAutoPickupAward > 0
                                 statusMessage = when {
                                     question.card != null && correct && special?.fixedDeck == true -> when {
@@ -692,9 +734,14 @@ internal fun DefenseScreen(
                                 }
                                 statusTone = if (correct) OrbitMint else DangerCoral
                                 actionRevision++
-                            }, onKeypadTap = { audio.keypadTap() }, onAbandon = { engine.abandonQuestion(); statusMessage =
-                                if (question.card != null) "卡片保留，下次继续原题"
-                                else if (question.largeSun) "已放弃，大阳光消散" else "已放弃，这份阳光消散"
+                            }, onAbandon = {
+                                if (engine.question !== question || engine.finished || paused) return@DefenseQuestionPanel
+                                engine.abandonQuestion()
+                                statusMessage = when {
+                                    question.card != null -> "卡片保留，下次继续原题"
+                                    question.largeSun -> "已放弃，大阳光消散"
+                                    else -> "已放弃，这份阳光消散"
+                                }
                                 statusTone = StarGold; actionRevision++ })
                     }
                     if (engine.finished) {
@@ -773,6 +820,20 @@ internal fun DefenseScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DefenseWindow(inner: Modifier, content: @Composable BoxScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(SpaceNight).gameSafeArea().then(inner)) {
+        OrbitBoardText(maxWidth.value.toInt(), maxHeight.value.toInt()) { content(this@BoxWithConstraints) }
+    }
+}
+
+@Composable
+private fun DefenseSetupColumn(content: @Composable ColumnScope.() -> Unit) {
+    DefenseWindow(Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, content = content)
     }
 }
 
@@ -870,8 +931,7 @@ private fun DefenseSetup(
     onBack: () -> Unit, onGuide: () -> Unit, onStart: () -> Unit
 ) {
     val rule = run?.level?.rule ?: campaignLevel?.rule
-    Column(Modifier.fillMaxSize().background(SpaceNight).padding(horizontal = 16.dp, vertical = 9.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
+    DefenseSetupColumn {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(run?.setupTitle()
@@ -963,18 +1023,23 @@ private fun DefenseSetup(
             } else {
                 Text("答题节奏", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 DefenseDifficulty.entries.forEach { option ->
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                    Column(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
                         .background(if (option == difficulty) StarGold else Color(0xFF29395C))
                         .clickable {
                             if (option != difficulty) { onDifficulty(option); audio.tap() }
-                        }.padding(horizontal = 8.dp, vertical = 5.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        }.padding(horizontal = 5.dp, vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center) {
                         Text(option.title, color = if (option == difficulty) SpaceInk else Color.White,
                             fontWeight = FontWeight.Black, fontSize = 14.sp)
                         Text(when (option) {
                             DefenseDifficulty.RELAXED -> "答题暂停"
                             DefenseDifficulty.HARD -> "继续计时"
-                            DefenseDifficulty.NIGHTMARE -> if (rule != null) "不停战 · 答错毁卡" else "继续计时 · 错题 −25"
+                            DefenseDifficulty.NIGHTMARE -> when {
+                                engine.special?.fixedDeck == true -> "不停战 · 答错换题"
+                                rule != null -> "不停战 · 答错毁卡"
+                                else -> "不停战 · 答错扣25"
+                            }
                         }, color = if (option == difficulty) SpaceInk else Color.White, fontSize = 10.sp)
                     }
                 }
@@ -1889,110 +1954,142 @@ private fun DrawScope.drawStarFlight(
 private fun BoxScope.DefenseQuestionPanel(
     problem: MathProblem, reward: Int, difficulty: DefenseDifficulty, answerMode: AnswerMode,
     largeSun: Boolean, challengeHint: String?, cardName: String?, fixedDeck: Boolean,
-    mistakes: Int, draft: String, onDraft: (String) -> Unit, onAnswer: (Double) -> Unit,
-    onKeypadTap: () -> Unit, onAbandon: () -> Unit
+    mistakes: Int, missed: Int?, draft: String, planning: Boolean, onKey: (String) -> Unit,
+    onAnswer: (Double?) -> Unit, onAbandon: () -> Unit
 ) {
-    val typed = draft
+    val numeric = answerMode == AnswerMode.NUMERIC_INPUT
     val heading = when {
+        largeSun -> "大阳光 · 答对得 $reward 阳光"
         cardName == null -> "答对领取 $reward 阳光"
         fixedDeck -> "答对选中 · $cardName"
         else -> "答对解锁 · $cardName"
     }
-    val answer = AnswerExpression.evaluate(typed)
-    val configuration = LocalConfiguration.current
-    val phoneLayout = configuration.smallestScreenWidthDp < 600
-    Column(Modifier.align(Alignment.Center).fillMaxWidth(if (phoneLayout) .94f else .72f)
-        .widthIn(max = if (phoneLayout) 680.dp else 760.dp)
-        .heightIn(max = if (phoneLayout) (configuration.screenHeightDp - 8).coerceIn(280, 380).dp else 500.dp)
-        .clip(RoundedCornerShape(23.dp)).background(Color(0xFFF8F2E2))
-        .border(3.dp, StarGold, RoundedCornerShape(23.dp))
-        .verticalScroll(rememberScrollState()).padding(if (phoneLayout) 10.dp else 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        if (phoneLayout) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(heading, color = SpaceInk, fontSize = 14.sp,
-                    fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f))
-                DefenseAnswerKey(if (cardName != null) "稍后" else "放弃", Color(0xFFE5EAF1), Color(0xFF9AA8BC),
-                    Modifier.width(54.dp).height(28.dp)) { onAbandon() }
+    val live = !planning && difficulty.keepsRunningWhileAnswering
+    val phase = when {
+        planning -> "布阵中"
+        live -> "战斗继续"
+        else -> "战局已暂停"
+    }
+    val warning = when {
+        difficulty != DefenseDifficulty.NIGHTMARE -> if (live) "$phase，尽快作答" else phase
+        fixedDeck -> "$phase，答错原位换题"
+        cardName != null -> "$phase，答错销毁这张卡"
+        else -> "$phase，答错扣 25 阳光"
+    }
+    // Measure what the board actually has left after the HUD, insets and plant/supply rail.
+    // Stay in the board so live battles and the pause button remain visible.
+    BoxWithConstraints(Modifier.align(Alignment.Center).fillMaxWidth()) {
+        val roomy = maxWidth >= 780.dp && maxHeight >= 480.dp
+        val compact = maxHeight < 345.dp || maxWidth < 530.dp
+        val gap = if (roomy) 12.dp else if (compact) 5.dp else 8.dp
+        val inset = if (roomy) 18.dp else if (compact) 7.dp else 12.dp
+        val shape = RoundedCornerShape(22.dp)
+        val revealLane = live && maxWidth >= 460.dp
+        val narrowKeypad = numeric && maxWidth < 480.dp
+        val panel = Modifier.align(if (revealLane) Alignment.CenterStart else Alignment.Center)
+            .widthIn(max = if (roomy) 820.dp else 660.dp)
+            .fillMaxWidth(when {
+                revealLane -> .88f
+                maxWidth < 530.dp -> .98f
+                else -> .93f
+            })
+            .clip(shape).background(Color(0xFFF8F2E2)).border(3.dp, StarGold, shape)
+        val prompt: @Composable () -> Unit = {
+            OrbitFit(heading, color = SpaceInk, max = if (roomy) 20 else 15, weight = FontWeight.Black)
+            if (mistakes > 0) OrbitFit("再算一次，卡片已保留", color = Color(0xFF993A24),
+                max = if (roomy) 16 else 13)
+            if (largeSun) OrbitFit(challengeHint.orEmpty(), color = Color(0xFF895300),
+                max = if (roomy) 17 else 13, min = 10)
+            val size = remember(roomy, compact) {
+                TextAutoSize.StepBased(minFontSize = 11.sp,
+                    maxFontSize = if (roomy) 32.sp else if (compact) 22.sp else 26.sp, stepSize = .5.sp)
             }
-        } else {
-            Text(heading, color = SpaceInk, fontSize = 16.sp, fontWeight = FontWeight.Black,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(problem.expression, Modifier.fillMaxWidth().padding(vertical = gap)
+                .heightIn(max = if (roomy) 152.dp else if (compact) 67.dp else 100.dp),
+                style = TextStyle(color = SpaceInk, fontWeight = FontWeight.Black, textAlign = TextAlign.Center),
+                autoSize = size, maxLines = 4)
+            OrbitFit(warning, color = if (live || difficulty == DefenseDifficulty.NIGHTMARE)
+                Color(0xFF993A24) else Color(0xFF50617E), max = if (roomy) 16 else 12, min = 10)
         }
-        if (mistakes > 0) Text("再算一次，卡片已保留", color = Color(0xFF993A24), fontSize = 13.sp)
-        if (largeSun) Text("☀ 大阳光挑战 · ${challengeHint.orEmpty()}", color = Color(0xFF9C6500),
-            fontSize = if (phoneLayout) 10.sp else 12.sp, fontWeight = FontWeight.Bold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(problem.expression, color = SpaceInk, fontSize = if (phoneLayout) 22.sp else 26.sp,
-            fontWeight = FontWeight.Black,
-            modifier = Modifier.padding(vertical = if (phoneLayout) 4.dp else 6.dp),
-            textAlign = TextAlign.Center)
-        if (answerMode == AnswerMode.MULTIPLE_CHOICE) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                problem.choices.forEach { choice ->
-                    Button(onClick = { onAnswer(choice.toDouble()) }, colors = ButtonDefaults.buttonColors(containerColor = Color.White)) {
-                        Text(choice.toString(), color = SpaceInk, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        val actions: @Composable () -> Unit = {
+            if (numeric) {
+                val scroll = rememberScrollState()
+                LaunchedEffect(draft, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+                val field = RoundedCornerShape(12.dp)
+                Box(Modifier.fillMaxWidth().heightIn(min = if (roomy) 52.dp else 36.dp)
+                    .clip(field).background(Color.White).border(1.dp, Color(0xFFD8C9A7), field)
+                    .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                    Text(draft.ifEmpty { "输入答案" }, color = if (draft.isEmpty()) Color(0xFF52627C) else SpaceInk,
+                        fontWeight = FontWeight.Bold, fontSize = if (roomy) 24.sp else 20.sp,
+                        maxLines = 1, modifier = Modifier.horizontalScroll(scroll))
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)) {
+                val height = if (roomy) 62.dp else 48.dp
+                val cancel = if (numeric) Modifier.weight(1f) else Modifier.widthIn(max = 180.dp).fillMaxWidth()
+                val label = when {
+                    cardName != null -> if (numeric) "稍后" else "稍后再答"
+                    numeric -> "放弃"
+                    else -> "放弃这份阳光"
+                }
+                DefenseAnswerKey(label, Color(0xFFE5EAF1), Color(0xFF9AA8BC),
+                    cancel.heightIn(min = height), onClick = onAbandon)
+                if (numeric) {
+                    DefenseAnswerKey("清空", Color(0xFFFFE8DF), Color(0xFFE9B29B),
+                        Modifier.weight(1f).heightIn(min = height), enabled = draft.isNotEmpty()) { onKey("清空") }
+                    DefenseAnswerKey("提交答案", StarGold, Color(0xFFE6AD3B),
+                        Modifier.weight(1.5f).heightIn(min = height),
+                        enabled = AnswerExpression.evaluate(draft) != null) { onAnswer(null) }
+                }
+            }
+        }
+        val answers: @Composable () -> Unit = {
+            if (numeric) {
+                OrbitKeypad(draft, compact, roomy, onKey, showActions = false) { onAnswer(null) }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    problem.choices.chunked(2).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            row.forEach { value ->
+                                val key = RoundedCornerShape(14.dp)
+                                val wrong = missed == value
+                                Box(Modifier.weight(1f).clip(key)
+                                    .background(if (wrong) Color(0xFFFFE1DA) else Color.White)
+                                    .border(1.5.dp, if (wrong) Color(0xFFAE4329) else Color(0xFFD8C9A7), key)
+                                    .clickable(enabled = !wrong, role = Role.Button) { onAnswer(value.toDouble()) }
+                                    .heightIn(min = if (roomy) 92.dp else if (compact) 60.dp else 70.dp).padding(4.dp),
+                                    contentAlignment = Alignment.Center) {
+                                    OrbitFit(if (wrong) "× $value" else value.toString(),
+                                        color = if (wrong) Color(0xFF993A24) else SpaceInk,
+                                        max = if (roomy) 30 else 23, min = 10)
+                                }
+                            }
+                        }
                     }
                 }
             }
-        } else {
-            Box(Modifier.fillMaxWidth().padding(top = if (phoneLayout) 4.dp else 0.dp)
-                .height(if (phoneLayout) 32.dp else 42.dp).clip(RoundedCornerShape(13.dp))
-                .background(Color.White).border(2.dp, Color(0xFFD8C9A7), RoundedCornerShape(13.dp)),
-                contentAlignment = Alignment.Center) {
-                Text(typed.ifEmpty { "输入答案" }, color = if (typed.isEmpty()) Color(0xFF8792A2) else SpaceInk,
-                    fontSize = if (phoneLayout) 20.sp else 23.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-            }
-            GardenKeyRows.forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    row.forEach { key ->
-                        val operator = key in setOf("+", "−", "×", "÷")
-                        val fill = when {
-                            operator -> Color(0xFFE4F2E9)
-                            key == "⌫" -> Color(0xFFE5EFFC)
-                            else -> Color.White
-                        }
-                        DefenseAnswerKey(key, fill,
-                            if (operator) OrbitMint else Color(0xFFD8C9A7),
-                            Modifier.weight(1f).height(if (phoneLayout) 36.dp else 44.dp)) {
-                            onKeypadTap()
-                            onDraft(if (key == "⌫") typed.dropLast(1)
-                                else if (typed.length < AnswerExpression.MAX_LENGTH) typed + key else typed)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(if (phoneLayout) 3.dp else 4.dp))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                DefenseAnswerKey("清空", Color(0xFFFFE8DF), Color(0xFFE9B29B),
-                    Modifier.weight(1f).height(if (phoneLayout) 36.dp else 44.dp)) {
-                    onKeypadTap()
-                    onDraft("")
-                }
-                DefenseAnswerKey("提交答案", StarGold, Color(0xFFE6AD3B),
-                    Modifier.weight(2f).height(if (phoneLayout) 36.dp else 44.dp), enabled = answer != null) {
-                    answer?.let(onAnswer)
-                }
-            }
         }
-        Text(when (difficulty) {
-            DefenseDifficulty.RELAXED -> "战局已暂停"
-            DefenseDifficulty.HARD -> "轨道仍在运行，尽快作答"
-            DefenseDifficulty.NIGHTMARE -> when {
-                fixedDeck -> "战斗继续，答错后原位换题"
-                cardName != null -> "战斗继续，答错会销毁这张卡"
-                else -> "噩梦模式：轨道运行，答错扣 25 阳光"
-            }
-        },
-            color = if (difficulty.keepsRunningWhileAnswering) DangerCoral else SpaceInk,
-            fontSize = if (phoneLayout) 9.sp else 11.sp,
-            modifier = Modifier.padding(top = if (phoneLayout) 1.dp else 3.dp))
-        if (!phoneLayout) {
-            Button(onClick = onAbandon, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A7891))) {
-                Text(if (cardName != null) "稍后再答" else "放弃这份阳光", color = Color.White)
+        OrbitBoardText(maxWidth.value.toInt(), maxHeight.value.toInt()) {
+            if (maxWidth < 390.dp) {
+                Column(panel.orbitScroll(rememberScrollState(), light = true, innerPadding = true).padding(inset),
+                    verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
+                    prompt()
+                    actions()
+                    answers()
+                }
+            } else {
+                Row(panel.padding(inset), horizontalArrangement = Arrangement.spacedBy(gap + 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(gap)) {
+                        Column(Modifier.weight(1f, fill = false).orbitScroll(rememberScrollState(), light = true),
+                            horizontalAlignment = Alignment.CenterHorizontally) { prompt() }
+                        actions()
+                    }
+                    val keypad = if (narrowKeypad) Modifier.width(204.dp)
+                        else Modifier.weight(1.06f)
+                    Box(keypad.orbitScroll(rememberScrollState(), light = true)) { answers() }
+                }
             }
         }
     }
@@ -2012,7 +2109,7 @@ internal fun DefenseAnswerKey(
 ) {
     val shape = RoundedCornerShape(10.dp)
     Box(modifier.clip(shape).background(fill.copy(alpha = if (enabled) 1f else .48f))
-        .border(1.dp, stroke, shape).clickable(enabled = enabled, onClick = onClick),
+        .border(1.dp, stroke, shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center) {
         Text(label, color = SpaceInk, fontSize = if (label.length > 1) 13.sp else 18.sp,
             fontWeight = FontWeight.Black, maxLines = 1)

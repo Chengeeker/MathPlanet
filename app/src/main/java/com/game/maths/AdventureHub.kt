@@ -3,9 +3,6 @@ package com.game.maths
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -84,103 +80,9 @@ internal fun AdventureChip(text: String, active: Boolean, onClick: () -> Unit) {
     ) { PinyinText(text, fontWeight = if (active) FontWeight.Black else FontWeight.Medium, fontSize = 13.sp) }
 }
 
-@Composable
-private fun AdventureCardBlock(
-    title: String, description: String, onClick: () -> Unit, modifier: Modifier = Modifier,
-    rounds: Int? = null
-) {
-    val compact = LocalConfiguration.current.screenWidthDp < 600
-    Column(
-        modifier.clip(RoundedCornerShape(23.dp)).background(AdventureCard)
-            .border(2.dp, Color.White, RoundedCornerShape(23.dp))
-            .clickable(onClick = onClick).padding(horizontal = if (compact) 16.dp else 22.dp,
-                vertical = if (compact) 12.dp else 20.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 9.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PinyinText(title, Modifier.weight(1f), color = AdventureInk,
-                fontSize = if (compact) 18.sp else 22.sp, lineHeight = if (compact) 26.sp else 30.sp,
-                fontWeight = FontWeight.Bold)
-            PinyinText(if (rounds == null) "→" else "每局 $rounds 题 →",
-                color = Color(0xFF99501E), fontSize = if (compact) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
-        }
-        PinyinText(description, color = Color(0xFF516986),
-            fontSize = if (compact) 13.sp else 16.sp, lineHeight = if (compact) 19.sp else 23.sp)
-    }
-}
 
 @Composable
-internal fun AdventureHub(
-    settings: GameSettings,
-    onBack: () -> Unit, onSolo: (SoloGame) -> Unit,
-    onClassic: () -> Unit, onDuel: () -> Unit,
-    onPractice: () -> Unit, onSettings: () -> Unit, onParents: () -> Unit,
-    onDefense: () -> Unit, onOrbit: (OrbitKind?) -> Unit
-) {
-    AdventureMenu { maxWidth, maxHeight ->
-        val wide = maxWidth > 700.dp && maxWidth > maxHeight
-        val compact = maxWidth < 600.dp
-        val titleRoom = maxWidth / LocalDensity.current.fontScale
-        val stackTitle = titleRoom < 318.dp ||
-            PinyinLayoutPolicy.useStackedPageHeading(LocalPinyinEnabled.current, titleRoom.value)
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = if (wide) 28.dp else 15.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (stackTitle) {
-                Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                    Row {SmallPill("← 星球首页",onBack)}
-                    PinyinText("🪐 选择数学冒险",color=AdventureInk,fontSize=20.sp,
-                        fontWeight=FontWeight.Black,modifier=Modifier.fillMaxWidth())
-                }
-            } else {
-                Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                    SmallPill("← 星球首页", onBack)
-                    Spacer(Modifier.width(10.dp))
-                    PinyinText("🪐 选择数学冒险", color = AdventureInk,
-                        fontSize = PinyinLayoutPolicy.pageTitleSp(if (compact) 20f else 24f, LocalPinyinEnabled.current).sp,
-                        fontWeight = FontWeight.Black,modifier=Modifier.weight(1f))
-                }
-            }
-            Row(Modifier.fillMaxWidth()
-                .background(Color.White.copy(alpha = .68f), RoundedCornerShape(16.dp))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                val range = "${settings.minNumber}～${settings.maxNumber}"
-                val breakLine = titleRoom < 360.dp && range.length > 6
-                PinyinText("📚 学习范围" + (if (breakLine) "\n" else " ") + range,
-                    color = AdventureInk, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
-                SmallPill("⚙️ 调整", onSettings)
-            }
-            PinyinText("🎒 练习与游戏", color = AdventureInk,
-                fontSize = if (compact) 19.sp else 22.sp, fontWeight = FontWeight.Bold)
-            AdventureCardBlock("🔢 算数探险",
-                "练习加减乘除，可以选答案或填空",
-                onClassic, Modifier.fillMaxWidth(), rounds = settings.roundLength)
-            AdventureCardBlock("📚 综合数学练习",
-                "幼小衔接 · 看图、图形、规律与应用题",
-                onPractice, Modifier.fillMaxWidth())
-            AdventureCardBlock("🛒 小小商店",
-                "付钱与找零 · 1、5、10、20、50、100 元",
-                { onSolo(SoloGame.SHOP) }, Modifier.fillMaxWidth(), rounds = settings.roundLength)
-            AdventureCardBlock("🌻 花园保卫战",
-                "草坪布防与波次防守 · 答题收集阳光",
-                onDefense, Modifier.fillMaxWidth())
-            OrbitEntrance(onOrbit)
-            AdventureCardBlock("⚔️ 计算对决",
-                "真人左右面对面对决 / AI 四档速度 · 速度或正确率优先",
-                onDuel, Modifier.fillMaxWidth())
-            AdventureCardBlock("👨‍👩‍👧 家长数据中心",
-                "本地练习报告、错题本、正确率和成长曲线",
-                onParents, Modifier.fillMaxWidth())
-        }
-    }
-}
-
-@Composable
-fun ParentDashboard(context: Context, maxNumber: Int,
+fun ParentDashboard(context: Context, settings: GameSettings,
     onBack: () -> Unit, onPractice: (List<SkillQuestion>) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     val allRecords = remember(version) { TrainingHistory.read(context) }
@@ -191,6 +93,7 @@ fun ParentDashboard(context: Context, maxNumber: Int,
     val gameNames = listOf("全部") + records.map { it.game }.distinct().sorted()
     val shown = if (filter == "全部" || filter !in gameNames) records else records.filter { it.game == filter }
     val errors = remember(shown) { TrainingHistory.mistakes(shown) }
+    val eligible = remember(errors, settings) { questionsForReview(errors, settings) }
     val correct = shown.count { it.correct }
     val rate = if (shown.isEmpty()) 0 else correct * 100 / shown.size
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -344,13 +247,17 @@ fun ParentDashboard(context: Context, maxNumber: Int,
             errors.take(30).forEach { r ->
                 PinyinText("• ${r.game} · ${r.question}", color = AdventureInk)
             }
-            KidMainButton("🎯 一键练习当前错题池", {
-                val questions = errors.mapNotNull { parseRecordedQuestion(it.key) }
-                    .filter { q -> q.answer in 0..maxNumber && q.a in 0..maxNumber &&
-                        q.b in 0..maxNumber && (!q.isMoney ||
-                        (q.price in 1..maxNumber && q.paid in 0..maxNumber)) }
-                if (questions.isNotEmpty()) onPractice(questions)
-            }, AdventureOrange, 53.dp)
+            if (errors.isEmpty()) {
+                PinyinText("当前没有需要复习的错题。", color = AdventureInk)
+            } else if (eligible.size < errors.size) {
+                val count = errors.size - eligible.size
+                val message = if (eligible.isEmpty()) "当前设置下没有可练的错题。" else "本次跳过 $count 道题。"
+                PinyinText(message + "原题已保留。可在探险设置中调整学习范围、运算或数字个数。",
+                    color = AdventureInk, fontSize = 14.sp, lineHeight = 21.sp)
+            }
+            if (eligible.isNotEmpty()) {
+                KidMainButton("🎯 复习 ${eligible.size} 道错题", { onPractice(eligible) }, AdventureOrange, 53.dp)
+            }
             if (confirm.isEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallPill("清空错题库", { confirm = "errors" })
@@ -372,36 +279,3 @@ fun ParentDashboard(context: Context, maxNumber: Int,
         }
     }
 }
-
-internal fun parseRecordedQuestion(key: String): SkillQuestion? = runCatching {
-    val parts = key.split(":")
-    when (parts.firstOrNull()) {
-        "ADD" -> SkillQuestion(parts[1].toInt(), parts[2].toInt())
-        "MULTIPLY" -> {
-            val a = parts[1].toInt()
-            val b = parts[2].toInt()
-            SkillQuestion(a, b, rawExpression = "$a × $b = ?", rawAnswer = Math.multiplyExact(a, b), sourceKey = key)
-        }
-        "SUB" -> SkillQuestion(parts[1].toInt(), parts[2].toInt(), add = false)
-        "MONEY" -> SkillQuestion(0, 0, price=parts[2].toInt(), paid=parts[3].toInt(),
-            role=ShopRole.valueOf(parts[1]))
-        else -> {
-            val split = key.split("|")
-            val start = split.first().toInt()
-            val steps = split.drop(1).map { token ->
-                val terms = token.split(":")
-                MathStep(Operation.valueOf(terms[0]), terms[1].toInt())
-            }
-            if (steps.size == 1 &&
-                steps[0].operator in listOf(Operation.ADD, Operation.SUBTRACT)) {
-                SkillQuestion(start, steps[0].operand,
-                    add = steps[0].operator == Operation.ADD, sourceKey = key)
-            } else {
-                val expr = MathProblem(start, steps, MathEngine.evaluate(start, steps),
-                    emptyList()).expression
-                SkillQuestion(0, 0, rawExpression = expr,
-                    rawAnswer = MathEngine.evaluate(start, steps), sourceKey = key)
-            }
-        }
-    }
-}.getOrNull()

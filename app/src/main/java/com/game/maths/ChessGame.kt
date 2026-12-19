@@ -147,7 +147,7 @@ internal class ChessGame(
         coins -= cost
         freeRoll = false
         restock(opening = false)
-        note = if (cost == 0) "免费换货 · 选星兽，再点左侧" else "换货 −1 币 · 选星兽，再点左侧"
+        note = if (cost == 0) "免费换货 · 选动物，再点左边" else "换货 −1 币 · 选动物，再点左边"
     }
 
     fun select(index: Int) {
@@ -224,9 +224,9 @@ internal class ChessGame(
                 note = "${moved.beast.label}换到第 ${chessRow(index) + 1} 行${if (chessFront(index)) "前排" else "后排"}"
             }
             party[index] != null -> origin = index
-            else -> note = if (deployed >= capacity) "本轮已满 · 点星兽换位或升星"
-                else if (coins < 2 && reward != null) "先点上方答题赚币，再选商店星兽"
-                else "先选商店星兽，再点左侧空位"
+            else -> note = if (deployed >= capacity) "本轮已满 · 可换位、送回或合成"
+                else if (coins < 2 && reward != null) "先点上方答题赚币，再去商店选动物"
+                else "点商店里的动物，再点左边空格"
         }
     }
 
@@ -244,7 +244,7 @@ internal class ChessGame(
         val role = if (kind.healingBlocked(ground)) "只攻击" else kind.trick
         return when {
             coins < kind.cost && reward != null -> "还差 ${kind.cost - coins} 币 · 先点上方答题"
-            coins < kind.cost -> if (deployed == 0) "点一只更便宜的星兽" else "余额不足 · 换便宜的或取消选择出战"
+            coins < kind.cost -> if (deployed == 0) "点一只更便宜的动物" else "币不够 · 换便宜的或取消后出战"
             rank > 1 -> "点亮框里的${kind.label}，合成 $rank 星"
             deployed >= capacity -> "本轮已满 · 取消选择再送回或升星"
             else -> "${kind.label} · $role · 点左侧空位 −${kind.cost} 币"
@@ -266,13 +266,14 @@ internal class ChessGame(
             else -> "${ground.label} · ${ground.rule}"
         }
         if (choosing) return "本轮胜利！选一件装备，强化全队"
-        if (note.isNotEmpty()) return note
+        // Only the displayed copy changes when resuming an older checkpoint.
+        if (note.isNotEmpty()) return note.replace("星兽", "动物")
         selected?.let { return placementHint(it) }
         focused?.let { return "${it.name} · 点另一格换位，原地再点取消" }
         return when {
-            earned == 0 && deployed == 0 -> "先点上方答题，再到商店选星兽"
+            earned == 0 && deployed == 0 -> "先点上方答题，再去商店选动物"
             earned == 0 -> "本轮答对 1 题就能出战"
-            deployed == 0 -> "选商店星兽，再点左侧空位"
+            deployed == 0 -> "点商店里的动物，再点左边空格"
             deployed >= capacity -> "阵容已满 · 可换位、升星或出战"
             else -> "可出战，也可继续招募 · ${ground.label}"
         }

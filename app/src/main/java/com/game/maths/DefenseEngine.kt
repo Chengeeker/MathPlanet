@@ -822,12 +822,11 @@ internal class DefenseEngine(
         if (run != null) {
             run.puzzle?.replenish(this)
             run.afterCombat(this)
-            if (finished) question = null
         } else if (challenge != null && !finished && challenge.won(this)) {
             finished = true
             won = lives > 0
         }
-        if (finished && challenge != null) question = null
+        if (finished) question = null
     }
 
     internal fun specialEnemy(type: ZombieKind, row: Int, x: Float): DefenseZombieUnit =
@@ -1875,7 +1874,9 @@ internal class DefenseEngine(
                 else -> "已选${card.label(battle.rule)}"
             }
         }
-        val problem = card.problem ?: MathEngine.generate(settings, random)
+        val scope = settings.normalized()
+        card.checkScope(scope)
+        val problem = card.problem ?: MathEngine.generate(scope, random)
             ?: return "当前范围无法出题，请调整练习设置"
         card.problem = problem
         question = DefenseQuestion(problem, -1, 0, 0, 0f, value = 0, card = card)
@@ -2134,65 +2135,68 @@ internal class DefenseEngine(
         return "已种下：${type.title}"
     }
 
+    private fun SupplyCard.checkScope(scope: GameSettings) {
+        if (!unlocked && problem?.fitsPractice(scope) == false) {
+            problem = null
+            mistakes = 0
+        }
+    }
+
+    /** Reconcile the question before the first resumed frame. Preserve each slot,
+     * its unlock and uses, and all battle counters. Deferred cards redraw on tap. */
+    fun resumePractice(settings: GameSettings): String? {
+        val scope = settings.normalized()
+        special?.cards?.forEach { it.checkScope(scope) }
+        val old = question ?: return null
+        val card = old.card
+        if (card != null) {
+            val replacement = card.problem ?: MathEngine.generate(scope, random)
+            card.problem = replacement
+            if (replacement == null) {
+                question = null
+                return "卡片已保留，请调整练习设置"
+            }
+            if (old.problem !== replacement) question = old.copy(problem = replacement, draft = "")
+            return null
+        }
+        val draw = scope.drawDefenseSun(random, old.largeSun, nextLargeSunChallengeUsesRange, old)
+        if (draw == null) {
+            // The drop may have aged out while a hard-mode question was still open.
+            // Give it back without spending an auto pickup or rolling a new reward.
+            question = null
+            if (stars.none { it.id == old.starId }) {
+                stars += FallingStar(old.starId, old.row, old.col, old.dropProgress,
+                    value = old.value, largeSun = old.largeSun)
+            }
+            return if (old.largeSun && scope.gardenExtraChallenge) GARDEN_NO_CHALLENGE
+                else "当前范围无法出题，请调整练习设置"
+        }
+        nextLargeSunChallengeUsesRange = draw.nextUsesRange
+        if (draw.problem !== old.problem || draw.hint != old.challengeHint) {
+            question = old.copy(problem = draw.problem, challengeHint = draw.hint,
+                draft = if (draw.problem === old.problem) old.draft else "")
+        }
+        return null
+    }
+
     fun tapStar(starId: Long, settings: GameSettings): MathProblem? {
         if (question != null || finished) return null
         val star = stars.firstOrNull { it.id == starId } ?: return null
-        val base = settings.normalized()
-        var challengeHint: String? = null
-        var usedRangeStep: Boolean? = null
-        var problem: MathProblem? = null
-        if (star.largeSun) {
-            val rangeLimit = when {
-                base.maxNumber < 10 -> minOf(10, base.maxNumber + 5)
-                else -> (base.maxNumber.toLong() + maxOf(10, (base.maxNumber + 1) / 2))
-                    .coerceAtMost(1_000_000L).toInt()
-            }
-            val rangeStep = if (rangeLimit > base.maxNumber) {
-                val rangeSettings = base.copy(maxNumber = rangeLimit).normalized()
-                val rangeLabel = if (rangeSettings.minNumber == 0) "范围扩到 $rangeLimit 以内"
-                    else "范围扩到 ${rangeSettings.minNumber}～$rangeLimit"
-                Triple(rangeSettings, rangeLabel, true)
-            } else null
-            val complexityStep = if (base.terms < 5)
-                Triple(base.copy(terms = base.terms + 1), "多算一步（${base.terms + 1}个数）", false)
-            else null
-            val canAlternate = rangeStep != null && complexityStep != null
-            val candidates = if (nextLargeSunChallengeUsesRange)
-                listOfNotNull(rangeStep, complexityStep) else listOfNotNull(complexityStep, rangeStep)
-            val baseRange = base.minNumber..base.maxNumber
-            for ((candidate, hint, usesRange) in candidates) {
-                var attempts = if (usesRange) 12 else 1
-                while (attempts-- > 0) {
-                    val generated = MathEngine.generate(candidate, random) ?: break
-                    val usesExpandedRange = generated.start !in baseRange || generated.answer !in baseRange ||
-                        generated.steps.any { it.operand !in baseRange }
-                    if (!usesRange || usesExpandedRange) {
-                        problem = generated
-                        challengeHint = hint
-                        usedRangeStep = usesRange
-                        break
-                    }
-                }
-                if (problem != null) break
-            }
-            if (problem == null) return null
-            if (canAlternate && usedRangeStep != null)
-                nextLargeSunChallengeUsesRange = !usedRangeStep
-        } else {
-            problem = MathEngine.generate(base, random) ?: return null
-        }
-        question = DefenseQuestion(problem, starId, star.row, star.col, star.progress,
-            star.value, star.largeSun, challengeHint)
-        return problem
+        val draw = settings.drawDefenseSun(random, star.largeSun, nextLargeSunChallengeUsesRange) ?: return null
+        nextLargeSunChallengeUsesRange = draw.nextUsesRange
+        question = DefenseQuestion(draw.problem, starId, star.row, star.col, star.progress,
+            star.value, star.largeSun, draw.hint)
+        return draw.problem
     }
 
     fun answer(value: Double, difficulty: DefenseDifficulty): Boolean {
+        if (finished || !value.isFinite()) return false
         lastAutoPickupAward = 0
         val pending = question ?: return false
         pending.card?.let { card ->
             val battle = special ?: return false
-            if (finished || card !in battle.cards) return false
-            if (!value.isFinite() || kotlin.math.abs(value - pending.problem.answer) > 1e-9) {
+            if (card !in battle.cards) return false
+            if (kotlin.math.abs(value - pending.problem.answer) > 1e-9) {
                 answeredIncorrectly++
                 pending.draft = ""
                 card.mistakes++
@@ -2212,7 +2216,6 @@ internal class DefenseEngine(
         val star = stars.firstOrNull { it.id == pending.starId }
         stars.removeAll { it.id == pending.starId }
         question = null
-        if (finished) return false
         if (kotlin.math.abs(value - pending.problem.answer.toDouble()) > 1e-9) {
             answeredIncorrectly++
             if (difficulty == DefenseDifficulty.NIGHTMARE) sun = (sun - 25).coerceAtLeast(0)

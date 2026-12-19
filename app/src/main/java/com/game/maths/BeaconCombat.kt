@@ -4,7 +4,7 @@ import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-internal enum class BeaconAim(val label: String) { FRONT("最靠近灯"), STRONG("生命最高"), FAST("速度最快") }
+internal enum class BeaconAim(val label: String) { FRONT("离灯最近"), STRONG("生命最高"), FAST("速度最快") }
 
 internal class BeaconTower(val cell: Int, val kind: BeaconKind) {
     var level = 1
@@ -254,7 +254,7 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
                 if (lives > 0) {
                     breach = enemy.kind
                     lives = if (enemy.kind == BeaconFoe.CHIEF) 0 else lives - 1
-                    note("${enemy.kind.title}碰到星灯 · 剩 ${lives} 颗心")
+                    note("${enemy.kind.title}碰到灯笼 · 剩 ${lives} 颗心")
                 }
             }
             if (markedId == enemy.id) markedId = null

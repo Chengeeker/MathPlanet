@@ -34,10 +34,10 @@ import androidx.compose.ui.window.DialogProperties
 internal object ChessWorld : OrbitWorld {
     override val stages = ChessRoutes.all.map { it.mapEntry }
     override val instructions = listOf(
-        "对手在右边。每轮至少答对 1 题才能出战，最多答 3 题。每题得 3 币，余币带到下一轮。",
-        "选商店星兽，再点左半边空格才扣币。点自己的星兽可移位、交换或送回。靠河是前排，会先挨打。",
-        "两种不同的同族伙伴能互相加强。买第 3 只同种星兽时，点亮框合成 2 星。3 只 2 星会合成 3 星。",
-        "点出战自动对战，击败右边全部星兽就赢。下一轮回满生命，每两轮选一次装备。每局可用一次护符，双方回满生命重战本轮。",
+        "答对 1 题得 3 币。每轮至少答对 1 题才能出战，最多 3 题。余币留到下一轮。",
+        "点商店里的动物，再点左边空格才扣币。点自己的动物能换位或送回。靠河是前排，通常先挨打。",
+        "同族的两种动物能互相加强。买第 3 只同种动物时，点亮框合成 2 星。3 只同种 2 星能合成 3 星。",
+        "点出战自动对战。每轮都打赢右边的对手就过关。每轮回满生命，双数轮先选装备。首次落败，护符自动生效，双方回满再战。",
         "点图鉴查站位、关卡效果和技能。每局阵容独立，图鉴保留已招募的最高星级和击败过的首领。"
     )
     override fun start(stage: Int, seed: Long, profile: String) = ChessGame(stage, seed, profile)
@@ -139,7 +139,7 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
                 ChessLabel(when {
                     game.running -> "战报"
                     game.choosing -> "选择装备"
-                    else -> "星兽商店"
+                    else -> "动物商店"
                 }, StarGold, Modifier.fillMaxWidth().height(message).wrapContentHeight(), 15, centered = true, compact = 14)
                 when {
                     game.running -> ChessReport(game, game.ticks, Modifier.weight(1f))
@@ -268,7 +268,7 @@ private fun ChessShop(game: ChessGame, controls: OrbitControls, button: ChessBut
                 .background(if (active) StarGold else deck)
                 .border(if (active) 2.dp else 1.dp, if (active) paper else beast.clan.tint.copy(.64f), rounding)
                 .semantics { selected = active }
-                .clickable(role = Role.Button, onClickLabel = if (active) "取消选择" else "选这只星兽") {
+                .clickable(role = Role.Button, onClickLabel = if (active) "取消选择" else "选这只动物") {
                     if (game.shelves === shelves) controls.change { game.select(index) }
                 }.padding(horizontal = 5.dp)) {
                 val small = with(LocalDensity.current) { 13.sp.toDp() }
@@ -347,7 +347,7 @@ private fun ChessRewards(game: ChessGame, controls: OrbitControls, button: Chess
                 }
             }
         }
-        GardenButton("装备并整备", Modifier.fillMaxWidth(), enabled = selectedItem != null) {
+        GardenButton("确认装备", Modifier.fillMaxWidth(), enabled = selectedItem != null) {
             selectedItem?.let { charm ->
                 if (button.allow()) controls.change { game.equip(charm) }
             }
@@ -401,7 +401,7 @@ private fun ChessModal(title: String, close: () -> Unit, body: @Composable Colum
     val height = (LocalConfiguration.current.screenHeightDp.dp - 24.dp).coerceAtLeast(162.dp)
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.widthIn(max = 590.dp).fillMaxWidth(.94f).heightIn(max = height)
-            .clip(RoundedCornerShape(22.dp)).background(paper).border(3.dp, StarGold, RoundedCornerShape(22.dp))
+            .gardenSurface()
             .padding(horizontal = 16.dp, vertical = 9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f).semantics { heading() }, color = SpaceInk, fontSize = 19.sp,
@@ -417,7 +417,7 @@ private fun ChessModal(title: String, close: () -> Unit, body: @Composable Colum
 @Composable
 private fun ChessJournal(game: ChessGame, detail: ChessPiece?, close: () -> Unit) {
     val discovered = ChessBeast.entries.count { game.rank(it) > 0 }
-    ChessModal(detail?.name ?: "星兽图鉴 · $discovered/${ChessBeast.entries.size}", close) {
+    ChessModal(detail?.name ?: "动物图鉴 · $discovered/${ChessBeast.entries.size}", close) {
         OrbitReadingText { ChessJournalBody(game, detail) }
     }
 }
@@ -439,7 +439,7 @@ private fun ChessJournalBody(game: ChessGame, detail: ChessPiece?) {
                     if (eclipse && it == ChessClan.TIDE) "无月夜无法回复" else it.effect
             }, color = SpaceInk, fontSize = 14.sp, lineHeight = 21.sp)
         Text("通常先找同一行前排，再找后排。前 12 拍可恢复已损失的生命，之后双方逐拍流失生命。同时倒下也算守住。" +
-            "每局可用一次护符再战，双方全员回满生命，重新获得 3 次答题机会。",
+            "每局首次落败时，护符自动生效，双方回满生命，再给你 3 次答题机会。",
             color = SpaceInk, fontSize = 14.sp, lineHeight = 21.sp)
         Text("松果谷可招募林、焰两族，鲸歌湾加入潮族，逐风峰和特别挑战开放四族。图鉴记录招募和首领战绩。",
             color = SpaceInk, fontSize = 14.sp, lineHeight = 21.sp)

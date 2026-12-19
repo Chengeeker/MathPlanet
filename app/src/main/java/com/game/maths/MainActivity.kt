@@ -4,13 +4,19 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -46,10 +52,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        @Suppress("DEPRECATION")
-        window.statusBarColor = android.graphics.Color.rgb(111, 209, 248)
-        @Suppress("DEPRECATION")
-        window.navigationBarColor = android.graphics.Color.rgb(255, 246, 226)
+        val clear = android.graphics.Color.TRANSPARENT
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(clear, clear),
+            navigationBarStyle = SystemBarStyle.light(clear, clear)
+        )
         setContent { MaterialTheme(colorScheme = PlanetColors) { PrivacyNotice { MathPlanetApp() } } }
     }
 
@@ -69,10 +76,15 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// Draw scenery before this inset. Only interactive content avoids the camera cutout.
+@Composable
+internal fun Modifier.gameSafeArea() = windowInsetsPadding(WindowInsets.displayCutout)
+
 private enum class ExitPrompt { NONE, LEAVE_ROUND, EXIT_APP }
 
 @Composable
 private fun MathPlanetApp(model: MathViewModel = viewModel()) {
+    val adventureList = rememberLazyListState()
     val context = LocalContext.current
     val activity = context as? Activity
     val lifecycle = LocalLifecycleOwner.current
@@ -184,14 +196,13 @@ private fun MathPlanetApp(model: MathViewModel = viewModel()) {
                 onSettings = { audio.tap(); model.settings() }
             )
             Screen.HUB -> AdventureHub(
-                settings = settings,
+                settings = settings, state = adventureList,
                 onBack = { audio.tap(); model.home() },
                 onSolo = { audio.tap(); model.launchSolo(it) },
                 onClassic = { audio.tap(); model.start() },
                 onPractice = { audio.stopVoice(); audio.tap(); model.practice() },
                 onDuel = { audio.tap(); model.duelPicker() },
-                onDefense = { audio.tap(); model.launchDefense() },
-                onOrbit = { kind -> audio.stopVoice(); audio.tap(); model.launchOrbit(kind) },
+                onGame = { kind -> audio.stopVoice(); audio.tap(); model.launchGame(kind) },
                 onSettings = { audio.tap(); model.settings() },
                 onParents = { audio.tap(); model.parentDashboard() }
             )
@@ -222,19 +233,18 @@ private fun MathPlanetApp(model: MathViewModel = viewModel()) {
             Screen.PRACTICE -> PracticeScreen(audio = audio,
                 onBack = { audio.stopVoice(); model.hub() })
             Screen.DEFENSE -> DefenseScreen(settings, audio,
+                onSettings = { audio.stopVoice(); model.settings() },
                 onBack = { audio.stopVoice(); model.hub() })
             Screen.ORBIT -> OrbitScreen(settings, audio,
-                shortcut = model.orbitShortcut, onShortcutUsed = model::usedOrbitShortcut,
+                destination = model.orbitKind,
                 onSettings = { audio.stopVoice(); model.settings() },
                 onBack = { audio.stopVoice(); model.hub() })
             Screen.PARENTS -> ParentDashboard(
-                context = context, maxNumber = settings.maxNumber,
+                context = context, settings = settings,
                 onBack = { audio.tap(); model.hub() },
                 onPractice = { problems ->
                     audio.tap()
-                    model.launchSolo(SoloGame.REVIEW, problems.filter { it.answer in 0..settings.maxNumber &&
-                        it.a in 0..settings.maxNumber && it.b in 0..settings.maxNumber &&
-                        (!it.isMoney || (it.price in 0..settings.maxNumber && it.paid in 0..settings.maxNumber)) })
+                    model.launchSolo(SoloGame.REVIEW, problems)
                 }
             )
             Screen.PLAY -> {

@@ -8,10 +8,10 @@ internal enum class TribeUnit(val title: String, val skill: String) {
 }
 
 internal enum class TribeFoe(val title: String, val counter: TribeUnit) {
-    CLAW("钳甲蟹", TribeUnit.SHIELD),
-    KITE("铁翼鸥", TribeUnit.ARCHER),
-    SHELL("岩壳龟", TribeUnit.RAM),
-    INK("墨团章", TribeUnit.RIDER)
+    CLAW("大钳蟹", TribeUnit.SHIELD),
+    KITE("海鸥", TribeUnit.ARCHER),
+    SHELL("硬壳龟", TribeUnit.RAM),
+    INK("章鱼", TribeUnit.RIDER)
 }
 
 internal enum class TribeCoast(val title: String) {
@@ -37,9 +37,9 @@ internal data class TribeVoyage(
     val builder: Boolean = false
 ) {
     val region get() = regions[area]
-    val goal get() = (if (builder) "有一座建筑后，" else "") +
+    val goal get() = if (builder) "建好 1 座建筑（议事厅不算），派兵守住北岸" else
         waves.joinToString("、") { (if (it.defending) "守" else "攻") + "${it.busiest}路" } +
-        if (waves.last().chief) "，迎战首领" else ""
+            if (waves.last().chief) "，迎战首领" else ""
     // Pool the budget across all stations, not one rounded allowance per coast.
     // With four ranks and full shore support, even the least favorable counter
     // supplies 10 + 8 power. Never require fewer flags than that safe route needs.

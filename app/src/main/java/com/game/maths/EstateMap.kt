@@ -19,8 +19,8 @@ internal val estateRing = buildList {
 }
 
 internal enum class EstateTile(val title: String, val price: Int = 0, val rent: Int = 0) {
-    START("车站"), BAKERY("面包", 20, 8), FLORIST("花店", 25, 10),
-    BOOKS("书店", 30, 12), TOYS("玩具", 35, 14),
+    START("车站"), BAKERY("面包店", 20, 8), FLORIST("花店", 25, 10),
+    BOOKS("书店", 30, 12), TOYS("玩具店", 35, 14),
     MARKET("集市"), COUPON("折扣"), PASS("免租"), PARADE("彩车"), FUND("储蓄");
 
     val shop get() = price > 0
@@ -30,7 +30,7 @@ internal enum class EstateRegion(val title: String, val specialty: String) {
     COAST("珊瑚湾", "路过车站领 25 元，每颗店星再加 5 元"),
     GROVE("松果镇", "同类两店连锁，每家收租加 10 元"),
     ALPINE("雪绒峰", "雪季优惠，折扣券可省 15 元"),
-    SKY("星云城", "每轮换一家热门店，购入或升级省 10 元")
+    SKY("云上城", "每轮换一种热门店，开店或升星省 10 元")
 }
 
 internal enum class EstateGoal {

@@ -33,6 +33,16 @@ class BeaconGameTest {
         assertNull(card)
     }
 
+    @Test fun oldLampNoticeUsesTheNewNameWithoutRewritingTheCheckpoint() {
+        val game = BeaconGame(1, 0)
+        game.earn()
+        game.build(ARROW, (0 until BEACON_SIZE).first { game.canPlace(ARROW, it) })
+        game.battle.note("保护这盏星灯")
+        val resumed = game.resume()
+        assertEquals("保护这盏灯笼", resumed.hint)
+        assertEquals("保护这盏星灯", resumed.battle.notice)
+    }
+
     @Test fun everyRouteIsContinuousAndEveryObjectCanBeReachedFromABuildableCell() {
         assertEquals(20, BeaconWorld.stages.count { !it.bonus })
         assertEquals(2, BeaconWorld.stages.count { it.bonus })

@@ -32,16 +32,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Dp
 
 internal val OrbitNight = Color(0xFF17223F)
 internal val OrbitPanel = Color(0xFF304569)
 internal val OrbitAqua = Color(0xFF8BF0DB)
 internal val OrbitPale = Color(0xFFCCD7EC)
-private val scrollEdge = Color(0xFF765D40)
 
 /** Keep long instructions discoverable without covering controls or adding a
  * touch target. Some callers already provide a gutter outside the viewport. */
@@ -74,175 +71,8 @@ internal fun OrbitKind.Emblem(modifier: Modifier) {
 }
 
 @Composable
-internal fun OrbitEntrance(onOpen: (OrbitKind?) -> Unit) {
-    val shape = RoundedCornerShape(23.dp)
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(shape).background(AdventureCard).border(2.dp, Color.White, shape)
-        .padding(horizontal = 10.dp, vertical = 6.dp)) {
-        val cell = (if (LocalPinyinEnabled.current) 86.dp else 80.dp) *
-            LocalDensity.current.fontScale.coerceIn(1f, 1.8f)
-        val compact = maxWidth < 480.dp
-        val columns = when {
-            maxWidth >= cell * 6 -> 6
-            maxWidth >= cell * 3 -> 3
-            else -> 2
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button, onClickLabel = "进入星球乐园") { onOpen(null) }
-                .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PinyinText("星球乐园", Modifier.weight(1f), color = AdventureInk,
-                    fontSize = if (compact) 18.sp else 20.sp, fontWeight = FontWeight.Bold)
-                PinyinText("进入乐园 →", color = Color(0xFF99501E), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            }
-            OrbitKind.entries.chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    row.forEach { kind ->
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
-                            .clickable(role = Role.Button) { onOpen(kind) }
-                            .padding(top = 3.dp, bottom = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            kind.Emblem(Modifier.size(if (columns == 6) 74.dp else 52.dp))
-                            PinyinText(kind.title, color = AdventureInk, fontWeight = FontWeight.Bold,
-                                fontSize = if (columns == 6) 15.sp else 14.sp,
-                                lineHeight = if (columns == 6) 22.sp else 20.sp, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun OrbitLobby(model: OrbitController, settings: GameSettings, audio: AudioDirector,
-                        onSettings: () -> Unit, onBack: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        GardenSky()
-        val tight = maxHeight < 390.dp
-        val roomy = orbitRoomy(maxWidth.value.toInt(), maxHeight.value.toInt())
-        val scale = LocalDensity.current.fontScale
-        val showRange = maxWidth > 600.dp && (scale <= 1.65f || maxWidth >= 760.dp)
-        val narrow = maxWidth < 480.dp || (scale > 1.25f && maxWidth < 760.dp)
-        val columns = when {
-            maxWidth >= 625.dp -> 3
-            maxWidth >= 400.dp -> 2
-            else -> 1
-        }
-        val gap = if (tight) 7.dp else if (roomy) 16.dp else 12.dp
-        val space = ((maxHeight - (if (roomy) 64.dp else 56.dp) - gap * 4) / (6 / columns))
-            .coerceIn(96.dp, if (roomy) 380.dp else 248.dp)
-        val tall = space >= 184.dp && (scale <= 1.25f || space >= 222.dp && scale <= 1.5f)
-        val compact = !tall && (scale > 1.12f || maxWidth / columns < 226.dp)
-        Column(Modifier.align(Alignment.Center).widthIn(max = 1340.dp).fillMaxSize()
-            .padding(horizontal = if (tight) 12.dp else 22.dp, vertical = gap),
-            verticalArrangement = Arrangement.spacedBy(gap)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                OrbitFit("星球乐园", Modifier.weight(1f).semantics { heading() }, SpaceInk,
-                    max = if (tight) 19 else if (roomy) 34 else 23)
-                if (showRange) {
-                    val ops = settings.operations.sortedBy { it.ordinal }.joinToString(" ") { it.symbol }
-                    OrbitFit("${settings.minNumber}～${settings.maxNumber}  $ops  ·  ${settings.answerMode.label}",
-                        Modifier.weight(1.35f).padding(end = 12.dp), SpaceInk, if (roomy) 18 else 13,
-                        weight = if (roomy) FontWeight.Bold else FontWeight.Medium)
-                }
-                if (BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) {
-                    Text("开发版", color = SpaceInk, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
-                }
-                GardenButton(if (narrow) "设置" else "调整题目", primary = false) { audio.tap(); onSettings() }
-                Spacer(Modifier.width(8.dp))
-                GardenButton(if (narrow) "返回" else "返回游戏大厅", primary = false) { audio.tap(); onBack() }
-            }
-            Column(Modifier.fillMaxWidth().weight(1f).orbitScroll(rememberScrollState(), light = true),
-                verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
-                OrbitKind.entries.chunked(columns).forEach { row ->
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        row.forEach { kind ->
-                            val book = model.books[kind]
-                            val progress = when {
-                                !model.loaded -> "读取进度中…"
-                                book == null -> "检查存档"
-                                book.saves.isNotEmpty() -> {
-                                    val stage = book.stages[book.focus - 1]
-                                    when {
-                                        !compact -> "继续 · ${stage.name}"
-                                        stage.bonus -> "继续 · 特别"
-                                        else -> "继续 · 第${book.campaign.indexOf(book.focus) + 1}关"
-                                    }
-                                }
-                                book.completed == 0 -> "${book.campaign.size} 关冒险"
-                                else -> "已通过 ${book.completed} / ${book.campaign.size} 关"
-                            }
-                            WorldCard(kind, progress, tall, compact, space, Modifier.weight(1f).fillMaxHeight(),
-                                enabled = model.loaded) { audio.tap(); model.select(kind) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WorldCard(kind: OrbitKind, progress: String, tall: Boolean, compact: Boolean, space: Dp,
-                      modifier: Modifier, enabled: Boolean, enter: () -> Unit) {
-    val shape = RoundedCornerShape(19.dp)
-    val base = when (kind) {
-        OrbitKind.CHESS -> Color(0xFFFFD87A)
-        OrbitKind.PET -> Color(0xFFA4E7C9)
-        OrbitKind.TRIBE -> Color(0xFFFFBE8A)
-        OrbitKind.SIEGE -> Color(0xFFAFD8FF)
-        OrbitKind.ESTATE -> Color(0xFFFFB7AC)
-        OrbitKind.BEACON -> Color(0xFFD1C4FA)
-    }
-    val card = modifier.heightIn(min = space).clip(shape)
-        .background(Brush.verticalGradient(listOf(Color(0xFFFFF3D5), base)))
-        .border(2.dp, scrollEdge, shape).clickable(enabled = enabled, role = Role.Button, onClick = enter)
-        .padding(horizontal = 9.dp, vertical = 6.dp)
-    val broad = tall && space >= 260.dp
-    val legend = @Composable {
-        Text(kind.title, color = SpaceInk, fontSize = if (broad) 25.sp else if (tall) 20.sp else 15.sp,
-            lineHeight = if (broad) 33.sp else if (tall) 27.sp else 21.sp,
-            fontWeight = if (tall) FontWeight.Black else FontWeight.Bold)
-        Text(if (tall) kind.hint else kind.hint.replace("，", "\n"),
-            color = SpaceInk, fontSize = if (broad) 16.sp else 12.sp, lineHeight = if (broad) 22.sp else 18.sp)
-        if (tall) {
-            Text(progress, color = SpaceInk, fontSize = if (broad) 16.sp else 12.sp,
-                lineHeight = if (broad) 22.sp else 18.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = if (broad) 9.dp else 4.dp))
-        } else {
-            OrbitFit(progress, Modifier.padding(top = 4.dp), SpaceInk, max = 12, min = 10, weight = FontWeight.Medium)
-        }
-    }
-    if (compact) {
-        Column(card, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                kind.Emblem(Modifier.size((space * .43f).coerceIn(44.dp, 64.dp)))
-                Spacer(Modifier.width(5.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    OrbitFit(kind.title, color = SpaceInk, max = 15, min = 11)
-                    OrbitFit(progress, color = SpaceInk, max = 12, min = 10, weight = FontWeight.Medium)
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            OrbitFit(kind.hint, color = SpaceInk, max = 12, min = 10, weight = FontWeight.Normal)
-        }
-    } else if (tall) {
-        Column(card, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            kind.Emblem(Modifier.size((space - (if (broad) 112.dp else 96.dp)).coerceIn(68.dp, 202.dp)))
-            legend()
-        }
-    } else {
-        Row(card, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            kind.Emblem(Modifier.size((space * .65f).coerceIn(50.dp, 82.dp)))
-            Spacer(Modifier.width(6.dp))
-            Column(Modifier.weight(1f, fill = false)) { legend() }
-        }
-    }
-}
-
-@Composable
-internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirector, back: () -> Unit) {
+internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirector,
+                      onSettings: () -> Unit, back: () -> Unit) {
     val stage = model.stage
     val choice = book.stages[stage - 1]
     val developer = BuildConfig.UNLOCK_DEFENSE_CAMPAIGN
@@ -263,7 +93,8 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
         val short = maxHeight < 410.dp
         val roomy = orbitRoomy(maxWidth.value.toInt(), maxHeight.value.toInt())
         val side = maxWidth >= 490.dp || (short && maxWidth >= 410.dp)
-        val showEmblem = side && (maxWidth >= 560.dp || scale < 1.5f)
+        val compactButtons = maxWidth / scale < 485.dp
+        val showEmblem = side && !compactButtons
         val detailFraction = when {
             short && scale > 1.65f -> .44f
             scale > 1.2f -> .39f
@@ -276,8 +107,9 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
                 if (showEmblem) book.kind.Emblem(Modifier.size(if (roomy) 58.dp else 46.dp))
                 OrbitFit(book.kind.title, Modifier.weight(1f).semantics { heading() }, StarGold,
                     max = if (roomy) 26 else if (side) 18 else 16, min = 10)
-                GardenButton("玩法", primary = false) { audio.tap(); model.help() }
-                GardenButton("返回乐园", primary = false) { audio.tap(); back() }
+                GardenButton(if (compactButtons) "玩法" else "怎么玩", primary = false) { audio.tap(); model.help() }
+                GardenButton(if (compactButtons) "调题" else "调整题目", primary = false) { audio.tap(); onSettings() }
+                GardenButton(if (compactButtons) "返回" else "返回大厅", primary = false) { audio.tap(); back() }
             }
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {

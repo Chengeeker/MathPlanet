@@ -47,7 +47,7 @@ internal class BeaconGame(
     override val score get() = with(battle) { lives * 100 + kills * 10 + cleared * 25 + crystals }
     override val summary get() = with(battle) {
         val first = if (lives > 0) "守住 $wave 波 · 剩 ${lives} 颗心" else
-            "第 $wave 波 · ${breach?.title ?: "敌人"}碰到了星灯"
+            "第 $wave 波 · ${breach?.title ?: "敌人"}碰到了灯笼"
         val end = if (lives > 0) "剩余 $crystals 晶石" else breach?.tip.orEmpty()
         "$first\n击退 $kills 只 · 清障 $cleared/${map.blocks.size} 处\n$end"
     }
@@ -142,7 +142,7 @@ internal class BeaconGame(
             index in map.path -> {
                 val unit = enemyOn(index)
                 if (unit == null) {
-                    battle.note(if (index == map.end) "保护这盏星灯" else "这是来敌路线")
+                    battle.note(if (index == map.end) "保护这盏灯笼" else "敌人沿这条路走")
                 } else {
                     battle.markedId = unit.id.takeIf { it != battle.markedId }
                     battle.markedCell = null
@@ -236,6 +236,7 @@ internal class BeaconGame(
         val ore = battle.markedCell?.let(battle.blocks::get)
         val target = battle.enemies.firstOrNull { it.id == battle.markedId }
         val note = battle.notice.takeIf { it.isNotBlank() && battle.noticeUntil > battle.clock }
+            ?.replace("星灯", "灯笼") // Old checkpoints include the last message verbatim.
         if (selected != null) {
             if (note != null) return note
             val shortage = selected.price - battle.crystals
@@ -255,7 +256,7 @@ internal class BeaconGame(
         if (target != null) return "集火${target.kind.title} · ${target.hp}/${target.maxHp}"
         if (preview != null) return "选好塔，再点空位确认"
         if (battle.towers.isEmpty()) return when {
-            battle.crystals < 4 -> "点上方答题，拿晶石建塔"
+            battle.crystals < 4 -> "点上方答题，赚晶石建塔"
             else -> "先选塔，再点亮格建造"
         }
         if (reinforce && answers > 0) return "飞耳跑得快，点塔升级或再建一座"

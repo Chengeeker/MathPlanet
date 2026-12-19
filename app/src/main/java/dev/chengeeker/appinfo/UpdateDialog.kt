@@ -3,21 +3,32 @@ package dev.chengeeker.appinfo
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.game.maths.GardenButton
+import com.game.maths.OrbitTapGuard
+import com.game.maths.SpaceInk
+import com.game.maths.StarGold
+import com.game.maths.orbitTapBoundary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -153,58 +164,58 @@ internal fun UpdateDialog(
         candidate.newer -> "发现新版本 ${candidate.label}"
         else -> "已是最新版本"
     }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("检查更新") },
-        text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Text("当前版本 $installed（$code）", style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth().selectableGroup()) {
-                    listOf("正式版", "预发行版").forEachIndexed { index, label ->
-                        val selected = preview == (index == 1)
-                        Row(
-                            Modifier.weight(1f).heightIn(min = 48.dp).selectable(
-                                selected, role = Role.RadioButton, onClick = {
-                                    if (!selected) {
-                                        request = null
-                                        preview = index == 1
-                                        prefs.edit().putBoolean("preview", preview).apply()
-                                    }
-                                }
-                            ),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(selected = selected, onClick = null)
-                            Text(label, Modifier.padding(start = 8.dp))
+    val taps = remember { OrbitTapGuard() }
+    val panel = Modifier.orbitTapBoundary(taps) { candidate?.newer == true }
+    AppInfoPrompt("检查更新", "当前版本 $installed（$code）", close, panel, body = {
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("正式版", "预发行版").forEachIndexed { index, label ->
+                val selected = preview == (index == 1)
+                val shape = RoundedCornerShape(14.dp)
+                Box(Modifier.weight(1f).clip(shape).background(if (selected) StarGold else Color.White)
+                    .border(1.5.dp, if (selected) Color(0xFFBB7E27) else Color(0xFFD8C9A7), shape)
+                    .selectable(selected, role = Role.RadioButton, onClick = {
+                        if (!selected) {
+                            request = null
+                            preview = index == 1
+                            prefs.edit().putBoolean("preview", preview).apply()
                         }
-                    }
+                    }).heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text(label, color = SpaceInk, fontSize = 15.sp, lineHeight = 21.sp,
+                        textAlign = TextAlign.Center, fontWeight = if (selected) FontWeight.Black else FontWeight.Bold)
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (busy) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    if (message != null) {
-                        Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            color = if (failure != null || openFailed) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-            }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("关闭") } },
-        confirmButton = {
-            TextButton(onClick = { request = CheckRequest(preview) }, enabled = !busy) { Text("检查更新") }
-            if (candidate?.newer == true) {
-                TextButton(onClick = {
-                    val link = feed.link(candidate)
-                    openFailed = runCatching {
-                        if (open != null) open(link) else context.startActivity(browserIntent(link))
-                    }.isFailure
-                }) { Text(if (candidate.apk == null) "查看发行页" else "下载更新") }
             }
         }
-    )
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            if (busy) {
+                InfoBusyIcon()
+                Spacer(Modifier.width(6.dp))
+            }
+            if (message != null) {
+                Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (failure != null || openFailed) Color(0xFF993A24) else InfoBlue,
+                    textAlign = TextAlign.Center, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        // A result must never turn the "check" button under a finger into a browser link.
+        if (candidate?.newer == true) {
+            Spacer(Modifier.height(8.dp))
+            GardenButton(if (candidate.apk == null) "查看发行页" else "下载更新", Modifier.fillMaxWidth()) {
+                val link = feed.link(candidate)
+                openFailed = runCatching {
+                    if (open != null) open(link) else context.startActivity(browserIntent(link))
+                }.isFailure
+            }
+        }
+    }) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            GardenButton("关闭", Modifier.weight(1f), primary = false, onClick = close)
+            GardenButton("检查更新", Modifier.weight(1.5f), primary = candidate?.newer != true, enabled = !busy) {
+                request = CheckRequest(preview)
+            }
+        }
+    }
 }

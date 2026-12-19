@@ -4,36 +4,92 @@ import android.content.Context
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.view.WindowManager.LayoutParams.MATCH_PARENT
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import com.game.maths.DefensePlant
+import com.game.maths.GardenButton
+import com.game.maths.OrbitSheetPanel
+import com.game.maths.PlanetBackground
+import com.game.maths.PlantPortrait
+import com.game.maths.R
+import com.game.maths.SmallPill
+import com.game.maths.SpaceInk
+import com.game.maths.gardenSurface
+import com.game.maths.orbitScroll
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+
+internal val InfoBlue = Color(0xFF34486B)
+
+@Composable
+internal fun InfoBusyIcon() {
+    PlantPortrait(DefensePlant.SUN, Modifier.size(32.dp).clearAndSetSemantics {
+        progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+    }, animate = true)
+}
+
+@Composable
+internal fun AppInfoPrompt(
+    title: String, detail: String, close: () -> Unit, modifier: Modifier = Modifier,
+    body: @Composable ColumnScope.() -> Unit = {},
+    actions: @Composable ColumnScope.() -> Unit
+) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // Keep the actions reachable even when the content needs to scroll.
+        OrbitSheetPanel(modifier.widthIn(max = 510.dp).fillMaxWidth(.94f).padding(vertical = 8.dp),
+            body = {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.mascot), contentDescription = null,
+                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = .8f)).padding(4.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(title, Modifier.semantics { heading() }, color = SpaceInk,
+                            fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Black)
+                        Text(detail, color = InfoBlue, fontSize = 15.sp, lineHeight = 22.sp)
+                    }
+                }
+                body()
+            }, actions = actions)
+    }
+}
 
 internal class AppInfoActions(
     val check: () -> Unit,
@@ -49,12 +105,9 @@ internal fun rememberAppInfo(): AppInfoActions {
     if (checking) UpdateDialog(releaseFeed, appVersion, buildNumber) { checking = false }
     document?.let { page ->
         if (page == "about") {
-            AlertDialog(
-                onDismissRequest = { document = null },
-                title = { Text("关于应用") },
-                text = { Text("$appName\n版本 $appVersion（$buildNumber）") },
-                confirmButton = { TextButton(onClick = { document = null }) { Text("关闭") } }
-            )
+            AppInfoPrompt("关于应用", "$appName\n版本 $appVersion（$buildNumber）", { document = null }) {
+                GardenButton("关闭", Modifier.fillMaxWidth()) { document = null }
+            }
         } else {
             AppDocument(page == "privacy") { document = null }
         }
@@ -108,7 +161,7 @@ internal fun AppDocument(privacy: Boolean, close: () -> Unit) {
         onDismissRequest = back,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        val surface = MaterialTheme.colorScheme.surface.copy(alpha = 1f)
+        val surface = Color(0xFF81D8FF)
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         LaunchedEffect(window, surface) {
             if (window == null) return@LaunchedEffect
@@ -130,55 +183,68 @@ internal fun AppDocument(privacy: Boolean, close: () -> Unit) {
                 isAppearanceLightNavigationBars = darkIcons
             }
         }
-        Surface(Modifier.fillMaxSize(), color = surface) {
-            Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
-                    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp).heightIn(min = 56.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = back) { Text("返回") }
-                        Text(title, Modifier.weight(1f).padding(start = 8.dp).semantics { heading() },
-                            style = MaterialTheme.typography.titleLarge, maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    }
-                    when {
-                        failed -> TextButton(onClick = { retry++ }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                            Text("读取失败，点此重试")
-                        }
-                        !privacy && selected == null && notices != null -> {
-                            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
-                                items(notices.orEmpty(), key = { it.name }) { item ->
-                                    ListItem(
-                                        headlineContent = { Text(item.name) },
-                                        supportingContent = { Text(item.license) },
-                                        modifier = Modifier.clickable(role = Role.Button) { selected = item.name }
-                                    )
+        // Keep the opaque artwork under both system bars. Only the reader is inset.
+        Box(Modifier.fillMaxSize().background(PlanetBackground).safeDrawingPadding(),
+            contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SmallPill("返回", back)
+                    Text(title, Modifier.weight(1f).padding(start = 12.dp).semantics { heading() },
+                        color = SpaceInk, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Black,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.height(8.dp))
+                when {
+                    failed -> GardenButton("读取失败，点此重试", Modifier.align(Alignment.CenterHorizontally)) { retry++ }
+                    !privacy && selected == null && notices != null -> {
+                        LazyColumn(Modifier.fillMaxSize(), state = listState,
+                            verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+                            items(notices.orEmpty(), key = { it.name }) { item ->
+                                Row(Modifier.fillMaxWidth().gardenSurface()
+                                    .clickable(role = Role.Button) { selected = item.name }
+                                    .heightIn(min = 76.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.name, color = SpaceInk, fontSize = 17.sp,
+                                            lineHeight = 23.sp, fontWeight = FontWeight.Bold)
+                                        Text(item.license, color = InfoBlue, fontSize = 14.sp, lineHeight = 21.sp)
+                                    }
+                                    Text("›", color = InfoBlue, fontSize = 26.sp, fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(start = 10.dp).clearAndSetSemantics { })
                                 }
                             }
                         }
-                        content != null -> key(title) {
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                                .padding(horizontal = 24.dp, vertical = 12.dp)) {
-                                SelectionContainer {
-                                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                        if (privacy) {
-                                            Text("$appName 隐私政策", Modifier.semantics { heading() },
-                                                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                                            content.orEmpty().split("\n\n").forEach { paragraph ->
-                                                val section = paragraph.firstOrNull()?.isDigit() == true && ". " in paragraph.take(4)
-                                                Text(paragraph,
-                                                    if (section) Modifier.padding(top = 10.dp).semantics { heading() } else Modifier,
-                                                    style = if (section) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
-                                                    fontWeight = if (section) FontWeight.SemiBold else null)
-                                            }
-                                        } else {
-                                            Text(content.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    content != null -> key(title) {
+                        Column(Modifier.fillMaxWidth().weight(1f).gardenSurface()
+                            .orbitScroll(rememberScrollState(), light = true, innerPadding = true)
+                            .padding(horizontal = 18.dp, vertical = 16.dp)) {
+                            SelectionContainer {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    if (privacy) {
+                                        Text("$appName 隐私政策", Modifier.semantics { heading() },
+                                            color = SpaceInk, fontSize = 21.sp, lineHeight = 28.sp,
+                                            fontWeight = FontWeight.Black)
+                                        content.orEmpty().split("\n\n").forEach { paragraph ->
+                                            val section = paragraph.firstOrNull()?.isDigit() == true && ". " in paragraph.take(4)
+                                            Text(paragraph,
+                                                if (section) Modifier.padding(top = 8.dp).semantics { heading() } else Modifier,
+                                                color = SpaceInk, fontSize = if (section) 18.sp else 16.sp,
+                                                lineHeight = if (section) 26.sp else 24.sp,
+                                                fontWeight = if (section) FontWeight.Bold else FontWeight.Normal)
                                         }
+                                    } else {
+                                        Text(content.orEmpty(), color = SpaceInk, fontSize = 15.sp, lineHeight = 22.sp)
                                     }
                                 }
-                                Spacer(Modifier.height(24.dp))
                             }
+                            Spacer(Modifier.height(8.dp))
                         }
-                        else -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                    }
+                    else -> Row(Modifier.align(Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        InfoBusyIcon()
+                        Text("正在读取…", color = SpaceInk, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

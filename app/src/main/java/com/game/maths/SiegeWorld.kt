@@ -32,14 +32,14 @@ import androidx.compose.ui.window.DialogProperties
 internal object SiegeWorld : OrbitWorld {
     override val stages = SiegeRoutes.all.map { it.mapEntry }
     override val instructions = listOf(
-        "左边蓝塔是我方，右边红塔是对手。先攻破对方灯塔就赢。时间到比较剩余生命，相同算平局。",
-        "答对 1 题就能派兵，开战前最多答 3 题。每题得 4 能量，最多攒 12 点。答题时战斗暂停。",
-        "新开局每答对 3 题，接下来 2 次由灯塔自动补能，然后再答题。旧存档显示「手动补给」，仍要逐次答题。",
-        "手动和自动都用 1 份补给换 4 能量。补给最多 3 份，开战后慢慢恢复。补给用完或能量超过 8 点，灯塔就等一等。",
-        "选下方队员，再点左边亮格才花能量。第一名队员落地就开战。第 3 关起可以在开战前换牌。",
-        "两路共用一座灯塔，塔一次只能打一个对手。看清来敌路线，近战放前面，射手和治疗放后面。",
-        "选法术再点目标附近的亮格。法术不能直接伤塔，点空不会消耗能量。再点已选牌可取消。",
-        "战斗中可打开图鉴看能力和场地规则，合上再继续。卡牌上标出的秒数是再次使用要等的时间。"
+        "第一关，点右上角「答题」。答对一题后，点下方的「盾牌兵」，再点上路河左边的亮格。第一队出发就开战。",
+        "守住左边的蓝塔，攻破右边的红塔就赢。时间到，剩余生命多的塔获胜。两塔生命相同算平局。",
+        "答对一题用 1 份补给，换 4 点能量。开战前最多答 3 题，能量最多攒 12 点。战斗中答题，时间会暂停。",
+        "每答对 3 题，灯塔会在战斗中自动用接下来的 2 份补给，每份换 4 点能量。用完这两次再答题。显示「手动补给」的旧局需要每次都答题。",
+        "补给最多 3 份，开战后自动恢复。能量超过 8 点时，先派兵或用法术，给下一次补充留出 4 点空位。",
+        "先看上方的来敌提示。两路共用一座塔，塔一次只能打一个敌人。把盾牌兵放在前面，弓箭手放在后面。",
+        "卡牌上的点数是要花的能量，秒数是还要等多久。再点已选的牌可以取消。法术要点目标附近的亮格，不能直接打塔，点空不花能量。",
+        "第 3 关起，开战前点「配卡」可以换牌。战斗中点「图鉴」可以暂停，看卡牌能力和场地规则。"
     )
     override fun start(stage: Int, seed: Long, profile: String) = SiegeGame(stage, seed, profile)
     override fun load(stage: Int, input: BattleReader) = SiegeGame.load(stage, input)
@@ -60,8 +60,8 @@ private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
     val wait = siegeSeconds(order.at - game.battle.ticks)
     val forecast = when {
         order.at >= game.route.seconds * 20 -> "最后一波 · 不再增援"
-        !game.started -> "首队 · ${siegeRoad(order.lane)}${order.card.title}"
-        else -> "${siegeRoad(order.lane)} · ${wait}秒后${order.card.title}"
+        !game.started -> "来敌 · ${siegeRoad(order.lane)}${order.card.title}"
+        else -> "${siegeRoad(order.lane)}来敌 · ${wait}秒后${order.card.title}"
     }
     val imminent = game.started && wait <= 3
     val info = game.hint
@@ -256,8 +256,7 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
 
     Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BoxWithConstraints(Modifier.widthIn(max = 860.dp).fillMaxWidth(.96f).heightIn(max = wideHeight)
-            .clip(RoundedCornerShape(20.dp)).background(siegeCream)
-            .border(3.dp, StarGold, RoundedCornerShape(20.dp)).padding(horizontal = 13.dp, vertical = 8.dp)) {
+            .gardenSurface().padding(horizontal = 13.dp, vertical = 8.dp)) {
             val dual = maxWidth >= 486.dp
             val minimum = with(LocalDensity.current) { 11.sp.toDp() }
             val columns = if (dual) {
@@ -400,7 +399,7 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
 
             Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    OrbitFit(if (!edit) "对决图鉴 · ${game.collectionSize}/${SiegeCard.entries.size}"
+                OrbitFit(if (!edit) "卡牌图鉴 · ${game.collectionSize}/${SiegeCard.entries.size}"
                         else "调整卡组 · ${opened.size} 张已开放", Modifier.weight(1f).semantics { heading() },
                         SpaceInk, 19)
                     GardenButton(if (pause) "继续战斗" else "返回战场", onClick = ::close)

@@ -3,14 +3,15 @@ package com.game.maths
 import kotlin.math.abs
 
 internal enum class OrbitKind(
-    val title: String, val hint: String, val sharedCampaign: Boolean = false
+    val title: String, val formerTitle: String, val howToPlay: String, val sharedCampaign: Boolean = false
 ) {
-    CHESS("星兽棋阵", "招募合星，排兵布阵"),
-    PET("星宠远征", "探索岛屿，收集伙伴", true),
-    TRIBE("星岛部落", "建造家园，出征守岛", true),
-    SIEGE("双塔对决", "搭配卡组，双路攻防"),
-    ESTATE("财富环游", "组合步数，置业收租"),
-    BEACON("星灯保卫战", "沿路建塔，守护星灯");
+    // The archive uses enum identities. Only older practice records use the displayed names.
+    CHESS("动物自走棋", "星兽棋阵", "答题赚金币，买动物摆上棋盘。三只相同的能合成，开战后它们自动对战。"),
+    PET("宠物训练师", "星宠远征", "答题攒能量，带宠物闯关。看准时机反击，还能邀请对手加入队伍。", true),
+    TRIBE("海岛攻防战", "星岛部落", "答题得木材、石头和令旗。用木石建箭塔，点「布阵」用令旗派兵守岛或攻岛。", true),
+    SIEGE("卡牌攻城战", "双塔对决", "答题攒能量，选卡牌派兵。走上路还是下路？守住自己的塔，攻破对手的塔。"),
+    ESTATE("开店大亨", "财富环游", "答题领数字牌，选牌走到空店。点「开店」，就能向来客收租。"),
+    BEACON("弯道塔防", "星灯保卫战", "答题得晶石，在路边建塔、升级。拦住一波波小怪，保护路尽头的灯笼。");
 
     val world: OrbitWorld get() = when (this) {
         CHESS -> ChessWorld
@@ -57,7 +58,7 @@ internal class OrbitSession(
         if (game.result != OrbitResult.PLAYING || game.reward == null || asking) return false
         val s = settings.normalized()
         val key = listOf(s.minNumber, s.maxNumber, s.terms, s.operations.sortedBy { it.ordinal }).joinToString()
-        if (key != syllabus) {
+        if (key != syllabus || schedule.any { it !in s.operations } || pending?.problem?.fitsPractice(s) == false) {
             pending = null
             schedule = emptyList()
             recent = emptyList()
@@ -80,52 +81,47 @@ internal class OrbitSession(
     private fun nextProblem(s: GameSettings, op: Operation): MathProblem? {
         var best: MathProblem? = null
         var oldest = Int.MAX_VALUE
-        var fewestIdleSteps = Int.MAX_VALUE
+        var lowestPenalty = Int.MAX_VALUE
         val mixedChain = s.terms > 2 && Operation.MULTIPLY in s.operations && Operation.DIVIDE in s.operations
+        // On tiny tables the least idle products can all have the same answer.
+        // Reuse the two recorded skills, keeping the checkpoint format unchanged.
+        val narrowChain = s.terms > 2 && s.operations.size == 1 && when (op) {
+            Operation.ADD, Operation.SUBTRACT -> s.maxNumber <= s.terms + 2
+            else -> s.maxNumber < (2 shl s.terms)
+        }
+        val lastAnswers = if (narrowChain) recent.takeLast(2).mapNotNull { parseRecordedQuestion(it)?.answer }
+            else emptyList()
         repeat(if (mixedChain) 24 else 12) { attempt ->
-            val alternative = if (attempt > 0) factoredChain(s, op) else null
-            val q = alternative ?: MathEngine.generate(s, random, op)
+            val q = MathEngine.generate(s, random, op)
                 ?: return best ?: MathEngine.generate(s, random)
-            val used = recent.lastIndexOf(RoundProblemPlanner.learningKey(q))
+            // In a small multiplication table the fresh skills may all be ×1
+            // after a few questions. Keep the generator's occasional basics,
+            // but don't preferentially select them when searching for variety.
+            if (attempt > 0 && s.terms == 2 && s.maxNumber >= 8 &&
+                (op == Operation.MULTIPLY || op == Operation.DIVIDE) &&
+                (q.steps.first().operand == 1 || abs(if (op == Operation.MULTIPLY) q.start else q.answer) == 1))
+                return@repeat
+            val repeats = lastAnswers.lastOrNull() == q.answer
+            val thirdInARow = repeats && lastAnswers.size == 2 && lastAnswers.first() == q.answer
+            // Prefer a different answer to a third consecutive match, even if
+            // its expression is older. If no alternative exists, rotate as usual.
+            val used = recent.lastIndexOf(RoundProblemPlanner.learningKey(q)) +
+                if (thirdInARow) recent.size + 1 else 0
             // Keep ×1 and ÷1 in single-step practice. In a chain they can fill every
             // remaining slot once an early result approaches the configured limit.
             val idle = if (q.steps.size == 1) 0 else q.steps.count {
-                it.operand == 1 && (it.operator == Operation.MULTIPLY || it.operator == Operation.DIVIDE)
+                it.operand == 0 || it.operand == 1 &&
+                    (it.operator == Operation.MULTIPLY || it.operator == Operation.DIVIDE)
             }
-            if (used < 0 && idle == 0) return q
-            if (used < oldest || (used == oldest && idle < fewestIdleSteps)) {
+            val penalty = idle + if (repeats) 1 else 0
+            if (used < 0 && penalty == 0) return q
+            if (used < oldest || (used == oldest && penalty < lowestPenalty)) {
                 best = q
                 oldest = used
-                fewestIdleSteps = idle
+                lowestPenalty = penalty
             }
         }
         return best
-    }
-
-    /** Reserve room for the remaining factors, then use the same product in reverse
-     * for exact division. Narrow ranges fall back to the regular generator. */
-    private fun factoredChain(s: GameSettings, op: Operation): MathProblem? {
-        if (s.terms < 3 || s.operations.size != 1 ||
-            (op != Operation.MULTIPLY && op != Operation.DIVIDE)) return null
-        val minimum = maxOf(2, s.minNumber)
-        var budget = s.maxNumber
-        val factors = ArrayList<Int>(s.terms)
-        for (index in 0 until s.terms) {
-            var cap = budget
-            repeat(s.terms - index - 1) { cap /= minimum }
-            // A single possible tuple would repeat one question for the entire round.
-            if (index == 0 && cap <= minimum) return null
-            val factor = random.nextInt(minimum, cap + 1)
-            budget /= factor
-            factors += factor
-        }
-        factors.shuffle(random)
-        val base = if (s.allowNegative && random.nextBoolean()) -factors.first() else factors.first()
-        val steps = factors.drop(1).map { MathStep(op, it) }
-        val product = steps.fold(base) { value, step -> value * step.operand }
-        val start = if (op == Operation.DIVIDE) product else base
-        val answer = if (op == Operation.DIVIDE) base else product
-        return MathProblem(start, steps, answer, MathEngine.choices(answer, s.minNumber, s.maxNumber, random))
     }
 
     fun elapsed(now: Long) = (pending?.elapsed ?: 0L) + (began?.let { (now - it).coerceAtLeast(0L) } ?: 0L)

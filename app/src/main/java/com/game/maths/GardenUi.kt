@@ -68,7 +68,7 @@ internal fun GardenMap(mode: GardenMode, progress: GardenProgress, previous: Str
     // A smaller fitted font must not change the height of just one card.
     val titleHeight = with(LocalDensity.current) { 24.sp.toDp() }
     val titleSize = remember { TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 15.sp, stepSize = 0.5.sp) }
-    Column(Modifier.fillMaxSize().background(night).padding(horizontal = 10.dp, vertical = if (compact) 5.dp else 10.dp),
+    Column(Modifier.fillMaxSize().background(night).gameSafeArea().padding(horizontal = 10.dp, vertical = if (compact) 5.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(gap)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(mode.title, fontSize = 21.sp, color = gold, fontWeight = FontWeight.Black)
