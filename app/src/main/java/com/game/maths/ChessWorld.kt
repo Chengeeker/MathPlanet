@@ -1,8 +1,6 @@
 package com.game.maths
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -11,8 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -72,33 +67,6 @@ private val ChessClan.printInk: Color get() = when (this) {
 private fun Modifier.shelf(selected: Boolean = false, dark: Boolean = false) =
     clip(rounding).drawBehind { drawChessShelf(selected, dark) }
         .border(if (selected) 2.dp else 1.dp, if (selected) paper else Color(0xFF955526), rounding)
-
-/** The board keeps the garden controls' hit area and label metrics. Only the finish is different. */
-@Composable
-private fun ChessKey(
-    label: String, modifier: Modifier = Modifier, primary: Boolean = true,
-    enabled: Boolean = true, onClick: () -> Unit
-) {
-    val compact = LocalCompactGameLabels.current
-    val edge = when { !enabled -> Color(0xFF98715D); primary -> paper; else -> Color(0xFFF2B865) }
-    val stain = when {
-        !enabled -> listOf(Color(0xFF816252), Color(0xFF725447))
-        primary -> listOf(Color(0xFFFFE99D), StarGold, Color(0xFFE69835))
-        else -> listOf(Color(0xFF995831), Color(0xFF744024), Color(0xFF63341E))
-    }
-    Button(
-        onClick = onClick, enabled = enabled, shape = rounding,
-        modifier = modifier.heightIn(min = 48.dp).clip(rounding).background(Brush.verticalGradient(stain)),
-        border = BorderStroke(1.5.dp, edge),
-        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent,
-            contentColor = if (primary) cocoa else paper, disabledContainerColor = Color.Transparent,
-            disabledContentColor = Color(0xFFF2E8DB)),
-        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 7.dp)
-    ) {
-        Text(label, textAlign = TextAlign.Center, fontSize = if (compact && !primary) 14.sp else 15.sp,
-            lineHeight = 20.sp, fontWeight = if (compact) FontWeight.Bold else FontWeight.Black)
-    }
-}
 
 /** The same screen position switches from Equip to Refresh and from Cancel to
  * Fight. Keep a double tap on the old action from also invoking the new one. */
@@ -253,26 +221,26 @@ private fun ChessBar(
                 ChessLabel("我方 ${health.take(6).count { it > 0 }} 只", mintInlay, Modifier.weight(1f), centered = true)
                 ChessLabel("对手 ${health.drop(6).count { it > 0 }} 只", Color(0xFFFFBB94),
                     Modifier.weight(1f), centered = true)
-                ChessKey(if (game.fast) "恢复原速" else "两倍速", primary = false) {
+                BoardButton(if (game.fast) "恢复原速" else "两倍速", primary = false) {
                     if (rightAction.allow()) controls.change { game.toggleSpeed() }
                 }
             }
             friend != null || purchase != null -> {
-                ChessKey("能力", primary = false) {
+                BoardButton("能力", primary = false) {
                     inspect(friend ?: purchase?.let { ChessPiece(it) })
                 }
                 if (friend != null && game.canSell) {
-                    ChessKey("送回 +${friend.resale} 金币", Modifier.weight(1f), primary = false, onClick = onSale)
+                    BoardButton("送回 +${friend.resale} 金币", Modifier.weight(1f), primary = false, onClick = onSale)
                 } else {
                     ChessLabel(if (friend != null) "保留最后一只" else "余额 ${game.coins} 金币",
                         StarGold, Modifier.weight(1f), lines = 2, centered = true)
                 }
-                ChessKey("取消", primary = false) {
+                BoardButton("取消", primary = false) {
                     if (rightAction.allow()) controls.change { game.cancel() }
                 }
             }
             else -> {
-                ChessKey("图鉴", primary = false) { inspect(null) }
+                BoardButton("图鉴", primary = false) { inspect(null) }
                 val bonds = game.bonds
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     ChessLabel("上阵 ${game.deployed}/${game.capacity} · 护符 ${if (game.rescued) 0 else 1}",
@@ -292,7 +260,7 @@ private fun ChessBar(
                     game.deployed == 0 -> "待上阵"
                     else -> "出战"
                 }
-                ChessKey(label, enabled = game.ready) {
+                BoardButton(label, enabled = game.ready) {
                     if (rightAction.allow()) controls.change { game.deploy() }
                 }
             }
@@ -353,7 +321,7 @@ private fun ChessShop(game: ChessGame, controls: OrbitControls, button: ChessBut
                 }
             }
         }
-        ChessKey(if (game.rollCost == 0) "免费刷新" else "刷新 −1 金币",
+        BoardButton(if (game.rollCost == 0) "免费刷新" else "刷新 −1 金币",
             Modifier.fillMaxWidth(), primary = false, enabled = game.canRefresh) {
             if (button.allow()) controls.change { game.refresh() }
         }
@@ -395,7 +363,7 @@ private fun ChessRewards(game: ChessGame, controls: OrbitControls, button: Chess
                 }
             }
         }
-        ChessKey("确认装备", Modifier.fillMaxWidth(), enabled = selectedItem != null) {
+        BoardButton("确认装备", Modifier.fillMaxWidth(), enabled = selectedItem != null) {
             selectedItem?.let { charm ->
                 if (button.allow()) controls.change { game.equip(charm) }
             }
