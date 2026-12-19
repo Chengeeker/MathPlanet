@@ -101,17 +101,17 @@ internal class AppInfoActions(
 )
 
 @Composable
-internal fun rememberAppInfo(): AppInfoActions {
+internal fun rememberAppInfo(pulse: () -> Unit): AppInfoActions {
     var checking by remember { mutableStateOf(false) }
     var document by rememberSaveable { mutableStateOf<String?>(null) }
-    if (checking) UpdateDialog(releaseFeed, appVersion, buildNumber) { checking = false }
+    if (checking) UpdateDialog(releaseFeed, appVersion, buildNumber, pulse) { checking = false }
     document?.let { page ->
         if (page == "about") {
             AppInfoPrompt("关于应用", "$appName\n版本 $appVersion（$buildNumber）", { document = null }) {
-                GardenButton("关闭", Modifier.fillMaxWidth()) { document = null }
+                GardenButton("关闭", Modifier.fillMaxWidth()) { pulse(); document = null }
             }
         } else {
-            AppDocument(page == "privacy") { document = null }
+            AppDocument(page == "privacy", pulse) { document = null }
         }
     }
     return remember {
@@ -132,7 +132,7 @@ private fun Context.notices(): List<Notice> {
 }
 
 @Composable
-internal fun AppDocument(privacy: Boolean, close: () -> Unit) {
+internal fun AppDocument(privacy: Boolean, pulse: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     var selected by rememberSaveable(privacy) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
@@ -190,20 +190,20 @@ internal fun AppDocument(privacy: Boolean, close: () -> Unit) {
         AdventureMenu(Modifier.fillMaxSize().background(PlanetBackground)) { _, _ ->
             Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SmallPill("返回", back)
+                    SmallPill("返回") { pulse(); back() }
                     Text(title, Modifier.weight(1f).padding(start = 12.dp).semantics { heading() },
                         color = SpaceInk, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Black,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(8.dp))
                 when {
-                    failed -> GardenButton("读取失败，点此重试", Modifier.align(Alignment.CenterHorizontally)) { retry++ }
+                    failed -> GardenButton("读取失败，点此重试", Modifier.align(Alignment.CenterHorizontally)) { pulse(); retry++ }
                     !privacy && selected == null && notices != null -> {
                         LazyColumn(Modifier.fillMaxSize(), state = listState,
                             verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                             items(notices.orEmpty(), key = { it.name }) { item ->
                                 Row(Modifier.fillMaxWidth().gardenSurface()
-                                    .clickable(role = Role.Button) { selected = item.name }
+                                    .clickable(role = Role.Button) { pulse(); selected = item.name }
                                     .heightIn(min = 76.dp).padding(horizontal = 18.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {

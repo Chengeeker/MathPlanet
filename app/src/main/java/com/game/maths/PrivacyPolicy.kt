@@ -2,6 +2,7 @@ package com.game.maths
 
 import android.app.Activity
 import android.content.Context
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 
 private const val POLICY_REVISION = 2
 
@@ -31,9 +33,18 @@ internal fun PrivacyNotice(content: @Composable () -> Unit) {
     if (acknowledged) {
         content()
     } else {
+        val view = LocalView.current
+        val settings = remember(context) {
+            context.getSharedPreferences("math_planet_settings", Context.MODE_PRIVATE)
+        }
+        val pulse: () -> Unit = {
+            if (settings.getBoolean("haptic", true)) {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            }
+        }
         Box(Modifier.fillMaxSize().background(PlanetBackground))
         if (showPolicy) {
-            PrivacyPolicyDialog(onClose = { showPolicy = false })
+            PrivacyPolicyDialog(pulse, onClose = { showPolicy = false })
         } else {
             PlanetPrompt(
                 title = "隐私提示",
@@ -41,8 +52,9 @@ internal fun PrivacyNotice(content: @Composable () -> Unit) {
                     "\n\n未满 14 周岁的用户，请由监护人陪同阅读并确认。",
                 primary = "开始使用", secondary = "查看隐私政策", secondaryColor = Color.White,
                 dismissOutside = false, onDismiss = { (context as? Activity)?.finish() },
-                onSecondary = { showPolicy = true },
+                onSecondary = { pulse(); showPolicy = true },
                 onPrimary = {
+                    pulse()
                     preferences.edit().putInt("acknowledged_revision", POLICY_REVISION).apply()
                     acknowledged = true
                 }
@@ -52,6 +64,6 @@ internal fun PrivacyNotice(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun PrivacyPolicyDialog(onClose: () -> Unit) {
-    dev.chengeeker.appinfo.AppDocument(true, onClose)
+internal fun PrivacyPolicyDialog(pulse: () -> Unit, onClose: () -> Unit) {
+    dev.chengeeker.appinfo.AppDocument(true, pulse, onClose)
 }
