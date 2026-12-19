@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import kotlin.math.PI
@@ -526,7 +527,8 @@ private val horizons = listOf(
     PetHorizon(Color(0xFF444694), Color(0xFFFFC9C0), Color(0xFFA485C9), Color(0xFF8680CA))
 )
 
-internal fun DrawScope.petLandscape(biome: Int) {
+// The rolling meadow extends past the horizon panel. Keep it off the type labels below.
+internal fun DrawScope.petLandscape(biome: Int) = clipRect {
     val (sky, haze, far, grass) = horizons[biome]
     val w = size.width
     val h = size.height
