@@ -160,7 +160,7 @@ fun SoloAdventureScreen(
         if (wide && p != null && !done) {
             // Money questions use CompactShopScreen above. Keep the calculation and
             // draft in view on a short phone even if a large keypad needs scrolling.
-            val compact = maxHeight < 420.dp
+            val compact = this@BoxWithConstraints.maxHeight < 420.dp
             val gap = if (compact) 6.dp else 14.dp
             Row(Modifier.fillMaxSize().padding(gap).padding(bottom = if (pinNext) 84.dp else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(gap),
