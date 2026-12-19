@@ -70,19 +70,22 @@ private class ChessButtonGuard(private val interval: Long) {
 @Composable
 private fun ChessLabel(
     text: String, color: Color, modifier: Modifier = Modifier,
-    large: Int = 15, lines: Int = 1, centered: Boolean = false
+    large: Int = 15, lines: Int = 1, centered: Boolean = false,
+    compact: Int = large, secondary: Boolean = false
 ) {
     val minimum = if (LocalDensity.current.fontScale > 1.5f) 9.5.sp else 11.sp
     val config = LocalConfiguration.current
-    val limit = when {
-        config.screenWidthDp >= 1150 && config.screenHeightDp >= 640 -> large + 5
-        config.screenWidthDp >= 840 && config.screenHeightDp >= 480 -> large + 3
-        else -> large
+    val extra = when {
+        config.screenWidthDp >= 1150 && config.screenHeightDp >= 640 -> 5
+        config.screenWidthDp >= 840 && config.screenHeightDp >= 480 -> 3
+        else -> 0
     }
+    val limit = if (extra == 0) compact else large + extra
+    val weight = if (secondary && extra == 0) FontWeight.Medium else FontWeight.Bold
     val fit = remember(limit, minimum) {
         TextAutoSize.StepBased(minFontSize = minimum, maxFontSize = limit.sp, stepSize = .5.sp)
     }
-    BasicText(text, modifier, style = TextStyle(color = color, fontWeight = FontWeight.Bold,
+    BasicText(text, modifier, style = TextStyle(color = color, fontWeight = weight,
         textAlign = if (centered) TextAlign.Center else TextAlign.Start),
         autoSize = fit, maxLines = lines)
 }
@@ -124,7 +127,8 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
         val arena: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 ChessLabel(game.hint, if (game.running || game.choosing) StarGold else Color.White,
-                    Modifier.fillMaxWidth().height(message).wrapContentHeight(), 15, 2, true)
+                    Modifier.fillMaxWidth().height(message).wrapContentHeight(), 15, 2, true,
+                    compact = 14, secondary = !game.running && !game.choosing)
                 ChessArena(game, controls, Modifier.weight(1f).fillMaxWidth()) { open(it) }
                 ChessBar(game, controls, Modifier.fillMaxWidth().height(control),
                     inspect = { open(it) }, onSale = { controls.audio.tap(); sellSlot = game.origin })
@@ -136,7 +140,7 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
                     game.running -> "战报"
                     game.choosing -> "选择装备"
                     else -> "星兽商店"
-                }, StarGold, Modifier.fillMaxWidth().height(message).wrapContentHeight(), 15, centered = true)
+                }, StarGold, Modifier.fillMaxWidth().height(message).wrapContentHeight(), 15, centered = true, compact = 14)
                 when {
                     game.running -> ChessReport(game, game.ticks, Modifier.weight(1f))
                     game.choosing -> ChessRewards(game, controls, storeAction, Modifier.weight(1f))
@@ -227,7 +231,8 @@ private fun ChessBar(
                         bonds.isEmpty() -> "${game.ground.label} · 靠河是前排"
                         else -> bonds.joinToString("、") { it.label } + "族羁绊已生效"
                     }
-                    ChessLabel(support, sea, Modifier.fillMaxWidth().weight(1f, fill = false), 12, centered = true)
+                    ChessLabel(support, sea, Modifier.fillMaxWidth().weight(1f, fill = false), 12,
+                        centered = true, secondary = true)
                 }
                 val label = when {
                     game.choosing -> "待装备"
@@ -279,9 +284,11 @@ private fun ChessShop(game: ChessGame, controls: OrbitControls, button: ChessBut
                         }
                         Column(Modifier.weight(1f)) {
                             ChessLabel("${beast.label} ${beast.cost}币", if (active || !canPay) tone else StarGold,
-                                Modifier.fillMaxWidth().weight(1f, fill = false), if (stats) 18 else 15)
+                                Modifier.fillMaxWidth().weight(1f, fill = false), if (stats) 18 else 15,
+                                compact = if (stats) 18 else 14)
                             ChessLabel(subtitle, if (active) SpaceInk else if (rank > 1) sea else beast.clan.tint,
-                                Modifier.fillMaxWidth().weight(1f, fill = false), if (stats) 15 else 13)
+                                Modifier.fillMaxWidth().weight(1f, fill = false), if (stats) 15 else 13,
+                                compact = if (stats) 15 else 12, secondary = !active && rank == 1)
                             if (stats) {
                                 val piece = ChessPiece(beast, rank)
                                 ChessLabel("生命 ${piece.health} · 攻击 ${piece.power}", tone,

@@ -68,11 +68,12 @@ internal fun OrbitBoardText(width: Int, height: Int, content: @Composable () -> 
     val font = orbitLabelScale(width, height, original.fontScale)
     val labels = if (font == original.fontScale) original else Density(original.density, font)
     CompositionLocalProvider(LocalOrbitOriginalDensity provides original, LocalDensity provides labels,
+        LocalCompactGameLabels provides !orbitRoomy(width, height),
         content = content)
 }
 
 @Composable
 internal fun OrbitReadingText(content: @Composable () -> Unit) {
     val original = LocalOrbitOriginalDensity.current ?: LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides original, content = content)
+    CompositionLocalProvider(LocalDensity provides original, LocalCompactGameLabels provides false, content = content)
 }

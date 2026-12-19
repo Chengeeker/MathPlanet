@@ -256,7 +256,11 @@ private fun PetMatchup(s: PetSession, tall: Boolean) {
 
 @Composable
 internal fun PetLabel(value: String, title: Boolean = false, modifier: Modifier = Modifier) {
-    Text(value, modifier.fillMaxWidth(), fontSize = if (title) 16.sp else 13.sp,
+    Text(value, modifier.fillMaxWidth(), fontSize = when {
+        !title -> 13.sp
+        LocalCompactGameLabels.current -> 15.sp
+        else -> 16.sp
+    },
         lineHeight = if (title) 21.sp else 18.sp, color = SpaceInk,
         fontWeight = if (title) FontWeight.Black else FontWeight.Medium,
         textAlign = TextAlign.Center)

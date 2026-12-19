@@ -135,11 +135,12 @@ internal fun OrbitLobby(model: OrbitController, settings: GameSettings, audio: A
             verticalArrangement = Arrangement.spacedBy(gap)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OrbitFit("星球乐园", Modifier.weight(1f).semantics { heading() }, SpaceInk,
-                    max = if (tight) 21 else if (roomy) 34 else 26)
+                    max = if (tight) 19 else if (roomy) 34 else 23)
                 if (showRange) {
                     val ops = settings.operations.sortedBy { it.ordinal }.joinToString(" ") { it.symbol }
                     OrbitFit("${settings.minNumber}～${settings.maxNumber}  $ops  ·  ${settings.answerMode.label}",
-                        Modifier.weight(1.35f).padding(end = 12.dp), SpaceInk, if (roomy) 18 else 14)
+                        Modifier.weight(1.35f).padding(end = 12.dp), SpaceInk, if (roomy) 18 else 13,
+                        weight = if (roomy) FontWeight.Bold else FontWeight.Medium)
                 }
                 if (BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) {
                     Text("开发版", color = SpaceInk, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
@@ -197,8 +198,9 @@ private fun WorldCard(kind: OrbitKind, progress: String, tall: Boolean, compact:
         .padding(horizontal = 9.dp, vertical = 6.dp)
     val broad = tall && space >= 260.dp
     val legend = @Composable {
-        Text(kind.title, color = SpaceInk, fontSize = if (broad) 25.sp else if (tall) 20.sp else 16.sp,
-            lineHeight = if (broad) 33.sp else if (tall) 27.sp else 21.sp, fontWeight = FontWeight.Black)
+        Text(kind.title, color = SpaceInk, fontSize = if (broad) 25.sp else if (tall) 20.sp else 15.sp,
+            lineHeight = if (broad) 33.sp else if (tall) 27.sp else 21.sp,
+            fontWeight = if (tall) FontWeight.Black else FontWeight.Bold)
         Text(if (tall) kind.hint else kind.hint.replace("，", "\n"),
             color = SpaceInk, fontSize = if (broad) 16.sp else 12.sp, lineHeight = if (broad) 22.sp else 18.sp)
         if (tall) {
@@ -206,7 +208,7 @@ private fun WorldCard(kind: OrbitKind, progress: String, tall: Boolean, compact:
                 lineHeight = if (broad) 22.sp else 18.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = if (broad) 9.dp else 4.dp))
         } else {
-            OrbitFit(progress, Modifier.padding(top = 4.dp), SpaceInk, max = 12, min = 10)
+            OrbitFit(progress, Modifier.padding(top = 4.dp), SpaceInk, max = 12, min = 10, weight = FontWeight.Medium)
         }
     }
     if (compact) {
@@ -215,12 +217,12 @@ private fun WorldCard(kind: OrbitKind, progress: String, tall: Boolean, compact:
                 kind.Emblem(Modifier.size((space * .43f).coerceIn(44.dp, 64.dp)))
                 Spacer(Modifier.width(5.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    OrbitFit(kind.title, color = SpaceInk, max = 16, min = 11)
-                    OrbitFit(progress, color = SpaceInk, max = 12, min = 10)
+                    OrbitFit(kind.title, color = SpaceInk, max = 15, min = 11)
+                    OrbitFit(progress, color = SpaceInk, max = 12, min = 10, weight = FontWeight.Medium)
                 }
             }
             Spacer(Modifier.height(6.dp))
-            OrbitFit(kind.hint, color = SpaceInk, max = 12, min = 10)
+            OrbitFit(kind.hint, color = SpaceInk, max = 12, min = 10, weight = FontWeight.Normal)
         }
     } else if (tall) {
         Column(card, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -270,7 +272,7 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
                 horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (showEmblem) book.kind.Emblem(Modifier.size(if (roomy) 58.dp else 46.dp))
                 OrbitFit(book.kind.title, Modifier.weight(1f).semantics { heading() }, StarGold,
-                    max = if (roomy) 26 else if (side) 19 else 16, min = 10)
+                    max = if (roomy) 26 else if (side) 18 else 16, min = 10)
                 GardenButton("玩法", primary = false) { audio.tap(); model.help() }
                 GardenButton("返回乐园", primary = false) { audio.tap(); back() }
             }
@@ -433,9 +435,9 @@ private fun StartStage(model: OrbitController, book: OrbitBook, open: Boolean, a
 
 @Composable
 internal fun OrbitFit(text: String, modifier: Modifier = Modifier, color: Color = Color.White,
-                      max: Int = 15, min: Int = 11) {
+                      max: Int = 15, min: Int = 11, weight: FontWeight = FontWeight.Bold) {
     val size = remember(min, max) { TextAutoSize.StepBased(minFontSize = min.sp, maxFontSize = max.sp, stepSize = .5.sp) }
     BasicText(text, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        style = TextStyle(color = color, fontWeight = FontWeight.Bold),
+        style = TextStyle(color = color, fontWeight = weight),
         autoSize = size)
 }

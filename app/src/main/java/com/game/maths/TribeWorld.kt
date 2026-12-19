@@ -96,7 +96,11 @@ internal fun TribeFieldScale(content: @Composable () -> Unit) {
 internal fun TribeText(
     text: String, title: Boolean = false, modifier: Modifier = Modifier, color: Color = SpaceInk
 ) {
-    Text(text, modifier.fillMaxWidth(), color = color, fontSize = if (title) 16.sp else 13.sp,
+    Text(text, modifier.fillMaxWidth(), color = color, fontSize = when {
+        !title -> 13.sp
+        LocalCompactGameLabels.current -> 15.sp
+        else -> 16.sp
+    },
         lineHeight = if (title) 21.sp else 18.sp, fontWeight = if (title) FontWeight.Black else FontWeight.Medium,
         textAlign = TextAlign.Center)
 }
@@ -294,7 +298,7 @@ private fun TribeOutlook(s: TribeSession, tall: Boolean) {
                 val routes = wave.targets.indices.filter { row ->
                     wave.targets[row] != null && (next || g.hp(row) > 0)
                 }
-                if (tall) OrbitFit((if (next) "下一站" else "第 ${index + 1} 站") + " · ${wave.name}",
+                if (tall) OrbitFit(if (next) "下一站 · ${wave.name}" else "各岸对手与克制",
                     Modifier.padding(vertical = 6.dp), StarGold)
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     Canvas(Modifier.fillMaxSize()) { tribeWater(area, false) }
@@ -416,7 +420,7 @@ private fun TribeBuildActions(s: TribeSession) {
         index < 0 -> {
             val large = LocalDensity.current.fontScale >= 1.7f
             val home = "${island.hall} 级家园"
-            OrbitFit(if (large) home else "${g.voyage.title} · $home", color = SpaceInk, max = 16, min = 12)
+            OrbitFit(home, color = SpaceInk, max = if (LocalCompactGameLabels.current) 15 else 16, min = 12)
             TribeFieldScale {
                 OrbitFit(if (large) g.incomeLine.replace(" ", "") else g.incomeLine, color = SpaceInk, max = 13, min = 10)
             }
@@ -449,8 +453,10 @@ private fun TribeBuildActions(s: TribeSession) {
             }
             TribeText("点空地建造，家园会保留。\n点建筑可以升级或移位。")
             TribeBuildMeter(island)
-            TribeText("木石各存 36，令旗与小队合计最多 9。")
-            TribeText("三星目标 · 满耐久，用旗不超过 ${g.voyage.thrifty} 面。")
+            OrbitFit("上限 · 木石各${TribeIsland.STORE}，旗和小队共${TribeGame.FLAGS}",
+                color = SpaceInk, max = 13, min = 11, weight = FontWeight.Medium)
+            OrbitFit("三星 · 满耐久，最多用${g.voyage.thrifty}面旗",
+                color = SpaceInk, max = 13, min = 11, weight = FontWeight.Medium)
         }
         site == null && type == null -> {
             TribeText("$coast · 选择建筑", true)

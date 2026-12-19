@@ -109,7 +109,7 @@ internal class SiegeGame(
             automaticReceipt -> "$stock · 自动 +4 能量"
             !started && automaticLeft > 0 -> "$stock · 开战后自动补 2 次"
             automaticLeft > 0 -> "$stock · 自动剩${automaticLeft}次"
-            !started && supplyStep == 0 -> "$stock · 答3题后自动补"
+            !started && supplyStep == 0 -> "$stock · 答3题自动补2次"
             else -> "$stock · 再答${MANUAL - supplyStep}题自动补"
         }
     }

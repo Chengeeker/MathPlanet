@@ -100,11 +100,11 @@ private fun EstateButton(label: String, modifier: Modifier, primary: Boolean = t
 @Composable
 private fun EstateFit(
     label: String, color: Color, modifier: Modifier = Modifier,
-    maxSp: Int = 14, align: TextAlign = TextAlign.Center
+    maxSp: Int = 14, align: TextAlign = TextAlign.Center, weight: FontWeight = FontWeight.Bold
 ) {
     val sizes = remember(maxSp) { TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = maxSp.sp, stepSize = .5.sp) }
     BasicText(label, modifier = modifier.wrapContentHeight(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-        style = TextStyle(color = color, fontWeight = FontWeight.Bold, textAlign = align), autoSize = sizes)
+        style = TextStyle(color = color, fontWeight = weight, textAlign = align), autoSize = sizes)
 }
 
 @Composable
@@ -181,7 +181,7 @@ private fun EstateSquare(
             estateSprite(center, size.minDimension * .49f) { icon(tile) }
         }
         EstateFit(name, SpaceInk, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(textHeight)
-            .padding(horizontal = 1.dp).clearAndSetSemantics { }, if (wide) 19 else 14)
+            .padding(horizontal = 1.dp).clearAndSetSemantics { }, if (wide) 19 else 13)
         if (step > 0 || hot) EstateFit(if (step > 0) "$step" else "热", Color.White,
             Modifier.align(Alignment.TopStart).size(17.dp).background(SpaceInk, RoundedCornerShape(7.dp))
                 .clearAndSetSemantics { }, 11)
@@ -270,7 +270,8 @@ private fun EstateLedgerHeader(g: EstateGame, controls: OrbitControls, modifier:
                                     if (height > 30.dp) {
                                         val assets = if (wide) "资产 ${g.wealth(p)} · ${g.shops(p)} 家店" else "资产 ${g.wealth(p)}"
                                         EstateFit(assets, Color.White, Modifier.fillMaxWidth(),
-                                            if (wide) 16 else if (shortRows) 11 else 12)
+                                            if (wide) 16 else if (shortRows) 11 else 12,
+                                            weight = if (wide) FontWeight.Bold else FontWeight.Medium)
                                     }
                                 }
                             }
@@ -372,8 +373,8 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, modifier: Modifi
 @Composable
 private fun EstateLine(text: String, tint: Color = Color.White, heading: Boolean = false) {
     val wide = LocalEstateWide.current
-    val font = if (heading) (if (wide) 21 else 16) else if (wide) 17 else 13
-    Text(text, color = tint, fontSize = font.sp, lineHeight = (font + if (wide) 7 else 5).sp,
+    val font = if (heading) (if (wide) 21 else 15) else if (wide) 17 else 13
+    Text(text, color = tint, fontSize = font.sp, lineHeight = (if (wide) font + 7 else if (heading) 21 else 18).sp,
         fontWeight = if (heading) FontWeight.Bold else if (tint == estateSky) FontWeight.Normal else FontWeight.Medium)
 }
 

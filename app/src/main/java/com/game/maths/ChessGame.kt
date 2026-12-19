@@ -270,7 +270,7 @@ internal class ChessGame(
         selected?.let { return placementHint(it) }
         focused?.let { return "${it.name} · 点另一格换位，原地再点取消" }
         return when {
-            earned == 0 && deployed == 0 -> "先答题赚 3 币，再到右边选星兽"
+            earned == 0 && deployed == 0 -> "先点上方答题，再到商店选星兽"
             earned == 0 -> "本轮答对 1 题就能出战"
             deployed == 0 -> "选商店星兽，再点左侧空位"
             deployed >= capacity -> "阵容已满 · 可换位、升星或出战"

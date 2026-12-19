@@ -99,9 +99,15 @@ private fun BeaconButton(
 @Composable
 private fun BeaconText(message: String, tint: Color = Color.White, large: Boolean = false, modifier: Modifier = Modifier) {
     val wide = LocalBeaconWide.current
-    val font = if (large) (if (wide) 21 else 16) else if (wide) 17 else 13
-    Text(message, modifier, color = tint, fontSize = font.sp, lineHeight = (font + if (wide) 7 else 4).sp,
-        fontWeight = if (large) FontWeight.Black else FontWeight.Bold)
+    val font = if (large) (if (wide) 21 else 15) else if (wide) 17 else 13
+    val weight = when {
+        wide && large -> FontWeight.Black
+        wide || large || tint == beaconWarning || tint == StarGold -> FontWeight.Bold
+        tint == beaconPale -> FontWeight.Normal
+        else -> FontWeight.Medium
+    }
+    Text(message, modifier, color = tint, fontSize = font.sp, lineHeight = (if (wide) font + 7 else if (large) 20 else 17).sp,
+        fontWeight = weight)
 }
 
 @Composable
@@ -177,8 +183,8 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
                     BeaconLabels(1.15f) { BeaconText("${rate}余 ${battle.remaining} 只", beaconMint, modifier = Modifier.weight(1.17f)) }
                 } else {
                     val label = when {
-                        g.answers == 0 -> "先答题"
-                        battle.towers.isEmpty() -> "先建塔"
+                        g.answers == 0 -> "待答题"
+                        battle.towers.isEmpty() -> "待建塔"
                         g.doubleSpeed -> "开波 ×2"
                         else -> "开第${battle.wave}波"
                     }
@@ -212,7 +218,8 @@ private fun BeaconCard(kind: BeaconKind, chosen: Boolean, affordable: Boolean, m
         Canvas(Modifier.size(if (wide) 48.dp else 29.dp)) { beaconSprite(center, size.minDimension * .49f) { tower(kind, 1) } }
         BeaconLabels(1.15f) {
             Text("${if (chosen) "✓" else ""}${kind.title} ${kind.price}", color = tint, fontSize = if (wide) 16.sp else 12.sp,
-                lineHeight = if (wide) 22.sp else 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.clearAndSetSemantics { })
+                lineHeight = if (wide) 22.sp else 16.sp, fontWeight = if (wide) FontWeight.Black else FontWeight.Bold,
+                modifier = Modifier.clearAndSetSemantics { })
         }
     }
 }
@@ -277,7 +284,7 @@ private fun BeaconPreview(wave: List<BeaconFoe>, title: String = "本波来敌")
     val counts = remember(wave) { wave.groupingBy { it }.eachCount().entries.toList() }
     Column(Modifier.fillMaxWidth().padding(top = 5.dp).background(OrbitNight, RoundedCornerShape(12.dp))
         .padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        BeaconText("$title · ${wave.size} 只", beaconMint)
+        BeaconText(if (counts.size == 1 && !LocalBeaconWide.current) title else "$title · ${wave.size} 只", beaconMint)
         if (counts.size < 3) {
             counts.forEach { (enemy, count) ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -13,6 +13,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +35,9 @@ internal val StarGold = Color(0xFFFFC65A)
 private val GardenCream = Color(0xFFF7F0D9)
 private val GardenBlue = Color(0xFF34486B)
 private val GardenMuted = Color(0xFF52627C)
+
+// Only opted-in game surfaces use lighter labels. Keep the full touch area.
+internal val LocalCompactGameLabels = staticCompositionLocalOf { false }
 
 @Composable
 internal fun GardenButton(
@@ -57,8 +61,10 @@ internal fun GardenButton(
         contentPadding = PaddingValues(horizontal = 15.dp, vertical = 7.dp)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val compact = LocalCompactGameLabels.current
             Text(label, color = if (enabled && subtitle != null && !primary) StarGold else Color.Unspecified,
-                textAlign = TextAlign.Center, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Black)
+                textAlign = TextAlign.Center, fontSize = if (compact && !primary) 14.sp else 15.sp,
+                lineHeight = 20.sp, fontWeight = if (compact) FontWeight.Bold else FontWeight.Black)
             if (subtitle != null) {
                 Text(subtitle, textAlign = TextAlign.Center, fontSize = 12.sp, lineHeight = 17.sp)
             }

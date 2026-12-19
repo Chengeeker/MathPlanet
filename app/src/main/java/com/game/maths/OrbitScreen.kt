@@ -172,7 +172,7 @@ private fun OrbitPlay(
                     } else if (maxWidth >= if (large) 460.dp else 370.dp) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             kind.Emblem(Modifier.size(40.dp))
-                            OrbitFit(name, Modifier.weight(1f), StarGold, 16)
+                            OrbitFit(name, Modifier.weight(1f), StarGold, 15)
                             OrbitFit(status, Modifier.weight(1.7f), OrbitAqua, 14)
                         }
                     } else {
