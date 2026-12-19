@@ -6,12 +6,12 @@ internal enum class OrbitKind(
     val title: String, val formerTitle: String, val howToPlay: String, val sharedCampaign: Boolean = false
 ) {
     // The archive uses enum identities. Only older practice records use the displayed names.
-    CHESS("动物自走棋", "星兽棋阵", "答题赚金币，买动物摆上棋盘。三只相同的能合成，开战后它们自动对战。"),
-    PET("宠物训练师", "星宠远征", "答题攒能量，带宠物闯关。看准时机反击，还能邀请对手加入队伍。", true),
-    TRIBE("海岛攻防战", "星岛部落", "答题得木材、石头和令旗。用木石建箭塔，点「布阵」用令旗派兵守岛或攻岛。", true),
-    SIEGE("卡牌攻城战", "双塔对决", "答题攒能量，选卡牌派兵。走上路还是下路？守住自己的塔，攻破对手的塔。"),
-    ESTATE("开店大亨", "财富环游", "答题领数字牌，选牌走到空店。点「开店」，就能向来客收租。"),
-    BEACON("弯道塔防", "星灯保卫战", "答题得晶石，在路边建塔、升级。拦住一波波小怪，保护路尽头的灯笼。");
+    CHESS("动物自走棋", "星兽棋阵", "答题赚金币，在商店买动物上阵。三只相同的能合成升星，开战后自动对战。"),
+    PET("宠物训练师", "星宠远征", "答题攒能量，带宠物挑战道馆。选招式反击，赢徽章，还能收服新伙伴。", true),
+    TRIBE("海岛攻防战", "星岛部落", "答题得木材、石头和令旗。用木石建箭塔，点「布阵」派兵守岛或出征。", true),
+    SIEGE("卡牌攻城战", "双塔对决", "答题攒圣水，选卡牌从上路或下路出兵。守住自己的防御塔，攻破对方的塔。"),
+    ESTATE("开店大亨", "财富环游", "答题领步数卡，选卡走到空店。买下店铺，等对手停在这里收租金。"),
+    BEACON("弯道塔防", "星灯保卫战", "答题得晶石，沿路建造和升级炮塔。拦住一波波小怪，保护路尽头的灯笼。");
 
     val world: OrbitWorld get() = when (this) {
         CHESS -> ChessWorld

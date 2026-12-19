@@ -1,25 +1,29 @@
 package com.game.maths
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -30,10 +34,10 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val skyText = Color(0xFFFDF1D5)
-private val skyPanel = Color(0xF2253453)
+private val skyText = TrailPaper
+private val skyPanel = Color(0xF2194C50)
 private val teamColor = Color(0xFF77F4C0)
-private val foeColor = Color(0xFFFFA080)
+private val foeColor = Color(0xFFFF8E9B)
 
 @Composable
 internal fun PetArena(s: PetSession) {
@@ -48,6 +52,9 @@ internal fun PetArena(s: PetSession) {
     val biome = g.trail.biome
     val won = g.scene == PetScene.REWARD
     val joining = g.captured
+    val entryForm = remember(g, player.id, g.selected) { form }
+    val evolving = won && !joining && form > entryForm
+    val gesture = petCue(Triple(player.id, won, joining), s.controls.paused || g.confirming || action != null)
     val forecast = action?.let(g::forecast)
     val counter = action != null && action != PetAction.INVITE && forecast != null &&
         !forecast.stun && forecast.hit < g.targetHp
@@ -67,64 +74,96 @@ internal fun PetArena(s: PetSession) {
                     foeColor, Modifier.weight(1f))
             }
         } else {
-            Text(if (joining) "新伙伴 · ${target.baby}" else "${g.targetName}认可了你！",
-                color = StarGold, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = TextAlign.Center,
+            Text(when {
+                joining -> "收服成功 · ${target.baby}"
+                evolving -> "进化成功 · ${player.name(form)}"
+                else -> "${g.targetName}认可了你！"
+            }, color = TrailPaper, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
-                    .background(skyPanel, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 5.dp))
+                    .background(TrailBerry, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 5.dp))
         }
         Canvas(Modifier.fillMaxWidth().weight(1f)) {
             val w = size.width
             val h = size.height
-            val d = minOf(w * .43f, h * .96f)
+            val d = minOf(w * .43f, h * .91f)
+            if (d <= 0f) return@Canvas
             val time = frame.toFloat() / PetGame.FRAMES
             val a = (time * 2f).coerceIn(0f, 1f)
             val b = (time * 2f - 1f).coerceIn(0f, 1f)
-            val cast = sin(a * PI).toFloat()
-            val reply = if (counter) sin(b * PI).toFloat() else 0f
-            val left = Offset(w * .245f, h * .53f)
-            val right = Offset(w * .755f, h * .49f)
-            for (center in listOf(left, right)) {
-                drawOval(SpaceInk.copy(.35f), center + Offset(-.51f * d, .324f * d), Size(d * 1.02f, d * .17f))
-                drawOval(skyText.copy(.83f), center + Offset(-.5f * d, .30f * d), Size(d, d * .162f))
+            val idle = if (action == null) gesture.floatValue else 1f
+            val wave = sin(PI * idle).toFloat().coerceAtLeast(0f)
+            val cast = sin(a * PI).toFloat().coerceAtLeast(0f)
+            val reply = if (counter) sin(b * PI).toFloat().coerceAtLeast(0f) else 0f
+            val defending = action == PetAction.PARRY || action == PetAction.GIFT && player.gift == PetGift.AEGIS
+            val brace = if (defending) minOf(1f, a * 2f, (1f - b) * 5f) else 0f
+            val left = Offset(w * .245f, h * .533f)
+            val right = Offset(w * .755f, h * .473f)
+            petPlatform(left, d, biome)
+            petPlatform(right, d, biome)
+            if (evolving || joining) {
+                val focus = if (joining) right else left
+                for (i in 0..9) rotate(idle * 68f + 36f * i, focus) {
+                    val beam = Path().apply {
+                        moveTo(focus.x, focus.y)
+                        lineTo(focus.x - d * .064f, focus.y - d * .56f)
+                        lineTo(focus.x + d * .064f, focus.y - d * .56f)
+                        close()
+                    }
+                    drawPath(beam, TrailPaper.copy(.47f * wave))
+                }
             }
-            drawPet(player, form, left + Offset(cast * .10f * d, -cast * .05f * d), d,
-                hurt = counter && b > .67f && takesHit, swing = cast)
+            val lunge = if (defending) 0f else cast
+            val hit = counter && b > .67f && takesHit
+            drawPet(player, if (evolving && idle < .43f) entryForm else form,
+                left + Offset((lunge * .105f - if (hit) .038f else 0f) * d, -lunge * .062f * d), d,
+                hurt = hit, swing = lunge + wave * .46f, brace = brace,
+                blink = idle in 0.21f..0.31f, cheer = if (won) wave else 0f)
             val friend = won || action == PetAction.INVITE
             drawPet(target, if (joining) 0 else otherForm, right + Offset(-reply * .10f * d, -reply * .05f * d),
                 if (won && joining) d * .93f else d, facingLeft = true,
-                hurt = !friend && a >= .68f && b < .23f, swing = reply)
+                hurt = !friend && a >= .68f && b < .23f, swing = reply + wave * .36f,
+                blink = idle in 0.57f..0.67f || forecast?.stun == true && b > 0f,
+                cheer = if (friend) maxOf(cast, wave) else 0f)
             if (friend) {
-                val glow = if (won) 1f else time
+                val glow = if (won) 1f + wave * .3f else time
+                val focus = if (evolving) left else right
                 repeat(7) { i ->
-                    val angle = i * .89f + glow
-                    val p = right + Offset(cos(angle) * .48f * d, sin(angle) * .43f * d)
+                    val angle = i * .89f + (if (won) idle else time) * 2.6f
+                    val p = focus + Offset(cos(angle) * .48f * d, sin(angle) * .43f * d)
                     petSpark(p, d * .06f * glow, StarGold)
                 }
-                petSpark(center, d * (.11f + .04f * glow), teamColor)
+                if (joining || action == PetAction.INVITE) {
+                    val point = center + Offset(0f, -d * .10f * wave)
+                    drawCircle(TrailPaper, d * .112f, point)
+                    petPaw(point, d * (.08f + .024f * wave), TrailBerry)
+                    if (!won) {
+                        drawArc(TrailPaper, -90f, 360f * time, false, right - Offset(.44f * d, .44f * d),
+                            Size(.88f * d, .88f * d), style = Stroke(.04f * d, cap = StrokeCap.Round))
+                    }
+                } else petSpark(center, d * (.11f + .04f * glow), teamColor)
             } else if (action != null) {
                 if (time <= .50f) petProjectile(left, right, player.type, a, d, action == PetAction.GIFT)
+                if (action == PetAction.GIFT) petGiftCue(left, right, d, time, player.gift)
                 if (time > .50f && counter) {
                     petProjectile(right, left, target.type, b, d, false)
-                    if (action == PetAction.PARRY || action == PetAction.GIFT && player.gift == PetGift.AEGIS) {
-                        drawArc(teamColor, -47f, 95f, false, left - Offset(.5f * d, .5f * d), Size(d, d),
-                            style = Stroke(.043f * d, cap = StrokeCap.Round))
-                    }
                 }
+                if (brace > 0f) petGuard(left + Offset(d * .355f, d * .055f), d * brace)
             } else petSpark(center, d * .088f, StarGold)
         }
         val line = when {
-            won -> "本关已结伴 ${g.joined} 位"
+            won -> "本关已收服 ${g.joined} 只"
             action != null -> when (action) {
-                PetAction.INVITE -> "正在邀请伙伴"
+                PetAction.INVITE -> "正在收服宠物"
                 PetAction.PARRY -> "架起护盾"
                 PetAction.GIFT -> player.gift.title
                 PetAction.POKE -> "轻击"
             }
             else -> "${g.weatherText ?: relationship} · 对手${g.intentText}"
         }
-        Column(Modifier.fillMaxWidth().background(skyPanel, RoundedCornerShape(10.dp))
+        Column(Modifier.fillMaxWidth().background(skyPanel, RoundedCornerShape(13.dp, 6.dp, 13.dp, 6.dp))
             .padding(horizontal = 6.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (enlarged) line.replace(" ", "") else line, color = StarGold, fontSize = 14.sp, lineHeight = 18.sp,
+            Text(if (enlarged) line.replace(" ", "") else line, color = if (g.intent == PetIntent.CRASH && !won && action == null)
+                Color(0xFFFFB5B6) else teamColor, fontSize = 14.sp, lineHeight = 18.sp,
                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             if (!won) {
                 // Keep both lines throughout the turn so the sprites do not
@@ -139,6 +178,50 @@ internal fun PetArena(s: PetSession) {
                     textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
         }
+    }
+}
+
+private fun DrawScope.petGuard(point: Offset, d: Float) {
+    val shield = Path().apply {
+        val x = point.x
+        val y = point.y
+        moveTo(x, y - .21f * d)
+        lineTo(x + .14f * d, y - .14f * d)
+        quadraticTo(x + .14f * d, y + .12f * d, x, y + .206f * d)
+        quadraticTo(x - .14f * d, y + .12f * d, x - .14f * d, y - .14f * d)
+        close()
+    }
+    drawPath(shield, TrailLeaf.copy(.91f))
+    drawPath(shield, TrailPaper, style = Stroke(d * .021f))
+    petPaw(point, .08f * d, teamColor)
+}
+
+private fun DrawScope.petGiftCue(left: Offset, right: Offset, d: Float, t: Float, gift: PetGift) {
+    val scale = sin(PI * t).toFloat().coerceAtLeast(0f)
+    if (scale <= .03f) return
+    val r = d * .045f * scale
+    when (gift) {
+        PetGift.MEND, PetGift.RALLY -> for (i in 0..3) {
+            val at = left + Offset((i * .18f - .28f) * d, (.18f - .63f * t + i % 2 * .14f) * d)
+            if (gift == PetGift.RALLY) petSpark(at, r * 1.2f, StarGold) else {
+                drawCircle(TrailLeaf, r * 1.36f, at)
+                drawLine(TrailPaper, at - Offset(r, 0f), at + Offset(r, 0f), r * .56f)
+                drawLine(TrailPaper, at - Offset(0f, r), at + Offset(0f, r), r * .56f)
+            }
+        }
+        PetGift.DAZE -> for (i in 0..2) {
+            val p = right + Offset(d * (i * .18f - .23f), -d * (.2f + sin(t * 5f + i) * .12f))
+            drawCircle(TrailBerry, r, p)
+            drawLine(TrailBerry, p + Offset(.7f * r, 0f), p + Offset(.7f * r, -2.9f * r),
+                r * .51f, StrokeCap.Round)
+        }
+        PetGift.BREAK, PetGift.BURST -> for (i in -1..1) {
+            val p = right + Offset((i * .11f + .12f - t * .3f) * d, (t - .45f) * .53f * d)
+            drawLine(if (gift == PetGift.BURST) StarGold else TrailPaper, p, p + Offset(r * 2f, -r * 4f),
+                r * .62f, StrokeCap.Round)
+            petSpark(p, r, if (gift == PetGift.BURST) TrailCoral else teamColor)
+        }
+        PetGift.AEGIS -> Unit // shared shield path
     }
 }
 
@@ -168,11 +251,20 @@ private fun DrawScope.petProjectile(
 @Composable
 private fun PetHealth(name: String, now: Int, maximum: Int, tint: Color, modifier: Modifier) {
     val heading = if (LocalDensity.current.fontScale > 1.05f) name.replace(" · ", "·") else name
-    Column(modifier.background(skyPanel, RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {
+    val shape = RoundedCornerShape(13.dp, 5.dp, 13.dp, 5.dp)
+    Column(modifier.clip(shape).background(skyPanel).drawBehind {
+        drawLine(tint, Offset(2.dp.toPx(), 0f), Offset(2.dp.toPx(), size.height), 4.dp.toPx())
+    }.padding(horizontal = 8.dp, vertical = 5.dp)) {
         OrbitFit("$heading  $now/$maximum", color = Color.White, max = 14, min = 10)
         Spacer(Modifier.height(3.dp))
-        Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF495873))) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(now.toFloat() / maximum).background(tint))
+        Canvas(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF35656A))) {
+            val width = size.width * (now.toFloat() / maximum).coerceIn(0f, 1f)
+            drawRect(tint, size = Size(width, size.height))
+            drawRect(Color.White.copy(.32f), size = Size(width, size.height * .37f))
+            for (i in 1..4) {
+                val x = size.width * i / 5f
+                drawLine(TrailInk.copy(.55f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+            }
         }
     }
 }
@@ -187,8 +279,8 @@ internal fun PetDuelActions(s: PetSession) {
         PetLabel(when {
             g.running -> "宠物正在出招…"
             primary == null -> "出招会输，换宠或撤回"
-            g.energy < primary.cost -> "点金色按钮答题攒能量"
-            invite -> "可以邀请结伴了"
+            g.energy < primary.cost -> "点红色按钮答题攒能量"
+            invite -> "可以收服宠物了"
             g.rally -> "同心舞 · 下招多打 8"
             primary == PetAction.PARRY && g.intent == PetIntent.CRASH -> "重击来了！反击挡 10"
             primary == PetAction.GIFT -> "试试${g.active.gift.title}"
@@ -201,7 +293,7 @@ internal fun PetDuelActions(s: PetSession) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically) {
             PetSkill(s, PetAction.GIFT, g.active.gift.title, primary, Modifier.weight(1f))
-            GardenButton("图鉴", Modifier.weight(1f), primary = primary == null, enabled = !g.running, subtitle = "换宠物") {
+            PetCommand("图鉴", Modifier.weight(1f), primary = primary == null, enabled = !g.running, subtitle = "换宠") {
                 s.change { inspect(active.id) }
             }
         }
@@ -210,19 +302,19 @@ internal fun PetDuelActions(s: PetSession) {
         if (!know && g.selected != PetStop.PEAK) {
             val label = when {
                 g.running -> "出招中"
-                !invite -> "体力降到 ${g.maxTargetHp / 2} 可邀请"
+                !invite -> "体力降到 ${g.maxTargetHp / 2} 可收服"
                 g.energy < PetAction.INVITE.cost -> "答题攒能量"
-                else -> "邀请结伴 −${PetAction.INVITE.cost}"
+                else -> "收服宠物 −${PetAction.INVITE.cost}"
             }
-            GardenButton(label, Modifier.fillMaxWidth(), enabled = invite) { s.spend(PetAction.INVITE) }
+            PetCommand(label, Modifier.fillMaxWidth(), enabled = invite) { s.spend(PetAction.INVITE) }
         }
     }
     PetLabel("${g.active.gift.title} · ${g.active.gift.detail}")
-    GardenButton("撤回地图", Modifier.fillMaxWidth(), primary = false, enabled = !g.running) {
+    PetCommand("撤回地图", Modifier.fillMaxWidth(), primary = false, enabled = !g.running) {
         s.change { leave() }
     }
-    if (!know) PetLabel(if (g.selected == PetStop.PEAK) "击败首领后，花 3 能量邀请它。"
-        else "邀请花 3 能量，获胜后也能邀请。")
+    if (!know) PetLabel(if (g.selected == PetStop.PEAK) "击败首领后，花 3 能量收服它。"
+        else "收服花 3 能量，获胜后也能收服。")
     PetLabel("反击遇重击打 6 挡 10，平时打 2 挡 2。换宠不花能量。")
 }
 
@@ -245,20 +337,41 @@ private fun PetSkill(
     // The cost and name share a line so invitations stay in reach on short screens.
     val best = action == primary
     val enabled = g.available(action)
-    Button(onClick = { s.spend(action) }, modifier = modifier.heightIn(min = 51.dp), enabled = enabled,
-        shape = RoundedCornerShape(15.dp),
-        border = if (!enabled) null else BorderStroke(1.5.dp, if (best) Color(0xFFBB7E27) else SpaceInk),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (best) StarGold else Color(0xFF34486B),
-            contentColor = if (best) SpaceInk else Color.White,
-            disabledContainerColor = Color(0xFF52627C), disabledContentColor = Color.White),
-        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$name −${action.cost}", color = if (enabled && !best) StarGold else Color.Unspecified,
-                fontWeight = FontWeight.Black, fontSize = if (enlarged) 13.sp else 15.sp,
-                lineHeight = 19.sp, letterSpacing = 0.sp)
-            Text(hint, textAlign = TextAlign.Center, fontSize = 12.sp,
-                lineHeight = 17.sp, letterSpacing = 0.sp)
+    val edge = when (action) {
+        PetAction.POKE -> Color(0xFFCB6348)
+        PetAction.PARRY -> Color(0xFF168983)
+        else -> g.active.type.paint.shade
+    }
+    val bg = if (!enabled) Color(0xFFDFE7DE) else if (best) TrailBerry else TrailMist
+    val text = if (!enabled) Color(0xFF476568) else if (best) Color.White else TrailInk
+    val shape = RoundedCornerShape(13.dp, 5.dp, 13.dp, 5.dp)
+    Column(modifier.heightIn(min = 51.dp).clip(shape).background(bg)
+        .border(1.25.dp, if (best) Color(0xFF98234D) else if (enabled) edge else bg, shape)
+        .drawBehind {
+            val ink = if (best) Color.White else if (enabled) edge else TrailInk
+            val r = minOf(size.height, size.width) * .22f
+            val at = Offset(size.width * .84f, size.height * .40f)
+            val tint = ink.copy(.13f)
+            when (action) {
+                PetAction.POKE -> petPaw(at, r, tint)
+                PetAction.PARRY -> {
+                    drawArc(tint, 0f, 180f, false, at - Offset(r * .79f, r), Size(1.58f * r, 2f * r),
+                        style = Stroke(r * .36f))
+                    drawLine(tint, at - Offset(r * .79f, 0f), at + Offset(0f, -.84f * r), .36f * r)
+                    drawLine(tint, at + Offset(r * .79f, 0f), at + Offset(0f, -.84f * r), .36f * r)
+                }
+                else -> for (i in 0..3) rotate(45f * i, at) {
+                    drawLine(tint, at - Offset(0f, r), at + Offset(0f, r), r * .29f)
+                }
+            }
         }
+        .clickable(enabled = enabled, role = Role.Button) { s.spend(action) }
+        .padding(horizontal = 2.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text("$name −${action.cost}", color = text,
+            fontWeight = FontWeight.Black, fontSize = if (enlarged) 13.sp else 15.sp,
+            lineHeight = 19.sp, letterSpacing = 0.sp)
+        Text(hint, color = text, textAlign = TextAlign.Center, fontSize = 12.sp,
+            lineHeight = 17.sp, letterSpacing = 0.sp)
     }
 }

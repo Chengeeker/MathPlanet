@@ -12,14 +12,24 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -32,6 +42,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.sin
 
 internal object TribeWorld : OrbitWorld {
     override val stages = TribeVoyage.campaign.map {
@@ -40,9 +53,9 @@ internal object TribeWorld : OrbitWorld {
     override val instructions = listOf(
         "第一次上岛，点「在北岸建箭塔」，再点「建造」。右上角答对一题拿旗。点「布阵」，选「盾卫」，再点「开始守岛」。",
         "答对一题，起初得 2 木、2 石、1 面旗。第 5 关起和漂流瓶委托里，奖励翻倍。木材和石头各存 36，旗和待出发的小队合计最多 9。",
-        "在「家园」点空地上的加号，选好建筑再点「建造」。点建筑能升级或移位。议事厅不能移。回收前看好能拿回多少木材和石头。",
-        "点「航线」看对手。点「布阵」，先选海岸，再点兵种。每面旗派一队，每路最多三队。有敌人的海岸都要派兵。出发前点已派小队能退旗。",
-        "兵种选对了，战力加 4。盾卫克大钳蟹，弓手克海鸥，锤匠克硬壳龟，鹰骑克章鱼。建好兵营，点「练兵」能升级。",
+        "在「家园」点空地上的加号，选好建筑再点「建造」。点建筑能升级或移动。大本营不能移。回收前看好能拿回多少木材和石头。",
+        "点「航线」看对手。点「布阵」，先选海岸，再点兵种。每面令旗派一队，每路最多三队。有敌人的海岸都要派兵。出发前点已派小队能收回令旗。",
+        "兵种选对了，战力加 4。盾卫克大钳蟹，弓手克海鸥，锤匠克硬壳龟，鹰骑克章鱼。建好兵营，点「训练」能升级。",
         "同一路换兵种接力，后一队克制对手再加 3。连派同种兵又不克制对手，后一队少 2。看牌上的数字，已经算好了。",
         "每路战力达到敌人体力就能拿下。建筑每路最多帮 8 点。每失守一路扣 1 耐久，再派兵只需打掉剩下的体力。耐久用完就失败。",
         "过关得一星，满耐久过关得两星。满耐久又没超过用旗目标，就得三星。建筑、兵种等级和木石都会保留。新一关要重新答题拿旗。"
@@ -95,7 +108,7 @@ internal fun TribeFieldScale(content: @Composable () -> Unit) {
 
 @Composable
 internal fun TribeText(
-    text: String, title: Boolean = false, modifier: Modifier = Modifier, color: Color = SpaceInk
+    text: String, title: Boolean = false, modifier: Modifier = Modifier, color: Color = TribeNight
 ) {
     Text(text, modifier.fillMaxWidth(), color = color, fontSize = when {
         !title -> 13.sp
@@ -106,23 +119,121 @@ internal fun TribeText(
         textAlign = TextAlign.Center)
 }
 
+/** Local effects run only for a short interval after a visible action. Pausing
+ * suspends them without changing game or save state. Only Canvas reads phase. */
+@Composable
+internal fun tribeCue(event: Any, paused: Boolean): FloatState {
+    val progress = remember(event) { mutableFloatStateOf(0f) }
+    LaunchedEffect(progress, paused) {
+        if (paused) return@LaunchedEffect
+        while (progress.floatValue < 1f) {
+            delay(50)
+            progress.floatValue = (progress.floatValue + .0625f).coerceAtMost(1f)
+        }
+    }
+    return progress
+}
+
+private fun Modifier.tribePlank(light: Boolean, enabled: Boolean, plank: Boolean = false) = drawBehind {
+    val dp = 1.dp.toPx()
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return@drawBehind
+    val pale = enabled && light
+    val (top, bottom) = when {
+        !enabled -> Color(0xFF537478) to Color(0xFF47646B)
+        pale -> Color(0xFFFFE59D) to Color(0xFFF4B35E)
+        plank -> Color(0xFFA45D33) to Color(0xFF824122)
+        else -> Color(0xFF1A778B) to TribeHarbor
+    }
+    drawRect(Brush.verticalGradient(listOf(top, bottom)))
+    val grain = if (pale || plank) TribeTeak else TribeNight
+    if (plank || pale) {
+        for (i in 0..4) {
+            val x = (i * 17 % 10) * .08f * w
+            val y = h * (.17f + .15f * i)
+            drawArc(grain.copy(.15f), 215f, 111f, false, Offset(x, y), Size(w * .32f, dp * 7),
+                style = Stroke(dp, cap = StrokeCap.Round))
+        }
+        drawOval(grain.copy(.17f), Offset(w * .76f, h * .74f), Size(w * .11f, dp * 3), style = Stroke(dp))
+    }
+    drawLine(Color.White.copy(.48f), Offset(0f, dp * 2f), Offset(w, dp * 2f), dp * 1.8f)
+    drawLine(grain.copy(.58f), Offset(0f, h - dp * 1.5f), Offset(w, h - dp * 1.5f), dp * 4)
+    for (x in listOf(dp * 6.5f, w - dp * 6.5f)) {
+        val rivet = Offset(x, if (plank) dp * 7f else h * .50f)
+        drawCircle(grain.copy(.84f), dp * 2.8f, rivet)
+        drawCircle(TribePine, dp * 1.9f, rivet - Offset(dp * .4f, dp * .6f))
+    }
+}
+
+@Composable
+internal fun TribeCommand(
+    label: String, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true,
+    subtitle: String? = null, onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(8.dp)
+    val edge = if (primary && enabled) TribeTeak else TribeNight
+    val text = if (primary && enabled) Color(0xFF522D21) else Color.White
+    val compact = LocalCompactGameLabels.current
+    Column(modifier.heightIn(min = 48.dp).clip(shape).tribePlank(primary, enabled)
+        .border(1.5.dp, edge, shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(label, textAlign = TextAlign.Center, fontSize = if (compact && !primary) 14.sp else 15.sp,
+            lineHeight = 20.sp, fontWeight = FontWeight.Black, color = text)
+        if (subtitle != null) Text(subtitle, textAlign = TextAlign.Center,
+            fontSize = 12.sp, lineHeight = 17.sp, color = text)
+    }
+}
+
+private fun Modifier.tribeChart() = drawBehind {
+    val dp = 1.dp.toPx()
+    val w = size.width
+    val h = size.height
+    val ink = TribeTeak.copy(.065f)
+    for (i in 1..(w / (dp * 26f)).toInt()) {
+        val x = dp * i * 26f
+        drawLine(ink, Offset(x, 0f), Offset(x, h), dp * .74f)
+    }
+    for (i in 1..(h / (dp * 26f)).toInt()) {
+        val y = dp * i * 26f
+        drawLine(ink, Offset(0f, y), Offset(w, y), dp * .74f)
+    }
+    val p = Offset(w * .91f, h * .83f)
+    val r = size.minDimension * .30f
+    drawCircle(ink, r, p, style = Stroke(dp * 3f))
+    drawCircle(ink, r * .87f, p, style = Stroke(dp * 1.2f))
+    repeat(8) { i -> rotate(i * 45f, p) {
+        val needle = p + Offset(0f, if (i % 2 == 0) -r else -.69f * r)
+        drawLine(ink, needle, p + Offset(.13f * r, 0f), dp * 2f)
+        drawLine(ink, needle, p - Offset(.13f * r, 0f), dp * 2f)
+    } }
+    // Rope binding down both edges with twisted fibres and brass ferrules.
+    for (x in listOf(3f * dp, w - 3f * dp)) {
+        drawLine(TribeDeck, Offset(x, 0f), Offset(x, h), 5.6f * dp)
+        drawLine(TribePine, Offset(x, 0f), Offset(x, h), 3.5f * dp)
+        for (i in 1..(h / (dp * 7f)).toInt()) {
+            val y = dp * i * 7f
+            drawLine(TribeTeak.copy(.72f), Offset(x - 1.7f * dp, y), Offset(x + 1.7f * dp, y - 3.5f * dp), dp)
+        }
+    }
+}
+
 @Composable
 internal fun TribeTile(
     modifier: Modifier, name: String, hint: String?, highlight: Boolean = false, enabled: Boolean = true,
-    tab: Boolean = false,
     icon: (DrawScope.() -> Unit)? = null, onClick: () -> Unit
 ) {
     val bg = when {
-        !enabled -> Color(0xFF52627C)
-        highlight -> StarGold
+        !enabled -> Color(0xFF526F76)
+        highlight -> TribePine
         else -> TribeHarbor
     }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(8.dp)
     val enlarged = icon != null && LocalDensity.current.fontScale >= 1.22f
     Row(modifier.heightIn(min = 48.dp).clip(shape).background(bg)
-        .border(1.5.dp, if (highlight) Color(0xFF9C6527) else SpaceInk, shape)
-        .semantics { if (tab) selected = highlight }
-        .clickable(enabled = enabled, role = if (tab) Role.Tab else Role.Button, onClick = onClick)
+        .border(1.5.dp, if (highlight) TribeTeak else TribeNight, shape)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null && !enlarged) Canvas(Modifier.size(36.dp), onDraw = icon)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -130,11 +241,11 @@ internal fun TribeTile(
             if (enlarged && icon != null && name.length > 2) Canvas(Modifier.size(30.dp), onDraw = icon)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (enlarged && icon != null && name.length <= 2) Canvas(Modifier.size(24.dp), onDraw = icon)
-                OrbitFit((if (tab && highlight) "› " else "") + name, max = 14, min = 11,
-                    color = if (enabled && highlight) SpaceInk else Color.White)
+                OrbitFit(name, max = 14, min = 11,
+                    color = if (enabled && highlight) TribeNight else Color.White)
             }
             if (hint != null) OrbitFit(hint, max = 12, min = 10,
-                color = if (enabled && highlight) SpaceInk else TribeSand)
+                color = if (enabled && highlight) TribeNight else TribeSand)
         }
     }
 }
@@ -160,10 +271,38 @@ private fun TribeField(s: TribeSession, modifier: Modifier) {
         }
         if (overview) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (tab in listOf(TribePage.HOME, TribePage.TRAIN, TribePage.PLAN, TribePage.ROUTE)) {
-                TribeTile(Modifier.weight(1f), tab.title, null, g.page == tab, g.decision == null, tab = true) {
-                    s.change { show(tab) }
+                TribeDockTab(s, tab, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TribeDockTab(s: TribeSession, page: TribePage, modifier: Modifier) {
+    val active = s.game.page == page
+    val enabled = s.game.decision == null
+    val shape = RoundedCornerShape(7.dp)
+    BoxWithConstraints(modifier.heightIn(min = 48.dp).clip(shape)
+        .tribePlank(active, enabled, plank = true)
+        .border(1.5.dp, if (active) TribePine else TribeTeak, shape)
+        .semantics { selected = active }
+        .clickable(enabled = enabled, role = Role.Tab) { s.change { show(page) } },
+        contentAlignment = Alignment.Center) {
+        val icon = maxWidth >= 78.dp && LocalDensity.current.fontScale < 1.25f
+        Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp),
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            if (icon) Canvas(Modifier.size(30.dp)) {
+                val d = size.minDimension
+                when (page) {
+                    TribePage.HOME -> tribeBuilding(TribeSite(TribeBuilding.HALL, 1), center, d)
+                    TribePage.TRAIN -> tribeWarrior(TribeUnit.RAM, center, d)
+                    TribePage.PLAN -> tribeWarrior(TribeUnit.SHIELD, center, d)
+                    else -> tribeBuilding(TribeSite(TribeBuilding.PORT, 1), center, d)
                 }
             }
+            OrbitFit((if (!icon && active) "› " else "") + page.title,
+                color = if (active && enabled) Color(0xFF522D21) else Color.White, min = 11, max = 14,
+                weight = FontWeight.Black)
         }
     }
 }
@@ -171,9 +310,9 @@ private fun TribeField(s: TribeSession, modifier: Modifier) {
 @Composable
 private fun TribePanel(s: TribeSession, modifier: Modifier, roomy: Boolean = false) {
     val g = s.game
-    val shape = RoundedCornerShape(17.dp)
+    val shape = RoundedCornerShape(10.dp)
     key(g.page, g.cell, g.recipe, g.trainee, g.lane, g.decision) {
-        Column(modifier.clip(shape).background(TribeSand).border(2.dp, StarGold, shape)) {
+        Column(modifier.clip(shape).background(TribeSand).tribeChart().border(1.dp, TribeTeak, shape)) {
             Column(Modifier.fillMaxWidth()
                 .orbitScroll(rememberScrollState(), light = true, innerPadding = true)
                 .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -231,10 +370,15 @@ private fun TribeOutlook(s: TribeSession, tall: Boolean) {
                     val d = minOf(size.width * .27f, size.height * .90f)
                     for (i in 0 until 3) {
                         val p = Offset(size.width * (i + .5f) / 3f, center.y)
-                        drawCircle((if (i == 2) TribePoppy else TribeSand).copy(.65f), d * .49f, p)
                         when (i) {
-                            0 -> tribeBuilding(tower, p, d)
-                            1 -> tribeWarrior(unit, p, d)
+                            0 -> {
+                                tribeSiteBase(p, d)
+                                tribeBuilding(tower, p, d)
+                            }
+                            1 -> {
+                                tribeWarrior(unit, p - Offset(0f, d * .052f), d * .95f)
+                                tribeSkiff(p, d, 0f)
+                            }
                             else -> tribeMonster(foe, p, d, false)
                         }
                     }
@@ -264,7 +408,7 @@ private fun TribeOutlook(s: TribeSession, tall: Boolean) {
                 val coast = TribeCoast.entries[g.cell / TribeIsland.COLUMNS]
                 val caption = when {
                     g.decision == TribeDecision.RECYCLE -> "准备回收"
-                    g.decision == TribeDecision.MOVE -> "准备移位"
+                    g.decision == TribeDecision.MOVE -> "准备移动"
                     site == null -> "建造预览"
                     canUpgrade -> "升级预览"
                     else -> "当前建筑"
@@ -309,7 +453,7 @@ private fun TribeOutlook(s: TribeSession, tall: Boolean) {
                             val chief = wave.chief && row == wave.targets.indices.maxByOrNull { wave.targets[it]?.hp ?: 0 }
                             Canvas(Modifier.weight(1f).fillMaxHeight()) {
                                 val d = size.minDimension * .87f
-                                drawCircle(TribeSand.copy(.55f), d * .5f, center)
+                                tribeWake(center + Offset(0f, d * .29f), d, .4f)
                                 tribeMonster(enemy.foe, center, d, chief)
                             }
                         }
@@ -345,6 +489,7 @@ private fun TribeLots(s: TribeSession) {
     val g = s.game
     val area = g.voyage.area
     val moving = g.decision == TribeDecision.MOVE
+    val surf = tribeCue(Triple(g.cell, g.stock, g.recipe), s.controls.paused)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val nameSpace = with(LocalDensity.current) { 16.sp.toDp() }
         val height = maxOf(166.dp, maxHeight, 16.dp + (nameSpace * 2f + 8.dp) * 3f)
@@ -353,6 +498,7 @@ private fun TribeLots(s: TribeSession) {
         Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())) {
             Box(Modifier.size(width, height)) {
                 Canvas(Modifier.fillMaxSize()) { tribeWater(area, home = true) }
+                Canvas(Modifier.fillMaxSize()) { tribeSurf(surf.floatValue) }
                 Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (coast in TribeCoast.entries) {
@@ -360,17 +506,24 @@ private fun TribeLots(s: TribeSession) {
                             verticalAlignment = Alignment.CenterVertically) {
                             Text(coast.title.toList().joinToString("\n"), color = Color.White,
                                 fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.background(SpaceInk, RoundedCornerShape(8.dp)).padding(3.dp))
+                                modifier = Modifier.background(TribeNight, RoundedCornerShape(4.dp))
+                                    .border(1.dp, TribePine, RoundedCornerShape(4.dp)).padding(3.dp))
                             repeat(TribeIsland.COLUMNS) { col ->
                                 val index = coast.ordinal * TribeIsland.COLUMNS + col
                                 val site = g.island.site(index)
                                 val selectedCell = g.cell == index
+                                // One site owns its own progress. Loading a saved island does
+                                // not play twelve construction effects, or re-run a purchase.
+                                val previous = remember(g, index) { arrayOf(site) }
+                                val changed = remember(g, index, site) { previous[0] != site }
+                                SideEffect { previous[0] = site }
+                                val work = if (changed && site != null) tribeCue(site, s.controls.paused) else null
                                 val label = "${coast.title}第 ${col + 1} 格，" + if (site == null) "空地"
                                     else "${site.type.title} ${site.level} 级"
                                 val shape = RoundedCornerShape(10.dp)
                                 val focus = when {
-                                    selectedCell -> Modifier.background(TribeSand.copy(.68f))
-                                        .border(3.dp, StarGold, shape)
+                                    selectedCell -> Modifier.background(TribeSand.copy(.32f))
+                                        .border(2.dp, TribeTeak, shape).border(1.dp, TribePine, shape)
                                     moving && index != TribeIsland.HALL -> Modifier.background(TribeMint.copy(.25f))
                                         .border(2.dp, TribeMint, shape)
                                     else -> Modifier
@@ -384,18 +537,26 @@ private fun TribeLots(s: TribeSession) {
                                     }.padding(2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
                                     Canvas(Modifier.weight(1f).fillMaxWidth()) {
-                                        if (site == null) tribeVacancy(index, selectedCell)
-                                        else tribeBuilding(site, center, size.minDimension)
+                                        if (site == null) tribeVacancy(index, selectedCell) else {
+                                            val progress = work?.floatValue ?: 1f
+                                            val d = size.minDimension
+                                            val movement = if (progress < 1f) progress
+                                                else if (selectedCell) surf.floatValue else 1f
+                                            val pulse = sin(movement * PI * 3).toFloat().coerceAtLeast(0f)
+                                            tribeSiteBase(center, d)
+                                            tribeBuilding(site, center, d * .96f, pulse)
+                                            if (progress < 1f) tribeConstruction(center, d, progress)
+                                        }
                                         if (selectedCell) {
                                             val p = Offset(9.dp.toPx(), 9.dp.toPx())
-                                            drawCircle(SpaceInk, 8.dp.toPx(), p)
+                                            drawCircle(TribeNight, 8.dp.toPx(), p)
                                             drawLine(StarGold, p - Offset(4.dp.toPx(), 0f), p + Offset(-1.dp.toPx(), 3.dp.toPx()),
                                                 2.dp.toPx(), StrokeCap.Round)
                                             drawLine(StarGold, p + Offset(-1.dp.toPx(), 3.dp.toPx()), p + Offset(4.dp.toPx(), -3.dp.toPx()),
                                                 2.dp.toPx(), StrokeCap.Round)
                                         }
                                     }
-                                    if (name && site != null) Text(site.type.title + " " + site.level, color = SpaceInk, fontSize = 12.sp,
+                                    if (name && site != null) Text(site.type.title + " " + site.level, color = TribeTeak, fontSize = 12.sp,
                                         lineHeight = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier
                                             .background(TribeSand.copy(.92f), RoundedCornerShape(6.dp))
                                             .padding(horizontal = 3.dp))
@@ -420,19 +581,19 @@ private fun TribeBuildActions(s: TribeSession) {
     when {
         index < 0 -> {
             val large = LocalDensity.current.fontScale >= 1.7f
-            val home = "${island.hall} 级家园"
-            OrbitFit(home, color = SpaceInk, max = if (LocalCompactGameLabels.current) 15 else 16, min = 12)
+            val home = "${island.hall} 级大本营"
+            OrbitFit(home, color = TribeTeak, max = if (LocalCompactGameLabels.current) 15 else 16, min = 12)
             TribeFieldScale {
                 OrbitFit(if (large) g.incomeLine.replace(" ", "") else g.incomeLine, color = SpaceInk, max = 13, min = 10)
             }
             if (!g.canSail) {
                 TribeText("先选箭塔，再点「建造」。")
-                GardenButton("在北岸建箭塔", Modifier.fillMaxWidth()) { s.change { locate(TribeBuilding.TOWER) } }
+                TribeCommand("在北岸建箭塔", Modifier.fillMaxWidth()) { s.change { locate(TribeBuilding.TOWER) } }
             } else {
                 TribeText(if (g.stage == 1 && g.assigned == 0) {
                     if (g.flags == 0) "右上角答题拿旗，再去布阵。" else "去布阵，派盾卫守北岸。"
                 } else g.phase)
-                GardenButton("去布阵", Modifier.fillMaxWidth()) { s.change { show(TribePage.PLAN) } }
+                TribeCommand("去布阵", Modifier.fillMaxWidth()) { s.change { show(TribePage.PLAN) } }
                 val unit = g.enemy(g.lane)?.counter
                 val camp = island.level(TribeBuilding.CAMP)
                 if (unit != null && island.rank(unit) < TribeIsland.MAX_RANK) {
@@ -442,7 +603,7 @@ private fun TribeBuildActions(s: TribeSession) {
                         camp < rank -> "升级兵营"
                         else -> "训练${unit.title}"
                     }
-                    GardenButton(building, Modifier.fillMaxWidth(), primary = false,
+                    TribeCommand(building, Modifier.fillMaxWidth(), primary = false,
                         subtitle = "${unit.title}克${g.enemy(g.lane)?.title} · 升级 +1") {
                         s.change {
                             if (camp < rank) locate(TribeBuilding.CAMP)
@@ -454,9 +615,9 @@ private fun TribeBuildActions(s: TribeSession) {
                     }
                 }
             }
-            TribeText("点加号选建筑，点建筑可升级。\n造好的房子会一直保留。")
+            TribeText("点加号选建筑，点建筑可升级。\n造好的建筑会一直保留。")
             TribeBuildMeter(island)
-            OrbitFit("上限 · 木石各${TribeIsland.STORE}，旗和小队共${TribeGame.FLAGS}",
+            OrbitFit("上限 · 木石各${TribeIsland.STORE}，令旗和小队共${TribeGame.FLAGS}",
                 color = SpaceInk, max = 13, min = 11, weight = FontWeight.Medium)
             OrbitFit("三星 · 满耐久，最多用${g.voyage.thrifty}面旗",
                 color = SpaceInk, max = 13, min = 11, weight = FontWeight.Medium)
@@ -476,26 +637,26 @@ private fun TribeBuildActions(s: TribeSession) {
                     }
                 }
             }
-            GardenButton("返回家园", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }
+            TribeCommand("返回家园", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }
         }
         site == null && type != null -> {
             TribeText("$coast · ${type.title}", true)
             TribeText(type.effect(1, g.harvest))
             TribePurchase(s, "建造", type.price) { construct(type) }
-            GardenButton("重选建筑", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }
+            TribeCommand("重选建筑", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }
             TribeText(g.incomeLine)
         }
         site != null && g.decision == TribeDecision.MOVE -> {
             TribeText("移动${site.type.title}", true)
-            TribeText("点空地移过去，点另一座建筑交换位置。议事厅不能动。")
-            GardenButton("取消移位", Modifier.fillMaxWidth()) { s.change { cancel() } }
+            TribeText("点空地移过去，点另一座建筑交换位置。大本营不能动。")
+            TribeCommand("取消移动", Modifier.fillMaxWidth()) { s.change { cancel() } }
         }
         site != null && g.decision == TribeDecision.RECYCLE -> {
             val refund = island.accepted(site.refund)
             TribeText("回收${site.type.title}吗？", true)
             TribeText("返还 ${refund.label}。" + if (refund != site.refund) "超出仓库容量的部分会丢失。" else "")
-            GardenButton("保留建筑", Modifier.fillMaxWidth()) { s.change { cancel() } }
-            GardenButton("确认回收", Modifier.fillMaxWidth(), primary = false) { s.change { confirmRecycle() } }
+            TribeCommand("保留建筑", Modifier.fillMaxWidth()) { s.change { cancel() } }
+            TribeCommand("确认回收", Modifier.fillMaxWidth(), primary = false) { s.change { confirmRecycle() } }
         }
         site != null -> {
             val reason = island.upgradeReason(index)
@@ -511,13 +672,13 @@ private fun TribeBuildActions(s: TribeSession) {
                     TribePurchase(s, "升到 ${site.level + 1} 级", site.cost) { improve(site) }
                 }
                 site.type != TribeBuilding.HALL && site.level < 3 ->
-                    GardenButton("前往议事厅", Modifier.fillMaxWidth(), subtitle = reason) {
+                    TribeCommand("前往大本营", Modifier.fillMaxWidth(), subtitle = reason) {
                         s.change { locate(TribeBuilding.HALL) }
                     }
                 else -> TribeText(reason)
             }
             if (site.type == TribeBuilding.CAMP) {
-                GardenButton("去练兵", Modifier.fillMaxWidth(), primary = false) {
+                TribeCommand("去训练", Modifier.fillMaxWidth(), primary = false) {
                     s.change {
                         show(TribePage.TRAIN)
                         enemy(lane)?.counter?.let { selectUnit(it) }
@@ -526,11 +687,11 @@ private fun TribeBuildActions(s: TribeSession) {
             }
             if (site.type != TribeBuilding.HALL) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    GardenButton("移位", Modifier.weight(1f), primary = false) { s.change { rearrange(false) } }
-                    GardenButton("回收", Modifier.weight(1f), primary = false) { s.change { rearrange(true) } }
+                    TribeCommand("移动", Modifier.weight(1f), primary = false) { s.change { rearrange(false) } }
+                    TribeCommand("回收", Modifier.weight(1f), primary = false) { s.change { rearrange(true) } }
                 }
             }
-            GardenButton("收起详情", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }
+            TribeCommand("收起详情", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }
             TribeText(g.incomeLine)
             TribeBuildMeter(island)
         }
@@ -547,7 +708,7 @@ private fun TribeBuildMeter(island: TribeIsland) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             repeat(TribeIsland.CELLS) { n ->
                 Spacer(Modifier.weight(1f).height(8.dp).background(
-                    if (n < used) Color(0xFF318164) else Color(0xFFDFD3B2), RoundedCornerShape(3.dp)))
+                    if (n < used) TribeHarbor else Color(0xFFD9B681), RoundedCornerShape(2.dp)))
             }
         }
     }
@@ -556,7 +717,7 @@ private fun TribeBuildMeter(island: TribeIsland) {
 @Composable
 private fun TribePurchase(s: TribeSession, action: String, price: TribeCost, buy: TribeGame.() -> Unit) {
     val enough = s.game.island.fits(price)
-    GardenButton(if (enough) action else "答题采集", Modifier.fillMaxWidth(),
+    TribeCommand(if (enough) action else "答题采集", Modifier.fillMaxWidth(),
         subtitle = if (enough) price.label else "$action · ${price.label}") {
         if (enough) s.change(buy) else s.ask()
     }
@@ -576,12 +737,22 @@ private fun TribeAcademy(s: TribeSession) {
                 Row(Modifier.fillMaxWidth().height(h / 2 - 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (unit in pair) {
                         val current = unit == g.trainee
-                        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp))
-                            .background(if (current) StarGold else TribeNight.copy(.88f))
+                        val rank = g.island.rank(unit)
+                        val motion = if (current) tribeCue(unit to rank, s.controls.paused) else null
+                        val shape = RoundedCornerShape(9.dp)
+                        Column(Modifier.weight(1f).fillMaxHeight().clip(shape)
+                            .background(if (current) TribeSand else TribeNight.copy(.72f))
+                            .border(if (current) 3.dp else 1.dp, if (current) TribeDeck else TribeMint, shape)
                             .semantics { selected = current }.clickable(role = Role.Button) { s.change { selectUnit(unit) } }
                             .padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Canvas(Modifier.weight(1f).fillMaxWidth()) { tribeWarrior(unit, center, size.minDimension) }
-                            Text("${unit.title} ${g.island.rank(unit)} 级", fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                            Canvas(Modifier.weight(1f).fillMaxWidth()) {
+                                val d = size.minDimension
+                                val time = motion?.floatValue ?: 1f
+                                val swing = sin(PI * time).toFloat().coerceAtLeast(0f)
+                                tribeSiteBase(center, d)
+                                tribeWarrior(unit, center, d * .96f, swing)
+                            }
+                            Text("${unit.title} $rank 级", fontWeight = FontWeight.Bold, fontSize = 14.sp,
                                 lineHeight = 19.sp, color = if (current) SpaceInk else Color.White)
                         }
                     }
@@ -604,9 +775,9 @@ private fun TribeTrainingActions(s: TribeSession) {
     when {
         reason == null -> TribePurchase(s, "提升战力 +1", g.island.tuition(unit)) { train(unit, rank) }
         rank == TribeIsland.MAX_RANK -> TribeText(reason)
-        else -> GardenButton(if (g.island.find(TribeBuilding.CAMP) < 0) "去建兵营" else "前往兵营",
+        else -> TribeCommand(if (g.island.find(TribeBuilding.CAMP) < 0) "去建兵营" else "前往兵营",
             Modifier.fillMaxWidth(), subtitle = reason) { s.change { locate(TribeBuilding.CAMP) } }
     }
     TribeText("训练永久有效，所有同类小队都会变强。")
-    GardenButton("去布阵", Modifier.fillMaxWidth(), primary = false) { s.change { show(TribePage.PLAN) } }
+    TribeCommand("去布阵", Modifier.fillMaxWidth(), primary = false) { s.change { show(TribePage.PLAN) } }
 }

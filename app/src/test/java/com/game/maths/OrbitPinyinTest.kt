@@ -28,6 +28,10 @@ class OrbitPinyinTest {
     }
 
     @Test fun adventureLabelsResolveOnlyTheAmbiguousWords() {
+        assertEquals("tiáo zhěng _ _", corrected("调整题目"))
+        assertEquals("dá tí zǎn shèng shuǐ", corrected("答题攒圣水"))
+        assertEquals("bù shù kǎ shǔ xìng", corrected("步数卡属性"))
+        assertEquals("pào tǎ fáng yù tǎ", corrected("炮塔防御塔"))
         assertEquals("xuǎn zé shù xué _ _", corrected("选择数学冒险"))
         assertEquals("kǎ pái _ _ _", corrected("卡牌攻城战"))
         assertEquals("_ _ dà hēng", corrected("开店大亨"))

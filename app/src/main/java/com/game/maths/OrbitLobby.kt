@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -73,6 +72,7 @@ internal fun OrbitKind.Emblem(modifier: Modifier) {
 @Composable
 internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirector,
                       onSettings: () -> Unit, back: () -> Unit) {
+    val look = book.kind.look
     val stage = model.stage
     val choice = book.stages[stage - 1]
     val developer = BuildConfig.UNLOCK_DEFENSE_CAMPAIGN
@@ -88,7 +88,7 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
         model.preview(selected[bonus] ?: group.lastOrNull { it in book.saves }
             ?: group.firstOrNull { it !in book.best } ?: group.first())
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(OrbitNight)
+    BoxWithConstraints(Modifier.fillMaxSize().background(look.base)
         .padding(horizontal = 10.dp, vertical = 5.dp)) {
         val short = maxHeight < 410.dp
         val roomy = orbitRoomy(maxWidth.value.toInt(), maxHeight.value.toInt())
@@ -105,11 +105,11 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (showEmblem) book.kind.Emblem(Modifier.size(if (roomy) 58.dp else 46.dp))
-                OrbitFit(book.kind.title, Modifier.weight(1f).semantics { heading() }, StarGold,
+                OrbitFit(book.kind.title, Modifier.weight(1f).semantics { heading() }, look.accent,
                     max = if (roomy) 26 else if (side) 18 else 16, min = 10)
-                GardenButton(if (compactButtons) "玩法" else "怎么玩", primary = false) { audio.tap(); model.help() }
-                GardenButton(if (compactButtons) "调题" else "调整题目", primary = false) { audio.tap(); onSettings() }
-                GardenButton(if (compactButtons) "返回" else "返回大厅", primary = false) { audio.tap(); back() }
+                BoardButton(if (compactButtons) "玩法" else "怎么玩", primary = false) { audio.tap(); model.help() }
+                BoardButton(if (compactButtons) "题目" else "调整题目", primary = false) { audio.tap(); onSettings() }
+                BoardButton(if (compactButtons) "返回" else "返回大厅", primary = false) { audio.tap(); back() }
             }
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -141,7 +141,7 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
                                     val level = book.stages[id - 1]
                                     val playable = book.canStart(id, developer)
                                     val focus = stage == id
-                                    val tint = if (focus) SpaceInk else if (playable) Color.White else OrbitPale
+                                    val tint = if (focus) SpaceInk else if (playable) Color.White else look.quiet
                                     val state = when {
                                         !playable -> "未解锁"
                                         id in book.saves -> "可继续"
@@ -149,15 +149,14 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
                                         else -> "可挑战"
                                     }
                                     val label = if (choice.bonus) "特别" else "第 ${book.campaign.indexOf(id) + 1} 关"
-                                    Column(Modifier.clip(RoundedCornerShape(12.dp))
-                                        .background(if (focus) StarGold else if (playable) OrbitPanel else SpaceInk)
+                                    Column(Modifier.stageTile(look, focus, playable)
                                         .semantics { this.selected = focus }
                                         .clickable(role = Role.Button) { audio.tap(); model.preview(id) }
                                         .heightIn(min = plan.heightDp.dp)
                                         .padding(horizontal = if (roomy) 12.dp else 8.dp, vertical = 5.dp),
                                         verticalArrangement = Arrangement.spacedBy(
                                             if (roomy) 5.dp else 2.dp, Alignment.CenterVertically)) {
-                                        val note = if (playable && !focus) OrbitAqua else tint
+                                        val note = if (playable && !focus) look.detail else tint
                                         OrbitFit("$label · $state", color = note, max = if (roomy) 15 else 11, min = 9)
                                         OrbitFit(level.name, color = tint, max = if (roomy) 20 else 14)
                                         if (plan.showRegion) {
@@ -177,15 +176,22 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
                     val detailWidth = (this@BoxWithConstraints.maxWidth * detailFraction)
                         .coerceIn(162.dp, if (roomy || scale > 1.2f) 490.dp else 350.dp)
                     Column(Modifier.width(detailWidth).fillMaxHeight()
-                        .clip(RoundedCornerShape(17.dp)).background(SpaceInk).padding(if (roomy) 18.dp else 10.dp),
+                        .clip(look.cut).background(look.shadow).padding(if (roomy) 18.dp else 10.dp),
                         verticalArrangement = Arrangement.spacedBy(if (roomy) 12.dp else 6.dp)) {
                         val detailsScroll = key(stage) { rememberScrollState() }
                         Column(Modifier.weight(1f).fillMaxWidth().orbitScroll(detailsScroll),
                             verticalArrangement = Arrangement.spacedBy(if (roomy) 11.dp else 5.dp,
                                 if (roomy) Alignment.CenterVertically else Alignment.Top)) {
-                            if (!short && scale <= 1.35f) {
-                                val size = if (roomy) (this@BoxWithConstraints.maxHeight * .20f).coerceIn(88.dp, 163.dp) else 76.dp
-                                book.kind.Emblem(Modifier.size(size).align(Alignment.CenterHorizontally))
+                            val available = this@BoxWithConstraints.maxHeight
+                            if (scale <= 1.35f && (!short || (available >= 332.dp && detailWidth >= 225.dp))) {
+                                val cover = when {
+                                    roomy -> (available * .27f).coerceAtMost(238.dp)
+                                    short -> 76.dp
+                                    else -> 99.dp
+                                }
+                                AdventureScene(book.kind, Modifier.size(cover * 1.5f, cover)
+                                    .align(Alignment.CenterHorizontally).clip(look.cut)
+                                    .border(2.dp, look.accent.copy(.7f), look.cut))
                             }
                             StageDetails(book, stage, open, roomy)
                             if (roomy) StageReward(book.kind)
@@ -208,58 +214,58 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
 
 @Composable
 private fun MapSwitch(text: String, chosen: Boolean, modifier: Modifier, roomy: Boolean, click: () -> Unit) {
-    val shape = RoundedCornerShape(13.dp)
-    Box(modifier.clip(shape).background(if (chosen) OrbitPanel else OrbitNight)
-        .border(1.5.dp, if (chosen) StarGold else OrbitPanel, shape)
+    val look = boardLook
+    Box(modifier.clip(look.cut).background(if (chosen) look.panel else look.shadow)
+        .border(1.5.dp, if (chosen) look.accent else look.panel, look.cut)
         .semantics { selected = chosen }.clickable(role = Role.Tab, onClick = click)
         .heightIn(min = if (roomy) 54.dp else 48.dp).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-        OrbitFit(text, color = if (chosen) StarGold else OrbitPale, max = if (roomy) 18 else 14, min = 10)
+        OrbitFit(text, color = if (chosen) look.accent else look.quiet, max = if (roomy) 18 else 14, min = 10)
     }
 }
 
 @Composable
 private fun StageDetails(book: OrbitBook, stage: Int, open: Boolean, roomy: Boolean = false) {
     val level = book.stages[stage - 1]
-    if (book.recovered) Text("一份存档读取失败，已用可读的进度恢复。", color = StarGold, fontSize = 13.sp)
+    if (book.recovered) Text("一份存档读取失败，已用可读的进度恢复。", color = boardLook.accent, fontSize = 13.sp)
     Text(level.region + if (BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) " · 开发版" else "",
-        color = OrbitAqua, fontSize = if (roomy) 16.sp else 12.sp, lineHeight = if (roomy) 22.sp else 17.sp)
-    Text(level.name, color = StarGold, fontWeight = FontWeight.Black,
+        color = boardLook.detail, fontSize = if (roomy) 16.sp else 12.sp, lineHeight = if (roomy) 22.sp else 17.sp)
+    Text(level.name, color = boardLook.accent, fontWeight = FontWeight.Black,
         fontSize = if (roomy) 25.sp else 16.sp, lineHeight = if (roomy) 32.sp else 22.sp)
     PinyinText(level.goal, color = Color.White, fontSize = if (roomy) 18.sp else 13.sp,
         lineHeight = if (roomy) 26.sp else 20.sp)
     if (!open) {
         val first = book.campaign.firstOrNull { it !in book.best }
         PinyinText(first?.let { "先通过「${book.stages[it - 1].name}」" } ?: "先通过前一关",
-            color = StarGold, fontSize = 13.sp)
+            color = boardLook.accent, fontSize = 13.sp)
     }
     if (stage in book.saves) {
         val saved = remember(book, stage) { runCatching { book.resume(stage) }.getOrNull() }
         Text(if (saved == null) "进度读取异常" else saved.game.status +
-            if (saved.pending != null) " · 有题待答" else "", color = OrbitAqua, fontSize = 13.sp, lineHeight = 18.sp)
+            if (saved.pending != null) " · 有题待答" else "", color = boardLook.detail, fontSize = 13.sp, lineHeight = 18.sp)
     }
     book.best[stage]?.let { best ->
-        Text("已通过 · 最好 ${best.score} ${best.unit}", color = OrbitAqua, fontSize = 13.sp, lineHeight = 18.sp)
+        Text("已通过 · 最好 ${best.score} ${best.unit}", color = boardLook.detail, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
 
 @Composable
 private fun StageReward(kind: OrbitKind) {
     val text = when (kind) {
-        OrbitKind.CHESS -> "答对一题得 3 币。每轮答对一题就能带队出战，想招更多伙伴可以再答。"
+        OrbitKind.CHESS -> "答对一题得 3 金币。每轮至少答对一题，再买动物上阵。想攒钱升星可以多答。"
         OrbitKind.PET -> "答对一题最多得 3 点能量。看好对手下一招，再选进攻或反击。"
         OrbitKind.TRIBE -> "答题采集木石和令旗。派一队用一面旗，出发前点队员可以撤回。"
-        OrbitKind.SIEGE -> "答对一题得 4 点能量，第一队出发才开战。新开的对局中，每答对 3 题，接下来 2 份补给会自动使用。"
-        OrbitKind.ESTATE -> "每轮答对一题，领 3 张步牌和 10 元。可以直接走，也能把两张牌相加或相减。"
-        OrbitKind.BEACON -> "答对一题得 4 颗晶石。先看路线再建塔，开波后还能升级和集火。"
+        OrbitKind.SIEGE -> "答对一题得 4 点圣水，第一次出兵才开战。每答对 3 题，接下来 2 份补给会自动使用。"
+        OrbitKind.ESTATE -> "每轮答对一题，领 3 张步数卡和 10 元。可以直接走，也能把两张卡相加或相减。"
+        OrbitKind.BEACON -> "答对一题得 4 颗晶石。先看路线再建塔，小怪出发后还能升级和集火。"
     }
-    PinyinText(text, Modifier.fillMaxWidth().padding(top = 6.dp), color = OrbitAqua,
+    PinyinText(text, Modifier.fillMaxWidth().padding(top = 6.dp), color = boardLook.detail,
         fontSize = 16.sp, lineHeight = 23.sp)
 }
 
 @Composable
 private fun StartStage(model: OrbitController, book: OrbitBook, open: Boolean, audio: AudioDirector,
                        roomy: Boolean = false) {
-    GardenButton(when {
+    BoardButton(when {
         !open -> "未解锁"
         model.stage in book.saves -> "继续游戏"
         model.stage in book.best -> "再玩一次"

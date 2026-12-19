@@ -10,19 +10,24 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -36,19 +41,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.sin
 
 internal object PetWorld : OrbitWorld {
     override val stages = PetTrail.story.map {
         OrbitStage(it.name, it.route.goal, it.region)
-    } + OrbitStage("星光漫游", "随机路线和对手，隐巢里有一位稀有伙伴", "特别远征", true)
+    } + OrbitStage("星光漫游", "随机路线和对手，秘境里有一位稀有伙伴", "特别远征", true)
 
     override val instructions = listOf(
-        "先选剑印或盾印，点挑战。答对一题最多得 3 能量，上限 12。轻击和反击用 2，绝招用 4。出招后才轮到对手，答题不用急。",
-        "剑印让每招多打 2 点，盾印让每次少受 2 点。双印开隐巢。按路线过关口，打败首领就赢。走过 3、4、5 处分别得 1、2、3 星。",
-        "点图鉴换宠物。水克火，火克木，木克岩，岩克雷，雷克风，风克水。克制时多打 3 点、少受 1 点，招式上会预告效果。",
+        "先选剑馆或盾馆，点挑战。答对一题最多得 3 能量，上限 12。轻击和反击用 2，绝招用 4。出招后才轮到对手，答题不用急。",
+        "剑馆徽章让每招多打 2 点，盾馆徽章让每次少受 2 点。集齐两枚徽章开启秘境。按路线过关口，打败首领就赢。走过 3、4、5 处分别得 1、2、3 星。",
+        "点图鉴换宠，留意属性。水克火，火克木，木克岩，岩克雷，雷克风，风克水。克制时多打 3 点、少受 1 点，招式上会预告效果。",
         "全队共用体力，每战回满。对手重击时反击打 6 挡 10，平时打 2 挡 2。绝招隔一招才能再用。对手从第 7 回合起会越来越强。",
-        "对手体力剩一半或更少时，花 3 能量就能邀请。打赢也能邀请，首领必须先打败。新伙伴从幼年开始，出招获胜成长 +1，满 3、8 点进化。",
-        "伙伴、成长和领队会一直保留。能量和两枚印记只在本次远征有效。"
+        "对手体力剩一半或更少时，花 3 能量就能收服。打赢也能收服，首领要先打败才能收服。新伙伴从幼年开始，出招获胜成长 +1，满 3、8 点进化。",
+        "伙伴、成长和领队会一直保留。能量和两枚徽章只在本次远征有效。"
     )
 
     override fun start(stage: Int, seed: Long, profile: String) = PetGame(stage, seed, profile)
@@ -110,10 +118,84 @@ internal class PetSession(val game: PetGame, val controls: OrbitControls) {
     }
 }
 
-private val scrollTint = Color(0xFFFFF3D5)
-private val pathInk = Color(0xFF17223F)
-private val bookBlue = Color(0xFF34486B)
-private val mint = Color(0xFF8BF0DB)
+/** A short gesture on entering a location, selecting a partner, or collecting a pet.
+ * Read the phase in Canvas only. Frame work stops after the gesture and while paused. */
+@Composable
+internal fun petCue(event: Any, paused: Boolean): FloatState {
+    val phase = remember(event) { mutableFloatStateOf(0f) }
+    LaunchedEffect(phase, paused) {
+        if (paused) return@LaunchedEffect
+        while (phase.floatValue < 1f) {
+            delay(50)
+            phase.floatValue = (phase.floatValue + .05f).coerceAtMost(1f)
+        }
+    }
+    return phase
+}
+
+@Composable
+internal fun PetCommand(
+    label: String, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true,
+    subtitle: String? = null, onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(15.dp, 8.dp, 15.dp, 8.dp)
+    val face = when {
+        !enabled -> Color(0xFFDFE7DE)
+        primary -> TrailBerry
+        else -> TrailLeaf
+    }
+    val text = if (!enabled) Color(0xFF476568) else Color.White
+    val compact = LocalCompactGameLabels.current
+    Column(modifier.heightIn(min = 48.dp).clip(shape).background(face)
+        .drawBehind {
+            val dp = 1.dp.toPx()
+            val edge = if (primary) Color(0xFF98234D) else Color(0xFF085656)
+            if (enabled) {
+                drawLine(edge, Offset(0f, size.height - dp), Offset(size.width, size.height - dp), 5 * dp)
+                drawLine(Color.White.copy(.33f), Offset(6 * dp, 2 * dp), Offset(size.width - 6 * dp, 2 * dp), 1.5f * dp)
+                if (size.width > 130 * dp && label.length <= 7 && fontScale < 1.4f) {
+                    petPaw(Offset(15 * dp, center.y), 7 * dp, Color.White.copy(.27f))
+                    petPaw(Offset(size.width - 15 * dp, center.y), 7 * dp, Color.White.copy(.27f))
+                }
+            }
+        }
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .padding(horizontal = 10.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center) {
+        Text(label, textAlign = TextAlign.Center, color = text, fontWeight = FontWeight.Black,
+            fontSize = if (compact && !primary) 14.sp else 15.sp, lineHeight = 20.sp)
+        if (subtitle != null) Text(subtitle, color = text, textAlign = TextAlign.Center,
+            fontSize = 12.sp, lineHeight = 17.sp)
+    }
+}
+
+private fun Modifier.petNotebook() = drawBehind {
+    val dp = 1.dp.toPx()
+    val h = size.height
+    val w = size.width
+    val rule = TrailLeaf.copy(.065f)
+    for (i in 1..(h / (19 * dp)).toInt()) {
+        val y = i * 19 * dp
+        drawLine(rule, Offset(8 * dp, y), Offset(w, y), .8f * dp)
+    }
+    drawLine(TrailBerry.copy(.30f), Offset(7 * dp, 0f), Offset(7 * dp, h), dp)
+    repeat((h / (27 * dp)).toInt()) { i ->
+        val y = (16 + i * 27) * dp
+        drawCircle(TrailInk, 2.4f * dp, Offset(4.2f * dp, y))
+        drawLine(Color(0xFFB0D1BC), Offset(0f, y), Offset(4.4f * dp, y), 2.3f * dp, StrokeCap.Round)
+    }
+    if (fontScale <= 1.35f && w > 197 * dp) {
+        val tab = Path().apply {
+            moveTo(w - 27 * dp, 0f)
+            lineTo(w - 27 * dp, 14 * dp)
+            lineTo(w - 21 * dp, 10 * dp)
+            lineTo(w - 15 * dp, 14 * dp)
+            lineTo(w - 15 * dp, 0f)
+            close()
+        }
+        drawPath(tab, TrailBerry)
+    }
+}
 
 /** Keep fixed battle cells readable without squeezing the sprites. The scrolling
  * rules, collection and reward details retain the player's system text size. */
@@ -127,7 +209,7 @@ internal fun PetBattleScale(content: @Composable () -> Unit) {
 @Composable
 private fun PetSceneContent(s: PetSession, modifier: Modifier) {
     val g = s.game
-    Box(modifier.clip(RoundedCornerShape(17.dp)).background(pathInk)) {
+    Box(modifier.clip(RoundedCornerShape(17.dp)).background(TrailInk)) {
         when {
             g.book != null -> PetBook(s)
             g.scene == PetScene.TRAIL -> PetMap(s)
@@ -139,9 +221,9 @@ private fun PetSceneContent(s: PetSession, modifier: Modifier) {
 @Composable
 private fun PetPanel(s: PetSession, modifier: Modifier, roomy: Boolean = false) {
     val g = s.game
-    val shape = RoundedCornerShape(17.dp)
+    val shape = RoundedCornerShape(7.dp, 18.dp, 18.dp, 7.dp)
     key(g.scene, g.selected, g.book, g.confirming) {
-        Column(modifier.clip(shape).background(scrollTint).border(2.dp, StarGold, shape)) {
+        Column(modifier.clip(shape).background(TrailPaper).petNotebook().border(1.dp, TrailMist, shape)) {
             Column(Modifier.fillMaxWidth()
                 .orbitScroll(rememberScrollState(), light = true, innerPadding = true)
                 .padding(horizontal = 9.dp, vertical = 7.dp),
@@ -150,13 +232,13 @@ private fun PetPanel(s: PetSession, modifier: Modifier, roomy: Boolean = false) 
                 when {
                     g.confirming -> {
                         val flee = g.scene == PetScene.DUEL
-                        PetLabel(if (flee) "撤回地图吗？" else "这次先不结伴吗？", true)
-                        PetLabel(if (flee) "本场下次从头开始，花掉的能量不退还。已拿的印记都还在。"
-                            else "本次远征将无法再邀请它，下次重玩这一关可以再遇见。")
-                        GardenButton(if (flee) "继续挑战" else "再想想", Modifier.fillMaxWidth()) {
+                        PetLabel(if (flee) "撤回地图吗？" else "这次先不收服吗？", true)
+                        PetLabel(if (flee) "本场下次从头开始，花掉的能量不退还。已拿的徽章都还在。"
+                            else "本次远征将无法再收服它，下次重玩这一关可以再遇见。")
+                        PetCommand(if (flee) "继续挑战" else "再想想", Modifier.fillMaxWidth()) {
                             s.change { cancel() }
                         }
-                        GardenButton(if (flee) "撤回地图" else "先不结伴", Modifier.fillMaxWidth(), primary = false) {
+                        PetCommand(if (flee) "撤回地图" else "先不收服", Modifier.fillMaxWidth(), primary = false) {
                             s.change { confirmLeave() }
                         }
                     }
@@ -203,11 +285,11 @@ private fun PetMatchup(s: PetSession, tall: Boolean) {
     val tip = when {
         hidden -> "通过关口就能看清首领。"
         joined -> "${target.baby}的绝招是${target.gift.title}。"
-        unknown -> "这位伙伴还没结伴，邀请后才能上场。"
+        unknown -> "收服这只宠物后，就能换它上场。"
         g.scene == PetScene.REWARD -> "本次远征已走过 ${g.visited}/5 处。"
         g.done(g.selected) -> "点地图上还没有打勾的地点。"
         g.scene == PetScene.DUEL && !g.confirming && !g.running && book == null -> when (g.suggestion) {
-            PetAction.INVITE -> "现在就能邀请，不用再打了。"
+            PetAction.INVITE -> "现在就能收服，不用再打了。"
             PetAction.PARRY -> "这回合反击能挡 ${g.parryBlock} 点。"
             PetAction.GIFT -> "${preview.gift.title} · ${preview.gift.detail}"
             PetAction.POKE -> "轻击花 2 能量，看看还能剩多少。"
@@ -218,21 +300,19 @@ private fun PetMatchup(s: PetSession, tall: Boolean) {
         else -> "平时用轻击，看到重击再反击。"
     }
     Column(Modifier.fillMaxSize().padding(start = 9.dp, end = 9.dp, bottom = 9.dp)
-        .clip(RoundedCornerShape(13.dp)).background(pathInk),
+        .clip(RoundedCornerShape(13.dp)).background(TrailInk),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.fillMaxWidth().weight(1f)) {
             petLandscape(g.trail.biome)
             val d = minOf(size.width * .37f, size.height * .92f)
             val left = Offset(size.width * .24f, size.height * .51f)
             val right = Offset(size.width * .76f, left.y)
-            for (point in listOf(left, right)) {
-                drawCircle(scrollTint.copy(.67f), d * .48f, point)
-                drawOval(pathInk.copy(.22f), point + Offset(-d * .32f, d * .33f), Size(d * .64f, d * .10f))
-            }
+            petPlatform(left, d, g.trail.biome)
+            petPlatform(right, d, g.trail.biome)
             drawPet(preview, form, left, d)
             if (hidden) {
-                drawCircle(bookBlue, d * .44f, right)
-                petSpark(right, d * .21f, scrollTint)
+                drawCircle(TrailInk, d * .44f, right)
+                petSpark(right, d * .21f, TrailPaper)
             } else drawPet(target, targetForm, right, d, facingLeft = true)
             petSpark(center, d * .105f, StarGold)
         }
@@ -241,16 +321,16 @@ private fun PetMatchup(s: PetSession, tall: Boolean) {
             val left = preview.name(form) + "·" + preview.type.title
             val right = if (hidden) "未显现" else target.name(targetForm) + "·" + target.type.title
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                OrbitFit(left, color = mint, max = 13, min = 10)
+                OrbitFit(left, color = TrailMist, max = 13, min = 10)
             }
             Box(Modifier.weight(1.2f), contentAlignment = Alignment.Center) {
                 OrbitFit(heading, color = StarGold, max = 13, min = 10)
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                OrbitFit(right, color = scrollTint, max = 13, min = 10)
+                OrbitFit(right, color = TrailPaper, max = 13, min = 10)
             }
         }
-        if (tall) OrbitFit(tip, Modifier.padding(bottom = 8.dp), scrollTint, max = 13)
+        if (tall) OrbitFit(tip, Modifier.padding(bottom = 8.dp), TrailPaper, max = 13)
     }
 }
 
@@ -261,7 +341,7 @@ internal fun PetLabel(value: String, title: Boolean = false, modifier: Modifier 
         LocalCompactGameLabels.current -> 15.sp
         else -> 16.sp
     },
-        lineHeight = if (title) 21.sp else 18.sp, color = SpaceInk,
+        lineHeight = if (title) 21.sp else 18.sp, color = if (title) TrailBerry else TrailInk,
         fontWeight = if (title) FontWeight.Black else FontWeight.Medium,
         textAlign = TextAlign.Center)
 }
@@ -279,21 +359,7 @@ private fun PetMap(s: PetSession) {
         val labelHeight = with(LocalDensity.current) { 16.sp.toDp() + 4.dp }
         val small = maxWidth < 235.dp || maxHeight < 162.dp ||
             maxHeight * .48f < 48.dp + labelHeight || maxWidth * .28f < labelMaxWidth
-        Canvas(Modifier.fillMaxSize()) {
-            petLandscape(biome)
-            if (!small) {
-                val junction = Offset(.342f * size.width, size.height * .50f)
-                fun line(a: Offset, b: Offset, visited: Boolean) {
-                    drawLine(SpaceInk.copy(.85f), a, b, 9.dp.toPx(), StrokeCap.Round)
-                    drawLine(if (visited) StarGold else scrollTint, a, b, 5.dp.toPx(), StrokeCap.Round)
-                }
-                val nodes = petStops.map { Offset(it.first * size.width, it.second * size.height) }
-                for (i in 0..3) line(nodes[i], junction, PetStop.entries[i] in cleared)
-                line(nodes[2], nodes[4], PetStop.GATE in cleared)
-                if (rare) line(nodes[3], nodes[4], PetStop.DEN in cleared)
-                petSpark(junction, 11.dp.toPx(), StarGold)
-            }
-        }
+        Canvas(Modifier.fillMaxSize()) { petTrailMap(biome, petStops, cleared, rare, small) }
         if (small) {
             LazyVerticalGrid(GridCells.Adaptive(85.dp), modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -332,14 +398,44 @@ private fun PetMarker(s: PetSession, stop: PetStop, modifier: Modifier, diameter
         .semantics(mergeDescendants = true) { contentDescription = label; selected = chosen }
         .clickable(role = Role.Button) { s.change { focus(stop) } },
         horizontalAlignment = Alignment.CenterHorizontally) {
-        val outline = if (chosen) StarGold else if (passed) mint else SpaceInk
-        Box(Modifier.size(diameter.dp).background(if (locked) bookBlue else scrollTint, CircleShape)
-            .border(if (chosen) 4.dp else 2.dp, outline, CircleShape), contentAlignment = Alignment.Center) {
+        val phase = if (chosen) petCue(stop, s.controls.paused) else null
+        val tag = when {
+            chosen -> TrailBerry
+            passed -> TrailLeaf
+            locked -> Color(0xFF485766)
+            else -> TrailInk
+        }
+        Box(Modifier.size(diameter.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val d = size.minDimension
+                val point = center + Offset(0f, d * .012f)
+                val time = phase?.floatValue ?: 1f
+                val wave = sin(PI * time).toFloat().coerceAtLeast(0f)
+                if (chosen) {
+                    drawCircle(TrailPaper.copy(.65f), .442f * d, center)
+                    drawCircle(TrailPaper, .432f * d, center, style = Stroke(.066f * d))
+                    drawCircle(TrailBerry, .433f * d, center, style = Stroke(.035f * d))
+                    petSpark(Offset(.17f * d, .19f * d), d * (.07f + .024f * wave), StarGold)
+                }
+                petPlatform(point, d * .95f, g.trail.biome, chosen, locked)
+                if (hidden) {
+                    drawCircle(TrailInk.copy(.85f), d * .34f, center)
+                    drawCircle(TrailInk.copy(.60f), d * .175f, center - Offset(d * .25f, 0f))
+                    drawCircle(TrailInk.copy(.60f), d * .17f, center + Offset(d * .25f, d * .03f))
+                } else {
+                    drawPet(pet, rank, point, d * .94f, swing = wave * .67f, blink = time in 0.23f..0.32f)
+                }
+                if (passed) {
+                    val badge = Offset(d * .83f, d * .22f)
+                    drawCircle(TrailPaper, d * .118f, badge)
+                    drawCircle(TrailLeaf, d * .10f, badge)
+                    petPaw(badge, d * .075f, TrailPaper)
+                }
+            }
             if (hidden) Text("?", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
-            else Canvas(Modifier.fillMaxSize(.94f)) { drawPet(pet, rank, center, size.minDimension) }
         }
         Row(Modifier.clearAndSetSemantics { }
-            .background(if (chosen) StarGold else SpaceInk, RoundedCornerShape(8.dp))
+            .background(tag, RoundedCornerShape(8.dp))
             .padding(horizontal = if (locked) 5.dp else 6.dp, vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (locked) {
@@ -347,13 +443,13 @@ private fun PetMarker(s: PetSession, stop: PetStop, modifier: Modifier, diameter
                 // the requirements, including when selected in the fog.
                 Canvas(Modifier.size(12.dp)) {
                     val d = size.minDimension
-                    val metal = if (chosen) SpaceInk else StarGold
-                    drawArc(if (chosen) SpaceInk else Color.White, 180f, 180f, false,
+                    val metal = if (chosen) TrailPaper else StarGold
+                    drawArc(Color.White, 180f, 180f, false,
                         Offset(.27f * d, .10f * d), Size(.46f * d, .62f * d),
                         style = Stroke(.12f * d, cap = StrokeCap.Round))
                     drawRoundRect(metal, Offset(.12f * d, .39f * d), Size(.76f * d, .54f * d),
                         CornerRadius(.12f * d))
-                    val key = if (chosen) StarGold else SpaceInk
+                    val key = tag
                     drawCircle(key, .09f * d, Offset(.50f * d, .60f * d))
                     drawLine(key, Offset(.50f * d, .62f * d), Offset(.50f * d, .75f * d), .09f * d, StrokeCap.Round)
                 }
@@ -364,7 +460,7 @@ private fun PetMarker(s: PetSession, stop: PetStop, modifier: Modifier, diameter
                 chosen && !locked -> "› "
                 else -> ""
             }
-            Text(marker + stop.title, color = if (chosen) SpaceInk else Color.White, fontWeight = FontWeight.Bold,
+            Text(marker + stop.title, color = Color.White, fontWeight = FontWeight.Bold,
                 fontSize = 12.sp, lineHeight = 16.sp)
         }
     }
@@ -381,13 +477,13 @@ private fun PetTrailInfo(s: PetSession) {
     PetLabel(if (hidden) "迷雾中的首领"
         else if (large) "${selected.title}·${g.targetName}" else "${selected.title} · ${g.targetName}", true)
     if (!hidden) {
-        val known = if (g.journal.knows(g.target.id)) "已结伴" else if (g.target.rare) "稀有" else "未结伴"
+        val known = if (g.journal.knows(g.target.id)) "已收服" else if (g.target.rare) "稀有" else "未收服"
         PetLabel(if (large) "${g.target.type.title}·$known·怕${g.target.type.weakAgainst.title}"
             else "${g.target.type.title}系 · $known · 怕${g.target.type.weakAgainst.title}系")
     }
-    PetLabel(reason ?: if (large) selected.perk.removePrefix("获得后") else selected.perk)
+    PetLabel(reason ?: if (large) selected.perk.removePrefix("拿到徽章后") else selected.perk)
     val summit = selected == PetStop.PEAK && reason == null
-    GardenButton(when {
+    PetCommand(when {
         cleared -> "已通过"
         reason != null -> "未解锁"
         summit -> "挑战首领 · ${g.visited - 1} 星"
@@ -396,19 +492,24 @@ private fun PetTrailInfo(s: PetSession) {
         subtitle = if (summit && g.visited < 4) "打赢就结束，想拿三星先走全图" else null) {
         s.change { enter(selected) }
     }
-    GardenButton("图鉴与换宠", Modifier.fillMaxWidth(), primary = false,
+    PetCommand("图鉴与换宠", Modifier.fillMaxWidth(), primary = false,
         subtitle = if (large) "${g.journal.name(g.active.id)}·${g.active.type.title}系"
             else "领队  ${g.journal.name(g.active.id)} · ${g.active.type.title}系") {
         s.change { inspect(active.id) }
     }
     PetLabel(if (g.energy == 0) "答题攒能量，点地图选路" else "点地图看看其他路线。")
-    Column(Modifier.fillMaxWidth().background(Color(0xFFFFE3A5), RoundedCornerShape(12.dp)).padding(8.dp),
+    Column(Modifier.fillMaxWidth().background(TrailMist, RoundedCornerShape(12.dp)).padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         PetLabel("已走 ${g.visited}/5 处 · 走完得三星")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             repeat(5) { index ->
-                Spacer(Modifier.weight(1f).height(7.dp).background(
-                    if (index < g.visited) Color(0xFF26775E) else Color(0xFFD4AB62), RoundedCornerShape(5.dp)))
+                Canvas(Modifier.weight(1f).height(9.dp)) {
+                    val color = if (index < g.visited) TrailLeaf else Color(0xFF8CB9AC)
+                    drawLine(color.copy(.65f), Offset(0f, center.y), Offset(size.width, center.y),
+                        size.height * .23f, StrokeCap.Round)
+                    drawCircle(TrailMist, size.height * .54f, center)
+                    petPaw(center, size.height * .53f, color)
+                }
             }
         }
         PetLabel(g.trail.route.goal)
@@ -428,12 +529,12 @@ private fun PetRewardInfo(s: PetSession) {
     PetLabel(g.feedback)
     if (g.canInvite) {
         val cost = PetAction.INVITE.cost
-        GardenButton(if (g.energy >= cost) "邀请结伴 −$cost" else "答题攒能量",
-            Modifier.fillMaxWidth(), subtitle = if (g.energy >= cost) "带走${g.target.baby}" else "结伴还差 ${cost - g.energy} 能量") {
+        PetCommand(if (g.energy >= cost) "收服宠物 −$cost" else "答题攒能量",
+            Modifier.fillMaxWidth(), subtitle = if (g.energy >= cost) "带走${g.target.baby}" else "收服还差 ${cost - g.energy} 能量") {
             s.spend(PetAction.INVITE)
         }
     } else PetLabel("图鉴已收集 ${g.journal.count}/${PetRoster.all.size}")
-    GardenButton(if (g.canInvite) "跳过结伴" else if (won) "完成远征" else "回到地图",
+    PetCommand(if (g.canInvite) "跳过收服" else if (won) "完成远征" else "回到地图",
         Modifier.fillMaxWidth(), primary = !g.canInvite) { s.change { leave() } }
     if (!won) PetLabel(g.selected.perk)
 }
@@ -445,7 +546,8 @@ private fun PetBook(s: PetSession) {
     val species = PetRoster.all.sortedBy { !g.journal.knows(it.id) }
     val grid = rememberLazyGridState(initialFirstVisibleItemIndex = species.indexOfFirst { it.id == selectedId })
     val cardWidth = with(LocalDensity.current) { maxOf(106.dp, 12.sp.toDp() * 6f + 8.dp) }
-    LazyVerticalGrid(GridCells.Adaptive(cardWidth), modifier = Modifier.fillMaxSize(),
+    LazyVerticalGrid(GridCells.Adaptive(cardWidth), modifier = Modifier.fillMaxSize()
+        .background(Color(0xFFABCFC0)),
         state = grid, horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(6.dp)) {
         items(species, key = { it.id }) { pet ->
@@ -454,24 +556,36 @@ private fun PetBook(s: PetSession) {
             val current = id == selectedId
             val label = when {
                 g.active.id == id -> "领队"
-                known -> "已结伴"
-                pet.rare -> "隐巢"
-                else -> "未结伴"
+                known -> "已收服"
+                pet.rare -> "秘境"
+                else -> "未收服"
             }
-            val text = if (current) SpaceInk else Color.White
+            val text = if (current) TrailBerry else TrailInk
             val form = g.journal.form(id)
-            Column(Modifier.clip(RoundedCornerShape(12.dp))
-                .background(if (current) StarGold else if (known) bookBlue else SpaceInk)
+            val shape = RoundedCornerShape(6.dp, 16.dp, 6.dp, 6.dp)
+            val phase = if (current) petCue(id, s.controls.paused) else null
+            Column(Modifier.clip(shape)
+                .background(if (known || current) TrailPaper else Color(0xFFE6F0E8))
+                .drawBehind {
+                    val bar = if (current) TrailBerry else pet.type.paint.shade
+                    drawRoundRect(bar, Offset(0f, 0f), Size(size.width * .48f, 4.dp.toPx()),
+                        CornerRadius(2.dp.toPx()))
+                    petPaw(Offset(size.width - 12.dp.toPx(), 13.dp.toPx()), 6.dp.toPx(),
+                        if (known) bar else TrailInk.copy(.28f))
+                }
+                .border(if (current) 2.5.dp else 1.dp, if (current) TrailBerry else TrailLeaf.copy(.29f), shape)
                 .semantics { selected = current }.clickable(role = Role.Button) { s.change { inspect(id) } }
                 .padding(horizontal = 3.dp, vertical = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Canvas(Modifier.size(67.dp)) {
-                    drawCircle(scrollTint.copy(if (known) .96f else .4f))
-                    drawPet(pet, form, center, size.minDimension)
+                    val time = phase?.floatValue ?: 1f
+                    val wave = sin(PI * time).toFloat().coerceAtLeast(0f)
+                    drawCircle(pet.type.paint.fur.copy(if (known) .23f else .10f), size.minDimension * .44f)
+                    drawPet(pet, form, center, size.minDimension, swing = wave * .68f, blink = time in 0.32f..0.41f)
                 }
                 Text((if (current) "› " else "") + pet.name(form), color = text,
                     fontWeight = FontWeight.Black, fontSize = 14.sp, lineHeight = 18.sp)
-                Text("${pet.type.title}系 · $label", color = if (current) SpaceInk else mint,
+                Text("${pet.type.title}系 · $label", color = if (current) TrailBerry else TrailLeaf,
                     fontSize = 12.sp, lineHeight = 16.sp)
             }
         }
@@ -487,21 +601,24 @@ private fun PetPage(s: PetSession, id: Int) {
     PetLabel("${pet.name(form)} · ${pet.type.title}系", true)
     val status = if (known) {
         if (form == 2) "已完全进化" else "成长 ${g.journal.xp(id)}/${if (form == 0) 3 else 8} · 出招获胜 +1"
-    } else "在${PetTrail.regions[pet.habitat]}${if (pet.rare) "的隐巢" else ""}能遇见它"
+    } else "在${PetTrail.regions[pet.habitat]}${if (pet.rare) "的秘境" else ""}能遇见它"
     PetLabel(status)
     PetLabel("${pet.gift.title} · ${pet.gift.detail}")
-    if (known && g.active.id != id) GardenButton("换它上场", Modifier.fillMaxWidth()) {
+    if (known && g.active.id != id) PetCommand("换它上场", Modifier.fillMaxWidth()) {
         s.change { choose(id) }
     }
-    GardenButton(if (g.scene == PetScene.DUEL) "返回对战" else "返回地图",
+    PetCommand(if (g.scene == PetScene.DUEL) "返回对战" else "返回地图",
         Modifier.fillMaxWidth(), primary = !known || g.active.id == id) { s.change { cancel() } }
-    PetLabel("克${pet.type.strongAgainst.title}系，怕${pet.type.weakAgainst.title}系")
+    PetLabel("属性克制 · 克${pet.type.strongAgainst.title}系，怕${pet.type.weakAgainst.title}系")
     if (g.scene == PetScene.DUEL) PetLabel("换宠不消耗回合，全队共用体力和绝招冷却。")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         repeat(3) { i ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Canvas(Modifier.fillMaxWidth().height(58.dp)) { drawPet(pet, i, center, size.minDimension) }
-                Text(pet.name(i), color = SpaceInk, fontSize = 12.sp, lineHeight = 16.sp,
+                Canvas(Modifier.fillMaxWidth().height(58.dp)) {
+                    petPlatform(center, size.minDimension, pet.habitat, known && i == form)
+                    drawPet(pet, i, center, size.minDimension)
+                }
+                Text(pet.name(i), color = if (known && i == form) TrailBerry else TrailInk, fontSize = 12.sp, lineHeight = 16.sp,
                     textAlign = TextAlign.Center, fontWeight = if (known && i == form) FontWeight.Bold else FontWeight.Normal)
             }
         }

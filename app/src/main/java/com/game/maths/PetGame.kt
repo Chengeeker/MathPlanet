@@ -64,10 +64,10 @@ internal class PetJournal private constructor(private val exp: IntArray, active:
 }
 
 internal enum class PetStop(val title: String, val perk: String) {
-    SWORD("剑印", "获得后每招多打 2 点"),
-    GUARD("盾印", "获得后每次少受 2 点伤害"),
+    SWORD("剑馆", "拿到徽章后每招多打 2 点"),
+    GUARD("盾馆", "拿到徽章后每次少受 2 点伤害"),
     GATE("关口", "这里是去找首领的必经之路"),
-    DEN("隐巢", "住着本区稀有伙伴"),
+    DEN("秘境", "住着本区稀有伙伴"),
     PEAK("首领", "获胜即可结束远征")
 }
 
@@ -94,6 +94,7 @@ internal class PetGame(
     private val seed: Long,
     profile: String
 ) : OrbitGame {
+    override val cues = GameCues()
     val trail = PetTrail.at(stage, seed)
     val journal = PetJournal.read(profile)
     private val level = if (trail.bonus) 11 else stage
@@ -211,14 +212,14 @@ internal class PetGame(
     }
     override val status get() = when {
         book != null -> "图鉴 ${journal.count}/${PetRoster.all.size}"
-        scene == PetScene.TRAIL -> "能量 $energy/$LIMIT · 印记 $stamps/2"
+        scene == PetScene.TRAIL -> "能量 $energy/$LIMIT · 徽章 $stamps/2"
         else -> "能量 $energy/$LIMIT · 第 ${turns + if (scene == PetScene.DUEL) 1 else 0} 回合"
     }
     override val score get() = if (result == OrbitResult.WON) passed.size - 2 else 0
     override val scoreUnit get() = "星"
     override val summary get() = if (result == OrbitResult.WON)
-        "走过 ${passed.size}/5 个地点，新交 $joined 位伙伴。图鉴已收集 ${journal.count}/${PetRoster.all.size}。"
-    else "全队体力用完了。看到重击用反击，也可以换上${target.type.weakAgainst.title}系伙伴。已结伴的宠物和成长都会保留。"
+        "走过 ${passed.size}/5 个地点，新收服 $joined 只宠物。图鉴已收集 ${journal.count}/${PetRoster.all.size}。"
+    else "全队体力用完了。看到重击用反击，也可以换上${target.type.weakAgainst.title}系伙伴。已收服的宠物和成长都会保留。"
 
     override fun profile() = journal.encode()
 
@@ -229,14 +230,14 @@ internal class PetGame(
     fun lock(stop: PetStop): String? = when (stop) {
         PetStop.SWORD, PetStop.GUARD -> null
         PetStop.GATE -> when {
-            trail.route == PetRoute.TWINS && stamps < 2 -> "先拿齐剑印和盾印"
-            stamps == 0 -> "先拿剑印或盾印"
+            trail.route == PetRoute.TWINS && stamps < 2 -> "先拿齐剑馆和盾馆的徽章"
+            stamps == 0 -> "先去剑馆或盾馆拿徽章"
             else -> null
         }
-        PetStop.DEN -> if (stamps < 2) "拿齐两枚印记，隐巢就会打开" else null
+        PetStop.DEN -> if (stamps < 2) "拿齐两枚徽章，秘境就会打开" else null
         PetStop.PEAK -> when {
             !done(PetStop.GATE) -> "先通过关口"
-            trail.route == PetRoute.RARE && !done(PetStop.DEN) -> "还要通过隐巢"
+            trail.route == PetRoute.RARE && !done(PetStop.DEN) -> "还要通过秘境"
             else -> null
         }
     }
@@ -343,13 +344,22 @@ internal class PetGame(
         if (!available(action) || energy < action.cost) return
         energy -= action.cost
         queued = action
+        when (action) {
+            PetAction.POKE -> cues.emit(GameCue.SWIPE)
+            PetAction.PARRY -> cues.emit(GameCue.PARRY)
+            PetAction.GIFT -> cues.emit(GameCue.PET_MAGIC)
+            PetAction.INVITE -> Unit // Play the call when the new pet actually joins.
+        }
         frame = 0
     }
 
     override fun advance() {
         val action = queued ?: return
         frame++
-        if (action != PetAction.INVITE && (frame == 5 || frame == 12 && forecast(action).taken > 0)) impactCount++
+        if (action != PetAction.INVITE && (frame == 5 || frame == 12 && forecast(action).taken > 0)) {
+            impactCount++
+            cues.emit(GameCue.PET_HIT)
+        }
         if (frame < FRAMES) return
         frame = 0
         val forecast = forecast(action)
@@ -385,7 +395,7 @@ internal class PetGame(
         val evolved = learners.filter { journal.train(it) }.map(journal::name)
         feedback = when {
             evolved.isNotEmpty() -> "进化成功！${evolved.joinToString("、")}"
-            learners.isEmpty() -> "出战伙伴已满阶，下一场可以让新伙伴出招成长。"
+            learners.isEmpty() -> "出战宠物都已进化到最后一阶，下一场可以让新伙伴出招成长。"
             learners.size == 1 -> {
                 val id = learners.first()
                 "${journal.name(id)}成长 +1 · ${journal.xp(id)}/${if (journal.form(id) == 0) 3 else 8}"
@@ -393,11 +403,13 @@ internal class PetGame(
             else -> "${learners.size} 位伙伴各得 1 点成长。"
         }
         if (invited) addFriend()
+        if (evolved.isNotEmpty()) cues.emit(GameCue.EVOLVE)
     }
 
     private fun addFriend() {
         journal.befriend(target.id)
         captured = true
+        cues.emit(GameCue.FRIEND)
         joined++
     }
 

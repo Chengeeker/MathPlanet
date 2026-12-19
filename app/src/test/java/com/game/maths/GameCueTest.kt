@@ -1,0 +1,252 @@
+package com.game.maths
+
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Exercise the game-side audio contract without SoundPool or device-specific resource IDs. */
+class GameCueTest {
+    private fun OrbitSession.solve() {
+        val now = answered * 1000L
+        assertTrue(open(GameSettings(), now))
+        val prompt = checkNotNull(pending)
+        assertEquals(AttemptOutcome.CORRECT, answer(prompt, prompt.problem.answer.toDouble(), now + 200))
+    }
+
+    // Save *before* the frame's consumer runs. Taking its event must neither
+    // change checkpoint bytes nor cause a phantom action after resuming.
+    private fun resume(kind: OrbitKind, session: OrbitSession, expected: GameCue): OrbitGame {
+        val book = OrbitBook(kind)
+        val data = book.capture(session, 5000L).encode()
+        val cues = checkNotNull(session.game.cues)
+        assertEquals(kind, expected.kind)
+        assertEquals(expected, cues.take())
+        assertNull(cues.take())
+        assertArrayEquals(data, book.capture(session, 5000L).encode())
+        val saved = OrbitBook.decode(kind, data).resume(session.game.stage)
+        assertEquals(session.answered, saved.answered)
+        assertNull(checkNotNull(saved.game.cues).take())
+        return saved.game
+    }
+
+    @Test fun eachWorldHasExactlyOneRewardAndTheAnswerDoesNotAlsoEnqueueIt() {
+        val rewards = mapOf(
+            OrbitKind.CHESS to GameCue.COIN, OrbitKind.PET to GameCue.CHIRP,
+            OrbitKind.TRIBE to GameCue.HARVEST, OrbitKind.SIEGE to GameCue.DROP,
+            OrbitKind.ESTATE to GameCue.DEAL, OrbitKind.BEACON to GameCue.CRYSTAL
+        )
+        assertEquals(OrbitKind.entries.toSet(), rewards.keys)
+        for ((kind, reward) in rewards) {
+            assertEquals(listOf(reward), GameCue.entries.filter { it.kind == kind && it.role == CueRole.REWARD })
+            assertSame(reward, GameCue.reward(kind))
+            val run = OrbitSession(kind.world.start(1, 17L, ""), BattleRandom(12))
+            val cues = checkNotNull(run.game.cues)
+            assertTrue(run.open(GameSettings(), 0))
+            val q = checkNotNull(run.pending)
+            val value = q.problem.answer.toDouble()
+            assertEquals(AttemptOutcome.RETRY, run.answer(q, value + 1, 100))
+            assertNull(cues.take())
+            assertEquals(AttemptOutcome.CORRECT_AFTER_RETRY, run.answer(q, value, 200))
+            assertEquals(AttemptOutcome.IGNORED, run.answer(q, value, 300))
+            assertEquals(1, run.answered)
+            // AudioDirector handles the answer immediately, outside the simulation queue.
+            assertNull(cues.take())
+        }
+    }
+
+    @Test fun mutedBackgroundAndNarratedEventsNeverReserveATimeSlot() {
+        for (cue in GameCue.entries) {
+            val gate = GameCueGate()
+            assertFalse(gate.accept(cue, 5, enabled = false, foreground = true, speaking = false))
+            assertFalse(gate.accept(cue, 6, enabled = true, foreground = false, speaking = false))
+            assertFalse(gate.accept(cue, 7, enabled = true, foreground = true, speaking = true))
+            assertTrue(gate.accept(cue, 8, enabled = true, foreground = true, speaking = false))
+        }
+    }
+
+    @Test fun automaticSoundsRespectQuietWindowsButManualActionsAndRewardsHavePriority() {
+        fun GameCueGate.play(cue: GameCue, ms: Long) =
+            accept(cue, ms, enabled = true, foreground = true, speaking = false)
+        for ((first, gap) in listOf(GameCue.STEP to 120L, GameCue.BOLT to 170L,
+            GameCue.TOWER to 190L, GameCue.LAMP to 310L, GameCue.CRYSTAL to 310L)) {
+            val gate = GameCueGate()
+            val beat = if (first == GameCue.STEP) first else GameCue.BOLT
+            assertTrue(gate.play(first, 0))
+            assertFalse(gate.play(beat, gap - 1))
+            assertTrue(gate.play(beat, gap))
+        }
+        val gate = GameCueGate()
+        assertTrue(gate.play(GameCue.BOLT, 0))
+        assertTrue(gate.play(GameCue.TOWER, 1))
+        assertFalse(gate.play(GameCue.UPGRADE, 68))
+        assertTrue(gate.play(GameCue.UPGRADE, 69))
+        assertTrue(gate.play(GameCue.CRYSTAL, 70))
+        assertFalse(gate.play(GameCue.BOLT, 379))
+        assertTrue(gate.play(GameCue.BOLT, 380))
+    }
+
+    @Test fun catchUpFramePlaysOnlyTheHighestPriorityEventOnce() {
+        val q = GameCues()
+        q.emit(GameCue.BOLT)
+        q.emit(GameCue.LAMP)
+        q.emit(GameCue.TOWER)
+        q.emit(GameCue.ICE)
+        assertEquals(GameCue.LAMP, q.take())
+        assertNull(q.take())
+        q.emit(GameCue.CLASH)
+        q.emit(GameCue.PLACE)
+        q.emit(GameCue.PROMOTE)
+        q.emit(GameCue.COIN)
+        q.emit(GameCue.CLASH)
+        assertEquals(GameCue.COIN, q.take())
+        assertNull(q.take())
+    }
+
+    @Test fun chessRequiresPaymentAndOnlyTheThirdMatchingPurchasePromotes() {
+        val g = ChessGame(1, 8)
+        val run = OrbitSession(g, BattleRandom(42))
+        g.refresh()
+        g.select(0)
+        g.tap(0)
+        assertEquals(0, g.deployed)
+        assertNull(g.cues.take())
+        run.solve()
+        g.tap(0)
+        assertEquals(GameCue.PLACE, g.cues.take())
+        run.solve()
+        g.select(0)
+        g.tap(1)
+        assertEquals(GameCue.PLACE, g.cues.take())
+        g.select(0)
+        g.tap(2) // The merged piece must replace one of the matching bears.
+        assertNull(g.cues.take())
+        g.tap(0)
+        val saved = resume(OrbitKind.CHESS, run, GameCue.PROMOTE) as ChessGame
+        assertEquals(2, saved.party[0]?.stars)
+        assertEquals(1, saved.deployed)
+    }
+
+    @Test fun petResumeKeepsTheQueuedMoveButOnlyPlaysItsFutureImpact() {
+        for ((move, cue) in listOf(PetAction.POKE to GameCue.SWIPE, PetAction.PARRY to GameCue.PARRY,
+            PetAction.GIFT to GameCue.PET_MAGIC)) {
+            val g = PetGame(1, 8, "")
+            val run = OrbitSession(g, BattleRandom(43))
+            g.enter(PetStop.SWORD)
+            g.move(move)
+            assertNull(g.cues.take())
+            repeat(2) { run.solve() }
+            g.move(move)
+            val saved = resume(OrbitKind.PET, run, cue) as PetGame
+            saved.move(move) // A second command cannot interrupt the paid move.
+            repeat(4) { saved.advance() }
+            assertNull(saved.cues.take())
+            saved.advance()
+            assertEquals(GameCue.PET_HIT, saved.cues.take())
+            assertNull(saved.cues.take())
+        }
+    }
+
+    @Test fun tribeOnlyAnnouncesBuiltSitesAndCommittedSquads() {
+        val g = TribeGame(1, 8, "")
+        val run = OrbitSession(g, BattleRandom(44))
+        g.pick(0)
+        g.preview(TribeBuilding.TOWER)
+        g.construct(TribeBuilding.TOWER)
+        assertNull(g.cues.take())
+        run.solve()
+        g.construct(TribeBuilding.TOWER)
+        val saved = resume(OrbitKind.TRIBE, run, GameCue.BUILD) as TribeGame
+        saved.show(TribePage.PLAN)
+        saved.launch()
+        assertNull(saved.cues.take())
+        saved.add(0, checkNotNull(saved.enemy(0)).counter)
+        assertEquals(GameCue.MARCH, saved.cues.take())
+        saved.launch()
+        assertEquals(GameCue.SAIL, saved.cues.take())
+        repeat(TribeGame.SHOT_FRAMES) { saved.advance() }
+        assertEquals(GameCue.VOLLEY, saved.cues.take())
+        repeat(9) { saved.advance() }
+        assertEquals(GameCue.SPLASH, saved.cues.take())
+    }
+
+    @Test fun siegeNeedsFundsAValidCellAndALiveSpellTarget() {
+        val g = SiegeGame(1, 8)
+        val run = OrbitSession(g, BattleRandom(45))
+        g.select(g.deck.indexOf(SiegeCard.HOUND))
+        g.play(0, 2)
+        assertNull(g.cues.take())
+        repeat(2) { run.solve() }
+        g.play(0, 3)
+        assertNull(g.cues.take())
+        g.play(0, 2)
+        val saved = resume(OrbitKind.SIEGE, run, GameCue.DEPLOY) as SiegeGame
+        saved.select(saved.deck.indexOf(SiegeCard.HOUND))
+        saved.play(0, 0) // Still cooling.
+        saved.select(saved.deck.indexOf(SiegeCard.METEOR))
+        saved.play(1, 5)
+        assertNull(saved.cues.take())
+        val spawn = saved.next
+        repeat(spawn.at) { saved.advance() }
+        saved.play(spawn.lane, spawn.x / 200)
+        assertEquals(GameCue.SPELL, saved.cues.take())
+    }
+
+    @Test fun estateCardMovementAndPurchaseAreSeparateEventsAndCashBeatsAStep() {
+        val g = EstateGame(1, 8)
+        val run = OrbitSession(g, BattleRandom(46))
+        run.solve()
+        g.select(6) // The first hand is 1, 2, 4.
+        assertNull(g.cues.take())
+        g.select(1)
+        assertEquals(GameCue.CARD, g.cues.take())
+        g.depart()
+        g.invest()
+        assertNull(g.cues.take())
+        repeat(g.travelTicks) { g.advance() }
+        assertEquals(GameCue.STEP, g.cues.take())
+        g.invest()
+        val saved = resume(OrbitKind.ESTATE, run, GameCue.STORE) as EstateGame
+        saved.invest()
+        assertNull(saved.cues.take())
+        assertEquals(1, saved.shops(0))
+
+        val market = EstateGame(1, 8)
+        OrbitSession(market, BattleRandom(47)).solve()
+        market.select(1)
+        market.select(2)
+        assertEquals(GameCue.CARD, market.cues.take())
+        market.depart()
+        repeat(3 * market.travelTicks) { market.advance() }
+        assertEquals(EstateTile.MARKET, market.tiles[market.current.position])
+        assertEquals(GameCue.TILL, market.cues.take())
+        assertNull(market.cues.take())
+    }
+
+    @Test fun beaconPreviewsAndFailedUpgradesAreSilentAndBeamsDoNotReplay() {
+        for ((kind, hit) in listOf(BeaconKind.ARROW to GameCue.BOLT, BeaconKind.ICE to GameCue.ICE)) {
+            val g = BeaconGame(1, 8)
+            val run = OrbitSession(g, BattleRandom(48))
+            g.choose(kind)
+            g.tap(0)
+            assertEquals(0, g.preview)
+            assertNull(g.cues.take())
+            run.solve()
+            g.tap(0)
+            assertEquals(GameCue.TOWER, g.cues.take())
+            g.tap(0)
+            g.upgrade(0, 1)
+            assertNull(g.cues.take())
+            run.solve()
+            g.upgrade(0, 1)
+            assertEquals(GameCue.UPGRADE, g.cues.take())
+            g.upgrade(0, 1)
+            assertNull(g.cues.take())
+            g.launch()
+            assertEquals(GameCue.WAVE, g.cues.take())
+            g.advance() // The gate at A2 is in range of the paid tower at A1.
+            val saved = resume(OrbitKind.BEACON, run, hit) as BeaconGame
+            assertTrue(saved.battle.beams.isNotEmpty())
+            saved.advance()
+            assertNull(saved.cues.take())
+        }
+    }
+}

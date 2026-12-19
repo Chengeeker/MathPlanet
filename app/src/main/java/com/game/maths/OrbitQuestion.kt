@@ -44,7 +44,7 @@ internal fun OrbitQuestion(
         if (outcome == AttemptOutcome.IGNORED) return
         if (outcome == AttemptOutcome.RETRY && !numeric) wrong = value.toInt()
         audio.stopVoice()
-        audio.practiceAnswer(outcome != AttemptOutcome.RETRY)
+        audio.gameAnswer(outcome != AttemptOutcome.RETRY)
     }
     fun dismiss() {
         if (explaining) explaining = false
@@ -97,12 +97,12 @@ internal fun OrbitQuestion(
                 FlowRow(Modifier.fillMaxWidth().padding(top = if (roomy) 16.dp else 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    GardenButton("稍后", primary = false) { audio.tap(); dismiss() }
+                    BoardButton("稍后", primary = false) { audio.tap(); dismiss() }
                     if (attempts > 0) {
-                        GardenButton("看讲解", primary = false) { audio.tap(); explaining = true }
+                        BoardButton("看讲解", primary = false) { audio.tap(); explaining = true }
                     }
                     if (settings.voiceEnabled) {
-                        GardenButton("再听一遍", primary = false) {
+                        BoardButton("再听一遍", primary = false) {
                             audio.tap()
                             audio.sayQuestion(prompt.problem, run.answered + 1, repeat = true)
                         }
@@ -146,12 +146,10 @@ internal fun OrbitQuestion(
                     PinyinText(prompt.problem.explanation, Modifier.padding(vertical = 12.dp),
                         color = SpaceInk, fontSize = 16.sp, lineHeight = 23.sp)
                 }) {
-                    GardenButton("自己再算一次") { audio.tap(); explaining = false }
+                    BoardButton("自己再算一次") { audio.tap(); explaining = false }
                 }
             } else {
-                val shape = RoundedCornerShape(23.dp)
-                val panel = Modifier.fillMaxWidth().clip(shape).background(Color(0xFFF8F2E2))
-                    .border(3.dp, StarGold, shape)
+                val panel = Modifier.fillMaxWidth().boardPaper()
                 val padding = if (roomy) 24.dp else if (compact) 9.dp else 15.dp
                 val pinInput = maxHeight >= 240.dp && maxWidth >= 440.dp
                 OrbitBoardText(maxWidth.value.toInt(), maxHeight.value.toInt()) {

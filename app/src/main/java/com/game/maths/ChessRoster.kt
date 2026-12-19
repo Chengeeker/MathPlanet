@@ -48,7 +48,7 @@ internal enum class ChessCharm(val label: String, val effect: String) {
     DEW("露珠壶", "全队每两拍回复 7 点"),
     LANCE("闪电矛", "全队首击多打 10 点"),
     ORB("猎星珠", "追打半血或更弱的目标时多打 8 点"),
-    PURSE("幸运袋", "立即获得 5 币，以后每轮第一次换货免费")
+    PURSE("幸运袋", "立即获得 5 金币，以后每轮第一次刷新免费")
 }
 
 internal enum class ChessGround(val label: String, val rule: String) {
@@ -92,7 +92,7 @@ internal object ChessRoutes {
             }
             add(ChessRoute(name, field, tip, waves.map(::formation), region, size >= 18))
         }
-        route("初入松果谷", ChessGround.MEADOW, "答对得币，选动物放左边，打赢对手。", "...r..", "...b.r")
+        route("初入松果谷", ChessGround.MEADOW, "答对得金币，选动物在左边上阵，打赢对手。", "...r..", "...b.r")
         route("并肩的伙伴", ChessGround.MEADOW, "派两种林族动物上阵，给林族加生命。", "...p.r", ".rrp..", ".pdb.r")
         route("藤墙后的鹿", ChessGround.VINES, "挡住冲锋，派火羽雀直扑后排。", "..dr..", ".pdb..", ".rdb.P")
         route("火花擂台", ChessGround.EMBERS, "强化中路，让输出躲在护卫后面。", "...f.r", "r..pk.", ".pfb.K")

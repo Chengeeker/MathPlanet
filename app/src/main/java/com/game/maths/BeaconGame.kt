@@ -4,6 +4,7 @@ package com.game.maths
 internal class BeaconGame(
     override val stage: Int, seed: Long, profile: String = "", private val originalOpening: Boolean = false
 ) : OrbitGame {
+    override val cues = GameCues()
     val map = if (originalOpening) BeaconStages.originalOpening[stage - 1] else BeaconStages.all[stage - 1]
     val battle = BeaconCombat(map, seed)
     var answers = 0
@@ -49,7 +50,7 @@ internal class BeaconGame(
         val first = if (lives > 0) "守住 $wave 波 · 剩 ${lives} 颗心" else
             "第 $wave 波 · ${breach?.title ?: "敌人"}碰到了灯笼"
         val end = if (lives > 0) "剩余 $crystals 晶石" else breach?.tip.orEmpty()
-        "$first\n击退 $kills 只 · 清障 $cleared/${map.blocks.size} 处\n$end"
+        "$first\n击退 $kills 只 · 清除障碍 $cleared/${map.blocks.size} 处\n$end"
     }
 
     override fun profile() = battle.discovered.sortedBy { it.ordinal }.joinToString(",") { it.name }
@@ -114,7 +115,7 @@ internal class BeaconGame(
             preview = null
             when {
                 index in map.path -> battle.note("道路上不能建塔")
-                index in battle.blocks -> battle.note("先取消选塔，再点障碍清理")
+                index in battle.blocks -> battle.note("先取消炮塔选择，再点障碍清理")
                 index in battle.towers -> battle.note("这里已经有塔")
                 !canPlace(pick, index) -> battle.note("离路太远，换个亮格")
                 battle.crystals < pick.price -> {
@@ -123,6 +124,7 @@ internal class BeaconGame(
                 else -> {
                     battle.crystals -= pick.price
                     battle.towers[index] = BeaconTower(index, pick)
+                    cues.emit(GameCue.TOWER)
                     card = null
                     preview = null
                     battle.note("建好${pick.title} · 晶石 −${pick.price}")
@@ -163,6 +165,7 @@ internal class BeaconGame(
         if (battle.crystals < price) return
         battle.crystals -= price
         t.level++
+        cues.emit(GameCue.UPGRADE)
         battle.note("${t.kind.title}升到 ${t.level} 星 · 晶石 −$price")
     }
 
@@ -196,6 +199,7 @@ internal class BeaconGame(
         preview = null
         card = null
         battle.start()
+        cues.emit(GameCue.WAVE)
     }
 
     override fun advance() {
@@ -203,7 +207,19 @@ internal class BeaconGame(
         repeat(if (doubleSpeed) 2 else 1) {
             if (!running) return
             val killsBefore = battle.kills
+            val lives = battle.lives
+            val cleared = battle.cleared
+            val hits = battle.impacts
             battle.tick()
+            when {
+                battle.lives < lives -> cues.emit(GameCue.LAMP)
+                battle.cleared > cleared -> cues.emit(GameCue.CLEAR)
+                battle.impacts != hits -> cues.emit(when (battle.beams.lastOrNull()?.kind) {
+                    BeaconKind.ICE, BeaconKind.RAY -> GameCue.ICE
+                    BeaconKind.BOMB, BeaconKind.FORK -> GameCue.BURST
+                    else -> GameCue.BOLT
+                })
+            }
             if (!battle.live) return@repeat
             if (battle.lives == 0 || battle.remaining == 0) {
                 battle.live = false
@@ -244,7 +260,7 @@ internal class BeaconGame(
                 answers < maxAnswers -> "点上方答题"
                 battle.live && battle.remaining >= 4 - battle.kills % 4 ->
                     "再击退 ${4 - battle.kills % 4} 只可得 1"
-                battle.blocks.isNotEmpty() -> "可换塔或先清障"
+                battle.blocks.isNotEmpty() -> "可换塔或先清除障碍"
                 else -> "本波先用现有塔"
             }
             if (preview?.let { !canPlace(selected, it) } == true) return "离路太远，换个亮格"
@@ -257,7 +273,7 @@ internal class BeaconGame(
         if (preview != null) return "选好塔，再点空位确认"
         if (battle.towers.isEmpty()) return when {
             battle.crystals < 4 -> "点上方答题，赚晶石建塔"
-            else -> "先选塔，再点亮格建造"
+            else -> "先选炮塔，再点亮格建造"
         }
         if (reinforce && answers > 0) return "飞耳跑得快，点塔升级或再建一座"
         if (note != null) return note

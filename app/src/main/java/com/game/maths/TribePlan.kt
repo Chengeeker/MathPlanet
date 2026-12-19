@@ -3,7 +3,7 @@ package com.game.maths
 internal enum class TribeUnit(val title: String, val skill: String) {
     SHIELD("盾卫", "排在最前时，战力再加 2"),
     ARCHER("弓手", "排在盾卫身后，战力再加 2"),
-    RAM("锤匠", "攻岛时，战力再加 2"),
+    RAM("锤匠", "出征时，战力再加 2"),
     RIDER("鹰骑", "守岛时，战力再加 2")
 }
 
@@ -20,7 +20,7 @@ internal enum class TribeCoast(val title: String) {
 
 internal data class TribeEnemy(val foe: TribeFoe, val hp: Int)
 internal data class TribeWave(val defending: Boolean, val targets: List<TribeEnemy?>, val chief: Boolean) {
-    val name get() = (if (defending) "守岛" else "攻岛") + if (chief) " · 首领" else ""
+    val name get() = (if (defending) "守岛" else "出征") + if (chief) " · 首领" else ""
     val busiest get() = targets.count { it != null }
 
     init {
@@ -37,7 +37,7 @@ internal data class TribeVoyage(
     val builder: Boolean = false
 ) {
     val region get() = regions[area]
-    val goal get() = if (builder) "建好 1 座建筑（议事厅不算），派兵守住北岸" else
+    val goal get() = if (builder) "建好 1 座建筑（大本营不算），派兵守住北岸" else
         waves.joinToString("、") { (if (it.defending) "守" else "攻") + "${it.busiest}路" } +
             if (waves.last().chief) "，迎战首领" else ""
     // Pool the budget across all stations, not one rounded allowance per coast.

@@ -3,7 +3,10 @@ package com.game.maths
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -26,16 +29,74 @@ internal fun ChessEmblem(modifier: Modifier) {
     }
 }
 
+/** A turned wooden base: the lower enamel ring indicates the team; the shop uses clan colours. */
+internal fun DrawScope.drawChessStand(at: Offset, u: Float, band: Color) {
+    val oak = Color(0xFF512C20)
+    fun tier(colour: Color, y: Float, half: Float, radius: Float) {
+        drawOval(colour, at + Offset(-half, y - radius) * u, Size(2 * half * u, 2 * radius * u))
+    }
+    tier(oak.copy(.25f), .354f, .39f, .091f)
+    tier(oak, .32f, .366f, .114f)
+    tier(band, .305f, .341f, .104f)
+    tier(oak, .267f, .36f, .108f)
+    tier(Color(0xFFFFD882), .257f, .345f, .102f)
+    tier(Color(0xFFBA6E35), .255f, .302f, .074f)
+}
+
+/** Raised moulding around the shelf, with a lip below the price list. */
+internal fun DrawScope.drawChessShelf(selected: Boolean, dark: Boolean = false) {
+    val rail = (size.minDimension * .048f).coerceAtMost(6f * density)
+    val wood = Color(0xFF6F391D)
+    val bronze = Color(0xFFCD8340)
+    val edge = if (selected) Color(0xFFFFDF75) else Color(0xFFEDB976)
+    val (a, b) = when {
+        dark -> Color(0xFF814830) to Color(0xFF512C1D)
+        selected -> Color(0xFFFFE384) to Color(0xFFFFB741)
+        else -> Color(0xFFFFF0CF) to Color(0xFFEEC383)
+    }
+    drawRect(Brush.verticalGradient(listOf(edge, bronze, wood)))
+    val start = Offset(rail * .85f, rail * .9f)
+    val inside = Size(size.width - rail * 1.7f, size.height - rail * 2.25f)
+    drawRoundRect(wood, start - Offset(0f, rail * .28f), inside, CornerRadius(rail * 1.45f))
+    drawRoundRect(Brush.verticalGradient(listOf(a, b)), start, inside, CornerRadius(rail * 1.45f))
+    drawLine(edge, Offset(rail, size.height - rail), Offset(size.width - rail, size.height - rail), rail * .47f)
+    for (x in listOf(rail * .54f, size.width - rail * .54f)) {
+        val h = size.height * .46f
+        drawCircle(wood, rail * .45f, Offset(x, h))
+        drawCircle(edge, rail * .31f, Offset(x, h - rail * .05f))
+    }
+}
+
+internal fun DrawScope.drawChessStock(beast: ChessBeast, active: Boolean, affordable: Boolean) {
+    val unit = size.minDimension
+    val brass = Color(0xFFB47233)
+    val at = center - Offset(0f, unit * .025f)
+    drawCircle(brass, .482f * unit, at)
+    drawCircle(Color(0xFF663622), .454f * unit, at)
+    drawCircle(beast.clan.tint, .418f * unit, at)
+    drawCircle(Color.White.copy(.48f), .352f * unit, at)
+    drawChessStand(at, unit, beast.clan.tint)
+    drawChessBeast(beast, at, unit * .94f, action = if (active) .7f else 0f)
+    if (affordable && unit >= 34f * density) {
+        val coin = at + Offset(.32f, .31f) * unit
+        drawCircle(Color(0xFF673317), unit * .147f, coin)
+        drawCircle(StarGold, unit * .124f, coin)
+        drawCircle(brass, unit * .090f, coin)
+        drawCircle(Color(0xFFFFE073), unit * .070f, coin)
+        drawCircle(Color.White, unit * .023f, coin - Offset(.05f, .06f) * unit)
+    }
+}
+
 internal fun DrawScope.drawChessBeast(
     kind: ChessBeast, anchor: Offset, diameter: Float,
-    foe: Boolean = false, action: Float = 0f
+    foe: Boolean = false, action: Float = 0f, flinch: Float = 0f
 ) {
     val k = diameter * .01f
     withTransform({
         translate(anchor.x, anchor.y)
         scale(if (foe) -k else k, k, Offset.Zero)
     }) {
-        ChessPainter(this, action).render(kind)
+        ChessPainter(this, action, flinch).render(kind)
     }
 }
 
@@ -50,7 +111,9 @@ internal fun DrawScope.drawChessCharm(charm: ChessCharm) {
 
 /** 100-unit sprites. Outlines, eyes and casts have the same weights in the shop,
  * field and journal. Attack poses articulate individual ears, fins and paws. */
-private class ChessPainter(scope: DrawScope, val action: Float) : GardenArt(scope) {
+private class ChessPainter(
+    scope: DrawScope, private val action: Float, private val flinch: Float = 0f
+) : GardenArt(scope) {
     private val pink = Color(0xFFFF998E)
     private val amber = Color(0xFFFFA42E)
     private val mandarin = Color(0xFFFE7438)
@@ -131,8 +194,13 @@ private class ChessPainter(scope: DrawScope, val action: Float) : GardenArt(scop
     private fun eyes(cx: Float = 6f, cy: Float = 0f, dx: Float = 12f, big: Float = 1f) {
         for (sign in listOf(-1, 1)) {
             val x = cx + sign * dx
-            oval(ink, x, cy, 4.1f * big, 6.3f * big)
-            dot(Color.White, x + 1.2f, cy - 2.5f, 1.85f * big)
+            if (flinch > .45f) {
+                line(ink, x - 4f * sign, cy - 3f, x + 3f * sign, cy, 3.1f)
+                line(ink, x - 4f * sign, cy + 3f, x + 3f * sign, cy, 3.1f)
+            } else {
+                oval(ink, x, cy, 4.1f * big, (6.3f - 5f * flinch) * big)
+                dot(Color.White, x + 1.2f, cy - 2.5f, 1.85f * big)
+            }
         }
     }
 
@@ -152,19 +220,25 @@ private class ChessPainter(scope: DrawScope, val action: Float) : GardenArt(scop
     }
 
     private fun paws(c: Color, tummy: Color = cream) {
+        val push = action - .55f * flinch
         oval(c, -3f, 20f, 23f, 19f, 3.8f)
         oval(tummy, 3f, 23f, 14f, 13f)
-        oval(c, -17f, 34f, 10f, 7f, 3.7f)
-        oval(c, 13f, 33f, 10f, 7f, 3.7f)
-        oval(c, -21f, 19f, 7f, 10f, 3f)
-        oval(c, 19f + 9f * action, 18f - 9f * action, 8f, 9f, 3f)
+        oval(c, -17f - 6f * push, 34f - 4f * action, 10f, 7f, 3.7f)
+        oval(c, 13f + 6f * push, 33f + 3f * action, 10f, 7f, 3.7f)
+        oval(c, -21f - 6f * push, 19f - 7f * flinch, 7f, 10f, 3f)
+        val handX = 19f + 14f * push
+        val handY = 18f - 12f * action - 5f * flinch
+        line(ink, 16f, 19f, handX, handY, 14f)
+        line(c, 16f, 19f, handX, handY, 8f)
+        oval(c, handX, handY, 8f, 9f, 3f)
     }
 
     private fun bear() {
         paws(fern, lime)
         for (s in listOf(1, -1)) {
-            dot(fern, 24f * s, -19f, 12f, 4f)
-            dot(lime, 24f * s, -19f, 6f)
+            val ear = -19f - 7f * action + 10f * flinch
+            dot(fern, 24f * s, ear, 12f, 4f)
+            dot(lime, 24f * s, ear, 6f)
         }
         oval(fern, 0f, -2f, 33f, 25f, 4f)
         oval(mint, 2f, -5f, 29f, 19.5f)
@@ -175,12 +249,20 @@ private class ChessPainter(scope: DrawScope, val action: Float) : GardenArt(scop
         smile(6f, 11f)
         dot(pink, -19f, 6f, 3f)
         dot(pink, 28f, 5f, 2.5f)
+        if (action > .18f) {
+            val x = 15f + 19f * action
+            val y = 22f - 12f * action
+            oval(fern, x, y, 9f, 10f, 3f)
+            for (i in -1..1) dot(lime, x + i * 4f, y - 4f, 1.6f)
+        }
     }
 
     private fun squirrel() {
-        oval(maple, -28f, 3f, 19f, 34f, 4f)
-        arc(cream, -28f, -8f, 12f, 14f, -5f, 250f, 7f)
-        arc(ink, -27f, -7f, 9f, 9f, 12f, 135f, 2.5f)
+        scope.withTransform({ rotate(-21f * action + 12f * flinch, Offset(-21f, 22f)) }) {
+            oval(maple, -28f, 3f, 19f, 34f, 4f)
+            arc(cream, -28f, -8f, 12f, 14f, -5f, 250f, 7f)
+            arc(ink, -27f, -7f, 9f, 9f, 12f, 135f, 2.5f)
+        }
         paws(amber)
         for (s in listOf(1, -1)) poly(maple, 5f + s * 14f, -14f, 5f + s * 23f, -35f,
             5f + s * 28f, -13f, edge = 3f)
@@ -191,19 +273,24 @@ private class ChessPainter(scope: DrawScope, val action: Float) : GardenArt(scop
         eyes(11f, -2f)
         box(cream, 7f, 9f, 9f, 9f, 2f, 2.1f)
         dot(ink, 11f, 6f, 3.8f)
-        dot(maple, 19f + action * 8f, 24f, 8f, 2.2f)
-        oval(bark, 19f + action * 8f, 20f, 9f, 4f, 2.1f)
+        val x = 19f + action * 15f
+        val y = 24f - action * 13f
+        dot(maple, x, y, 8f, 2.2f)
+        oval(bark, x, y - 4f, 9f, 4f, 2.1f)
     }
 
     private fun deer() {
         paws(maple, frost)
         for (s in listOf(1f, -1f)) {
-            line(ink, 13f * s, -13f, 21f * s, -43f, 9f)
-            line(ink, 17f * s, -30f, 31f * s, -35f, 8f)
-            line(amber, 13f * s, -13f, 21f * s, -43f, 4.5f)
-            line(amber, 17f * s, -30f, 31f * s, -35f, 4f)
-            poly(mint, 20f * s, -8f, 41f * s, -19f, 36f * s, -4f,
+            val tip = (21f + 5f * action) * s
+            val ear = -19f - action * 9f + flinch * 11f
+            line(ink, 13f * s, -13f, tip, -43f, 9f)
+            line(ink, (17f + 3f * action) * s, -30f, 31f * s, -35f - 5f * action, 8f)
+            line(amber, 13f * s, -13f, tip, -43f, 4.5f)
+            line(amber, (17f + 3f * action) * s, -30f, 31f * s, -35f - 5f * action, 4f)
+            poly(mint, 20f * s, -8f, 41f * s, ear, 36f * s, -4f,
                 25f * s, 2f, edge = 3f)
+            if (action > .3f) gem(lime, tip, -42f, action * 6f)
         }
         oval(Color(0xFFEA9B54), 0f, 1f, 27f, 23f, 4f)
         oval(cream, 6f, 11f, 17f, 10f)
@@ -231,9 +318,11 @@ private class ChessPainter(scope: DrawScope, val action: Float) : GardenArt(scop
     }
 
     private fun fox() {
-        poly(mandarin, -7f, 34f, -30f, 35f, -46f, 25f, -48f, -4f, -34f, 6f,
-            -21f, 6f, -9f, 14f, edge = 3.8f)
-        poly(cream, -44f, 4f, -33f, 11f, -26f, 9f, -35f, 18f, -38f, 15f, -41f, 24f)
+        scope.withTransform({ rotate(24f * action - 7f * flinch, Offset(-13f, 24f)) }) {
+            poly(mandarin, -7f, 34f, -30f, 35f, -46f, 25f, -48f, -4f, -34f, 6f,
+                -21f, 6f, -9f, 14f, edge = 3.8f)
+            poly(cream, -44f, 4f, -33f, 11f, -26f, 9f, -35f, 18f, -38f, 15f, -41f, 24f)
+        }
         paws(mandarin)
         for (s in listOf(-1f, 1f)) {
             val x = 3f + s * 29f
@@ -284,11 +373,12 @@ private class ChessPainter(scope: DrawScope, val action: Float) : GardenArt(scop
     }
 
     private fun seal() {
-        poly(pond, -14f, 31f, -39f, 28f, -46f, 9f, -34f, 15f, -27f, 5f, -20f, 18f, edge = 4f)
+        poly(pond, -14f, 31f, -39f, 28f, -46f, 9f - 13f * action, -34f, 15f - 10f * action,
+            -27f, 5f - 7f * action, -20f, 18f, edge = 4f)
         oval(foam, -5f, 20f, 26f, 19f, 3.8f)
         oval(frost, 1f, 20f, 17f, 16f)
         oval(pond, -19f, 26f, 9f, 13f, 3f)
-        oval(pond, 21f + action * 5f, 24f, 9f, 11f, 3f)
+        oval(pond, 21f + action * 8f, 24f - 11f * action, 9f, 11f, 3f)
         oval(frost, 4f, -2f, 29f, 23f, 4f)
         poly(foam, -23f, -15f, -19f, -36f, -7f, -30f, 3f, -43f, 13f, -30f, 23f, -36f,
             29f, -15f, edge = 3.7f)
@@ -324,8 +414,9 @@ private class ChessPainter(scope: DrawScope, val action: Float) : GardenArt(scop
         paws(plum, cream)
         oval(cream, -3f, 12f, 29f, 21f, 4f)
         for (s in listOf(-1f, 1f)) {
-            dot(amber, 27f * s, -7f, 17f, 3.6f)
-            arc(bark, 28f * s, -6f, 10f, 10f, 15f, 275f, 3.5f)
+            val y = -7f + 8f * action - 5f * flinch
+            dot(amber, 27f * s, y, 17f, 3.6f)
+            arc(bark, 28f * s, y + 1f, 10f, 10f, 15f + s * action * 95f, 275f, 3.5f)
         }
         oval(lilac, 4f, 4f, 23f, 20f, 3.5f)
         for (i in -1..1) dot(cream, i * 16f, if (i == 0) -24f else -17f, 12f, 3f)
@@ -336,9 +427,11 @@ private class ChessPainter(scope: DrawScope, val action: Float) : GardenArt(scop
     }
 
     private fun cat() {
-        arc(ink, -31f, 8f, 11f, 18f, 32f, 216f, 12f)
-        arc(plum, -31f, 8f, 11f, 18f, 32f, 216f, 6f)
-        gem(gold, -35f, -11f, 7f)
+        scope.withTransform({ rotate(22f * action - 8f * flinch, Offset(-23f, 21f)) }) {
+            arc(ink, -31f, 8f, 11f, 18f, 32f, 216f, 12f)
+            arc(plum, -31f, 8f, 11f, 18f, 32f, 216f, 6f)
+            gem(gold, -35f, -11f, 7f)
+        }
         paws(plum, lilac)
         poly(plum, -24f, -7f, -26f, -36f, -5f, -24f, 11f, -25f, 32f, -37f, 32f, -3f,
             28f, 12f, 6f, 21f, -16f, 15f, edge = 4f)

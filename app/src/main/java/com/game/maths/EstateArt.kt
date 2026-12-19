@@ -101,14 +101,32 @@ internal class EstateArt(scope: DrawScope) : GardenArt(scope) {
         }
     }
 
-    fun pawn(player: Int, active: Boolean) {
-        dot(if (active) gold else Color.White, 0f, 0f, .93f, .085f)
-        dot(EstateSuits[player], 0f, 0f, .81f)
-        head(player)
-        if (active) poly(gold, -.33f, -.85f, .33f, -.85f, 0f, -.53f, edge = .067f)
+    /** Two little boots, a coloured jacket and a brass plinth make a board piece. */
+    fun pawn(player: Int, active: Boolean, stride: Float = 0f, walking: Boolean = false) {
+        val suit = EstateSuits[player]
+        oval(ink.copy(.28f), 0f, .83f, .80f, .15f)
+        if (!walking) {
+            oval(if (active) amber else ink, 0f, .72f, .70f, .225f, .075f)
+            oval(if (active) gold else cream, 0f, .61f, .69f, .193f, .064f)
+        }
+        for (i in -1..1 step 2) {
+            val foot = stride * i
+            oval(ink, i * .26f + foot * .12f, .635f - .25f * foot, .175f, .115f)
+        }
+        box(suit, -.42f, .15f, .84f, .46f, .18f, .085f)
+        poly(if (active) gold else cream, -.2f, .32f, .2f, .32f, 0f, .52f)
+        for (i in -1..1 step 2) {
+            oval(cream, i * .48f, .35f + .21f * stride * i, .13f, .159f, .055f)
+        }
+        head(player, -.114f + .035f * stride)
+        if (active) {
+            poly(gold, -.30f, -.68f, -.34f, -.95f, -.15f, -.84f, 0f, -1.04f,
+                .15f, -.84f, .34f, -.95f, .3f, -.68f, edge = .056f)
+            dot(red, 0f, -.808f, .065f)
+        }
     }
 
-    fun icon(tile: EstateTile) {
+    fun icon(tile: EstateTile, opening: Float = 1f) {
         oval(ink.copy(.17f), 0f, .75f, .88f, .135f)
         when (tile) {
             START -> {
@@ -130,19 +148,29 @@ internal class EstateArt(scope: DrawScope) : GardenArt(scope) {
                     TOYS -> violet
                     else -> lake
                 }
-                box(cream, -.68f, -.34f, 1.36f, 1.0f, .084f, .065f)
+                val open = opening.coerceIn(0f, 1f)
+                box(Color(0xFFFFEEBF), -.68f, -.34f, 1.36f, 1.0f, .084f, .065f)
+                box(ink.copy(.18f), -.65f, -.08f, 1.30f, .20f)
                 box(ink, -.58f, .06f, .43f, .61f, .05f)
-                box(lake, -.50f, .14f, .27f, .423f, .02f)
-                box(Color(0xFFB0EEF8), -.02f, .10f, .56f, .36f, .04f, .055f)
+                box(teal, -.51f, .13f, .29f, .46f, .02f)
+                box(cream, -.46f, .18f, .19f, .18f, .032f)
+                dot(gold, -.287f, .448f, .041f)
+                box(Color(0xFFADF3EE), -.02f, .10f, .56f, .36f, .04f, .055f)
+                line(Color.White, .37f, .29f, .47f, .17f, .044f)
                 line(ink, .24f, .11f, .24f, .45f, .04f)
-                poly(paint, -.67f, -.52f, .67f, -.52f, .839f, -.096f, -.839f, -.096f, edge = .061f)
+                box(paint, -.07f, .44f, .65f, .08f, .035f, .027f)
+                // Unroll the striped awning. Its top rail stays fixed to the wall.
+                val edge = -.40f + .304f * open
+                val pitch = .287f + .039f * open
+                poly(paint, -.67f, -.52f, .67f, -.52f, 2.57f * pitch, edge, -2.57f * pitch, edge, edge = .061f)
                 for (i in -2..2) {
                     val c = if (i % 2 == 0) paint else cream
-                    val x = i * .326f
-                    if (c == cream) poly(c, x * .86f - .12f, -.482f, x * .86f + .12f, -.482f,
-                        x + .15f, -.11f, x - .15f, -.11f)
-                    oval(c, x, -.116f, .165f, .119f, .043f)
+                    val x = i * pitch
+                    if (c == cream) poly(c, i * .28f - .12f, -.482f, i * .28f + .12f, -.482f,
+                        x + .15f, edge, x - .15f, edge)
+                    oval(c, x, edge - .02f, pitch * .51f, .076f + open * .043f, .043f)
                 }
+                line(cream.copy(.7f), -.60f, -.465f, .60f, -.465f, .042f)
                 when (tile) {
                     BAKERY -> {
                         oval(gold, 0f, -.66f, .50f, .254f, .062f)
@@ -164,6 +192,18 @@ internal class EstateArt(scope: DrawScope) : GardenArt(scope) {
                     }
                 }
                 box(paint, -.80f, .61f, 1.6f, .161f, .059f, .054f)
+                if (tile == FLORIST) {
+                    dot(emerald, .60f, .36f, .17f, .04f)
+                    dot(red, .54f, .31f, .068f)
+                    box(amber, .47f, .44f, .28f, .19f, .045f, .037f)
+                }
+                if (open < 1f) for (s in -1..1 step 2) {
+                    val x = s * (.43f + .38f * open)
+                    val y = -.24f - .52f * open
+                    val arm = .14f * sin(open * 3.14159f)
+                    line(gold, x - arm, y, x + arm, y, .06f)
+                    line(gold, x, y - arm, x, y + arm, .06f)
+                }
             }
             MARKET -> {
                 arc(ink, 0f, 0f, .51f, .85f, 180f, 180f, .086f)
@@ -211,58 +251,135 @@ internal class EstateArt(scope: DrawScope) : GardenArt(scope) {
     }
 }
 
+/** The ledger covers the middle of the square. Keep the skyline and shopfronts
+ * above and below it, with a clock tower as the landmark on every board. */
 internal fun DrawScope.estateLandscape(region: EstateRegion) {
     val w = size.width
     val h = size.height
-    val (sky, ground) = when (region) {
-        COAST -> Color(0xFF87DFF3) to lake
-        GROVE -> Color(0xFFB9ECBE) to emerald
+    val (sky, hills) = when (region) {
+        COAST -> Color(0xFF87DEDF) to Color(0xFF62B7A1)
+        GROVE -> Color(0xFFBBEBBC) to emerald
         ALPINE -> Color(0xFFC4F2FF) to Color(0xFF72A0CC)
-        SKY -> Color(0xFF9D9EE7) to Color(0xFF524887)
+        SKY -> Color(0xFF655999) to Color(0xFF524887)
     }
-    drawRect(Brush.verticalGradient(listOf(sky, ground)))
-    drawCircle(Color(0xFFFFE886), h * .188f, Offset(w * .83f, h * .25f))
-    for (j in 0..2) {
-        val dx = w * (.08f + .36f * j)
-        val dy = h * (.20f - .09f * (j % 2))
-        for (i in -1..1) drawCircle(Color.White.copy(.8f), h * (if (i == 0) .108f else .076f),
-            Offset(dx + i * h * .082f, dy))
-    }
-    when (region) {
-        COAST -> {
-            drawRect(ground, Offset(0f, h * .55f), Size(w, h * .45f))
-            for (i in 0..13) {
-                val x = i * .084f * w
-                val y = (.67f + .10f * (i % 3)) * h
-                drawLine(Color(0xFF8DE5FF), Offset(x, y), Offset(x + .053f * w, y), h * .031f, StrokeCap.Round)
-            }
-            estateSprite(Offset(.85f * w, .61f * h), h * .33f) {
-                line(ink, 0f, -.93f, 0f, .41f, .066f)
-                poly(cream, -.04f, -.85f, -.04f, .21f, -.67f, .21f, edge = .047f)
-                poly(red, .04f, -.67f, .56f, .18f, .04f, .18f, edge = .043f)
-                poly(amber, -.91f, .30f, .90f, .30f, .57f, .62f, -.57f, .62f, edge = .069f)
-            }
+    val paper = Color(0xFFFFF0BF)
+    val wine = Color(0xFF693345)
+    drawRect(Brush.verticalGradient(listOf(sky, if (region == SKY) violet else paper), endY = h * .51f))
+    drawCircle(if (region == SKY) paper else Color(0xFFFFDC6F), h * .112f, Offset(w * .79f, h * .15f))
+    for (i in 0..7) {
+        val x = (i + .4f) * w / 8
+        val y = h * (.135f + .048f * ((i * 7) % 3))
+        val r = maxOf(h * .19f, w / 11)
+        if (region == SKY) drawCircle(StarGold, .009f * h, Offset(x, y * .42f))
+        else if (i % 3 == 0) {
+            drawCircle(Color.White.copy(.76f), h * .041f, Offset(x, y - h * .05f))
+            drawLine(Color.White.copy(.8f), Offset(x - r * .27f, y - h * .034f),
+                Offset(x + r * .35f, y - h * .034f), h * .04f, StrokeCap.Round)
         }
-        GROVE, ALPINE -> {
-            for (i in 0..6) {
-                estateSprite(Offset(i * w / 6, h * (.62f + i % 2 * .138f)), h * .53f) {
-                    if (region == GROVE) {
-                        box(ink, -.09f, .16f, .18f, .84f)
-                        poly(emerald, -.60f, .51f, 0f, -.89f, .60f, .51f)
-                        poly(teal, -.53f, .02f, 0f, -.95f, .53f, .02f)
-                    } else {
-                        poly(ground, -1.2f, 1f, 0f, -.85f, 1.2f, 1f)
-                        poly(cream, -.45f, -.15f, 0f, -.85f, .45f, -.15f, .10f, -.33f, -.094f, -.128f, -.23f, -.28f)
-                    }
+        estateSprite(Offset(x, y + r), r) {
+            when (region) {
+                GROVE -> {
+                    poly(hills, -.73f, .5f, 0f, -.91f, .73f, .5f)
+                    poly(teal, -.43f, -.24f, 0f, -1.05f, .43f, -.24f)
                 }
+                ALPINE -> {
+                    poly(hills, -1.15f, .5f, 0f, -1.22f, 1.15f, .5f)
+                    poly(cream, -.43f, -.58f, 0f, -1.22f, .43f, -.58f, .12f, -.73f, -.1f, -.61f, -.23f, -.78f)
+                }
+                SKY -> {
+                    box(hills, -.56f, -1f, 1.22f, 1.64f, .06f)
+                    repeat(3) { box(gold, -.39f + it * .31f, -.87f, .14f, .26f) }
+                }
+                COAST -> oval(hills.copy(.7f), 0f, .04f, 1.15f, .98f)
             }
         }
-        SKY -> for (i in 0..12) {
-            val top = h * (.41f + .12f * (i % 4))
-            val left = w * i / 13
-            val width = w / 13
-            drawRect(ground, Offset(left, top), Size(width, h - top))
-            repeat(2) { drawRect(StarGold, Offset(left + width * (.16f + .44f * it), top + .065f * h), Size(width * .23f, h * .06f)) }
+    }
+
+    // Perspective paving and the front row of the market.
+    val colors = listOf(red, teal, amber, lake, violet)
+    drawRect(if (region == ALPINE) Color(0xFFCEE1EF) else Color(0xFFFFDBA1), Offset(0f, .74f * h), Size(w, .26f * h))
+    repeat(3) { row ->
+        for (i in -1..10) {
+            val x = (i + (row % 2) * .5f) * w * .10f
+            val p = Offset(x, (.835f + row * .069f) * h)
+            drawRect(Color.White.copy(.40f), p, Size(w * .094f, h * .052f))
+        }
+    }
+    val count = ((w / h * 4.2f).toInt().coerceIn(4, 12) / 2) * 2
+    val unit = w / count
+    val roof = minOf(unit, h * .30f)
+    for (i in 0 until count) {
+        val x = unit * (i + .5f)
+        val y = (.265f + .048f * (i % 3)) * h
+        val color = colors[(i + region.ordinal) % colors.size]
+        val wall = if (i % 2 == 0) paper else Color(0xFFFFD6A1)
+        drawRect(wine, Offset(x - unit * .5f, y), Size(unit, h * .862f - y))
+        drawRect(wall, Offset(x - unit * .485f, y), Size(unit * .97f, h * .85f - y))
+        estateSprite(Offset(x, y), roof) {
+            box(cream, .21f, -.27f, .13f, .24f, .02f, .024f)
+            poly(color, -.52f, .08f, -.38f, -.14f, .38f, -.14f, .52f, .08f, edge = .032f)
+            line(cream.copy(.73f), -.34f, -.09f, .34f, -.09f, .027f)
+            for (j in -1..1) {
+                box(wine, .265f * j - .08f, .14f, .16f, .22f, .04f)
+                box(if (region == SKY) gold else lake, .265f * j - .056f, .166f, .112f, .162f, .03f)
+            }
+        }
+        estateSprite(Offset(x, h * .74f), roof) {
+            box(wine, -.41f, -.17f, .82f, .57f, .038f)
+            for (j in -1..1) {
+                box(if (j == 0) teal else Color(0xFFA9E9E3), j * .255f - .105f, -.02f, .21f, .36f, .02f)
+                line(cream, j * .255f - .053f, .176f, j * .255f + .04f, .079f, .029f)
+            }
+            box(wine, -.48f, -.29f, .96f, .305f, .045f)
+            for (j in -2..2) {
+                val c = if (j % 2 == 0) color else cream
+                val dx = j * .18f
+                box(c, dx - .091f, -.256f, .182f, .258f)
+                oval(c, dx, .01f, .091f, .085f, .015f)
+            }
+            box(color, -.455f, .36f, .91f, .055f, .02f, .017f)
+        }
+    }
+    val tower = minOf(h * .195f, w * .08f)
+    estateSprite(Offset(w * .5f, h * .217f), tower) {
+        box(wine, -.57f, -.26f, 1.14f, 2f)
+        box(paper, -.505f, -.22f, 1.01f, 1.91f)
+        poly(teal, -.69f, -.22f, 0f, -.90f, .69f, -.22f, edge = .054f)
+        line(cream, -.48f, -.30f, -.02f, -.76f, .046f)
+        dot(gold, 0f, -.914f, .099f, .034f)
+        dot(wine, 0f, .236f, .37f)
+        dot(cream, 0f, .236f, .309f)
+        line(wine, 0f, .236f, 0f, .05f, .057f)
+        line(wine, 0f, .236f, .145f, .30f, .057f)
+        dot(amber, 0f, .236f, .048f)
+        box(red, -.56f, .674f, 1.12f, .087f, .03f, .029f)
+    }
+    for (side in -1..1 step 2) {
+        // Bunting strung between the town clock and the edge of the square.
+        fun flagPoint(i: Int): Offset {
+            val t = i / 10f
+            return Offset(w * .5f + side * (w * .50f * t + tower * .46f * (1f - t)),
+                h * (.126f - .108f * t + .071f * sin(t * 3.14159f)))
+        }
+        for (i in 0..9) {
+            val a = flagPoint(i)
+            val b = flagPoint(i + 1)
+            drawLine(wine, a, b, h * .005f)
+            estateSprite((a + b) * .5f, minOf(h * .045f, w * .018f)) {
+                poly(colors[i % 5], -1f, 0f, 1f, 0f, 0f, 1.39f, edge = .095f)
+            }
+        }
+        for (j in 0..1) {
+            val r = minOf(h * .112f, w * .072f)
+            estateSprite(Offset(w * (.5f + side * (.19f + .234f * j)), h * .855f), r) {
+                oval(wine.copy(.22f), .08f, .77f, .82f, .16f)
+                box(wine, -.14f, -.13f, .28f, .86f, .04f)
+                dot(emerald, 0f, -.32f, .694f, .056f)
+                dot(teal, -.17f, -.59f, .49f)
+                dot(cream, -.34f, -.66f, .087f)
+                box(red, -.394f, .395f, .788f, .39f, .093f, .054f)
+                box(amber, -.46f, .34f, .92f, .149f, .045f, .041f)
+            }
         }
     }
 }

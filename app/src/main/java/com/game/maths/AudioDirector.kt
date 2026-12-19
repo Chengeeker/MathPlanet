@@ -64,6 +64,7 @@ class AudioDirector(private val context: Context) {
     private val retrySound = sounds.load(context, R.raw.retry, 1)
     private val plantHitSound = sounds.load(context, R.raw.plant_hit, 1)
     private val zombieBiteSound = sounds.load(context, R.raw.zombie_bite, 1)
+    private var gameCues: GameCuePlayer? = null
     private val music = runCatching {
         MediaPlayer.create(context, R.raw.adventure_loop)?.apply {
             isLooping = true
@@ -84,6 +85,7 @@ class AudioDirector(private val context: Context) {
         val pending = synchronized(lock) {
             if (disposed) return
             settings = next
+            if (!next.soundEnabled) silenceGame()
             voice.setMode(next.voicePlaybackMode)
             if (!next.voiceEnabled) {
                 startupSpeech.clear()
@@ -104,6 +106,7 @@ class AudioDirector(private val context: Context) {
             if (disposed) return
             resumed = isResumed
             if (!resumed) {
+                silenceGame()
                 voice.stop()
             } else if (settings.voiceEnabled) {
                 // Warm the PCM output route once, before the first spoken request.
@@ -120,6 +123,7 @@ class AudioDirector(private val context: Context) {
 
     private fun updateMusicLocked() {
         if (disposed) return
+        if (narrating || externalNarration) silenceGame()
         runCatching {
             val player = music ?: return@runCatching
             val target = AudioMixPolicy.musicTarget(settings.musicVolume, narrating || externalNarration)
@@ -172,6 +176,39 @@ class AudioDirector(private val context: Context) {
                 }
             }
         })
+    }
+
+    internal fun prepareGame(kind: OrbitKind) {
+        if (disposed || gameCues?.kind == kind) return
+        releaseGame()
+        gameCues = GameCuePlayer(context, kind)
+    }
+
+    internal fun silenceGame() {
+        gameCues?.silence()
+    }
+
+    internal fun releaseGame() {
+        gameCues?.close()
+        gameCues = null
+    }
+
+    private fun playCue(cue: GameCue) = !disposed &&
+        gameCues?.play(cue, settings.soundEnabled, resumed, narrating || externalNarration) == true
+
+    internal fun gameAction(cue: GameCue?, byTouch: Boolean) {
+        if (disposed || !resumed) return
+        if (cue != null) {
+            playCue(cue)
+            if (byTouch) vibrateOnce(14)
+        } else if (byTouch) tap()
+    }
+
+    internal fun gameAnswer(correct: Boolean) {
+        if (disposed || !resumed) return
+        val bank = gameCues
+        if (correct && bank != null && playCue(GameCue.reward(bank.kind))) vibrateOnce(30)
+        else practiceAnswer(correct)
     }
 
     fun tap() {
@@ -344,6 +381,7 @@ class AudioDirector(private val context: Context) {
 
     fun close() = synchronized(lock) {
         disposed = true
+        releaseGame()
         fadeToken++
         startupSpeech.clear()
         voice.close()

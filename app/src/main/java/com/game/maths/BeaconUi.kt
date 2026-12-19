@@ -6,12 +6,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -20,21 +25,23 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val beaconCream = Color(0xFFF7F0D9)
-private val beaconBlue = Color(0xFF34486B)
-private val beaconMint = Color(0xFF8BF0DB)
-private val beaconPale = Color(0xFFD3E1F7)
-private val beaconWarning = Color(0xFFFFBDAC)
+private val beaconCream = Color(0xFFFFF1C6)
+private val beaconMetal = Color(0xFFAF8055)
+private val beaconInk = Color(0xFF251C3C)
+private val beaconFrame = Color(0xFF302551)
+private val beaconMint = Color(0xFF82F5D0)
+private val beaconPale = Color(0xFFE7DDF8)
+private val beaconWarning = Color(0xFFFFBBAA)
 private val LocalBeaconWide = staticCompositionLocalOf { false }
 
 internal object BeaconWorld : OrbitWorld {
     override val stages = BeaconStages.all.map { it.info }
     override val instructions = listOf(
         "敌人沿箭头走向灯笼。漏一只扣一颗心，守到最后还有心就赢。夜枭王碰到灯笼就会输，必须拦住它。",
-        "答对一题得 4 晶石。选塔，再点路边的亮格建塔。再点同一张卡就取消，点道路或障碍不花晶石。",
-        "每波先答对一题，有塔就能开波。每波最多答对两题，第 7 关起第一波可答三题。晶石能留到下一波。答题或看图鉴会暂停。每击退 4 只再得 1 晶石。",
-        "取消选塔后点障碍，能打到的塔会先清障，再点可停。星藤、岩石、宝匣分别掉 1、2、4 晶石，原位可建塔。开波时自动停止清障。",
-        "点一个敌人，能打到它的塔会一起打，其他塔照常防守。点塔可升级、切换目标或拆除。未开火就拆，晶石全退。开火后退四分之三，舍去零头。",
+        "答对一题得 4 晶石。选炮塔，再点路边的亮格建塔。再点同一张卡就取消，点道路或障碍不花晶石。",
+        "每波先答对一题，有炮塔就能开始。每波最多答对两题，第 7 关起第一波可答三题。晶石能留到下一波。答题或看图鉴会暂停。每击退 4 只再得 1 晶石。",
+        "取消选塔后点障碍，能打到的炮塔会先清除障碍，再点可停。星藤、岩石、宝匣分别掉 1、2、4 晶石，原位可建塔。开始下一波时自动停止清理。",
+        "点一个敌人，能打到它的炮塔会一起打，其他塔照常防守。点塔可升级、切换目标或拆除。未开火就拆，晶石全退。开火后退四分之三，舍去零头。",
         "两座门交替放出敌人时，先守住较短的路。让棱镜穿甲，旁边放焰果或雷云清理成群的敌人。点图鉴可看下一波阵容。"
     )
 
@@ -86,13 +93,50 @@ private fun BeaconLabels(limit: Float, content: @Composable () -> Unit) {
     }
 }
 
+/** Brass rim and rivets of the workbench. Keep the existing panel insets and
+ * independent scroll areas so advancing or confirming never moves a hit target. */
+private fun Modifier.workbench(): Modifier {
+    val shape = CutCornerShape(13.dp)
+    return clip(shape).background(Brush.verticalGradient(listOf(Color(0xFF503660), beaconFrame, Color(0xFF422B49))))
+        .border(2.dp, beaconMetal, shape)
+        .drawBehind {
+            val r = 1.5.dp.toPx()
+            repeat(2) { i ->
+                val x = if (i == 0) r * 2.3f else size.width - r * 2.3f
+                repeat(3) { j ->
+                    val y = when (j) {
+                        0 -> r * 13f
+                        1 -> center.y
+                        else -> size.height - r * 13f
+                    }
+                    drawCircle(beaconInk, r * 1.6f, Offset(x, y))
+                    drawCircle(StarGold, r, Offset(x, y - r * .32f))
+                }
+            }
+        }
+}
+
 @Composable
 private fun BeaconButton(
     label: String, modifier: Modifier, primary: Boolean = true, enabled: Boolean = true, onClick: () -> Unit
 ) {
-    BeaconLabels(1.15f) {
-        GardenButton(label, modifier.heightIn(min = if (LocalBeaconWide.current) 56.dp else 48.dp),
-            primary = primary, enabled = enabled, onClick = onClick)
+    val wide = LocalBeaconWide.current
+    val shape = CutCornerShape(9.dp)
+    val bg = when {
+        !enabled -> listOf(Color(0xFF685D79), Color(0xFF514865))
+        primary -> listOf(Color(0xFFFFEA8C), StarGold, Color(0xFFEF9143))
+        else -> listOf(Color(0xFF764F81), Color(0xFF563762))
+    }
+    val edge = if (!enabled) Color(0xFF9186A1) else if (primary) beaconCream else Color(0xFFE7B674)
+    Box(modifier.heightIn(min = if (wide) 56.dp else 48.dp).widthIn(min = if (wide) 65.dp else 56.dp)
+        .clip(shape).background(Brush.verticalGradient(bg)).border(1.5.dp, edge, shape)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .padding(4.dp).border(1.dp, edge.copy(.34f), CutCornerShape(6.dp)).padding(horizontal = 3.dp),
+        contentAlignment = Alignment.Center) {
+        BeaconLabels(1.15f) {
+            OrbitFit(label, color = if (primary && enabled) beaconInk else Color.White, max = if (wide) 17 else 14,
+                min = 10, weight = FontWeight.Black)
+        }
     }
 }
 
@@ -115,7 +159,7 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
     val battle = g.battle
     val tower = g.tower
     val wide = LocalBeaconWide.current
-    Column(modifier.clip(RoundedCornerShape(15.dp)).background(SpaceInk)
+    Column(modifier.workbench()
         .padding(horizontal = if (wide) 14.dp else 6.dp, vertical = if (wide) 12.dp else 4.dp),
         verticalArrangement = Arrangement.spacedBy(if (wide) 9.dp else 3.dp)) {
         val credits = "晶石 ${battle.crystals}"
@@ -125,6 +169,10 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
             }
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(if (wide) 43.dp else 25.dp)) {
+                    drawCircle(Brush.radialGradient(listOf(beaconMint.copy(.85f), Color.Transparent)))
+                    beaconSprite(center, size.minDimension * .424f) { crystal(0f, 0f, 1f) }
+                }
                 BeaconLabels(1.25f) {
                     BeaconText(credits, StarGold, true, Modifier.weight(1f))
                 }
@@ -156,15 +204,15 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
                         else -> Unit
                     }
                     if (battle.markedCell != null || battle.markedId != null) {
-                        BeaconButton(if (battle.markedCell != null) "停止清障" else "取消集火",
+                        BeaconButton(if (battle.markedCell != null) "停止清理" else "取消集火",
                             Modifier.fillMaxWidth(), primary = false) { controls.change { g.clearFocus() } }
                     }
                     if (!battle.live) BeaconPreview(battle.script)
                     if (wide) {
                         val next = g.map.waves.getOrNull(battle.wave)
                         if (next != null) BeaconPreview(next, "下一波")
-                        BeaconText("击退 ${battle.kills} 只 · 清障 ${battle.cleared}/${g.map.blocks.size}", beaconMint)
-                        BeaconText(if (battle.towers.isEmpty()) "先选塔，再点亮格。白圈表示射程。"
+                        BeaconText("击退 ${battle.kills} 只 · 清除障碍 ${battle.cleared}/${g.map.blocks.size}", beaconMint)
+                        BeaconText(if (battle.towers.isEmpty()) "先选炮塔，再点亮格。白圈表示射程。"
                             else "点塔可升级、换目标或拆除。点障碍可清理，获得晶石。", beaconPale)
                     }
                 }
@@ -185,8 +233,8 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
                     val label = when {
                         g.answers == 0 -> "待答题"
                         battle.towers.isEmpty() -> "待建塔"
-                        g.doubleSpeed -> "开波 ×2"
-                        else -> "开第${battle.wave}波"
+                        g.doubleSpeed -> "第${battle.wave}波 ×2"
+                        else -> "第${battle.wave}波开始"
                     }
                     val available = g.maxAnswers - g.answers
                     BeaconLabels(1.15f) {
@@ -202,24 +250,49 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
 
 @Composable
 private fun BeaconCard(kind: BeaconKind, chosen: Boolean, affordable: Boolean, modifier: Modifier, onTap: () -> Unit) {
-    val shape = RoundedCornerShape(11.dp)
+    val shape = CutCornerShape(8.dp)
     val wide = LocalBeaconWide.current
-    val color = if (chosen) StarGold else if (affordable) beaconCream else beaconBlue
-    val tint = if (chosen || affordable) SpaceInk else Color.White
-    Column(modifier.clip(shape).background(color).border(if (chosen) 2.dp else 1.dp,
-        if (chosen) Color(0xFFED8E36) else if (affordable) Color.White else Color(0xFF6C8CAF), shape)
+    val edge = if (chosen) beaconCream else if (affordable) kind.tint else Color(0xFF9B88B7)
+    val face = when {
+        chosen -> listOf(beaconCream, StarGold)
+        affordable -> listOf(Color(0xFF635384), beaconFrame)
+        else -> listOf(Color(0xFF50476C), beaconInk)
+    }
+    Column(modifier.clip(shape).background(Brush.verticalGradient(face)).border(if (chosen) 2.dp else 1.dp, edge, shape)
         .semantics {
             selected = chosen
             contentDescription = "${kind.title}塔，${kind.price} 晶石，${kind.feature}" +
                 if (!affordable) "，晶石不足" else ""
         }
-        .clickable(role = Role.Button, onClick = onTap).heightIn(min = if (wide) 79.dp else 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Canvas(Modifier.size(if (wide) 48.dp else 29.dp)) { beaconSprite(center, size.minDimension * .49f) { tower(kind, 1) } }
-        BeaconLabels(1.15f) {
-            Text("${if (chosen) "✓" else ""}${kind.title} ${kind.price}", color = tint, fontSize = if (wide) 16.sp else 12.sp,
-                lineHeight = if (wide) 22.sp else 16.sp, fontWeight = if (wide) FontWeight.Black else FontWeight.Bold,
-                modifier = Modifier.clearAndSetSemantics { })
+        .clickable(role = Role.Button, onClick = onTap).height(if (wide) 79.dp else 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(Modifier.fillMaxWidth().weight(1f)) {
+            val accent = kind.tint
+            val u = size.minDimension
+            drawCircle(Brush.radialGradient(listOf(accent.copy(.52f), accent.copy(0f)), center, u * .65f),
+                radius = u * .65f)
+            if (wide) for (side in -1..1 step 2) {
+                val x = center.x + side * size.width * .38f
+                val y = center.y
+                drawCircle(beaconInk, u * .084f, Offset(x, y))
+                drawCircle(if (chosen) StarGold else accent.copy(.75f), u * .059f, Offset(x, y))
+            }
+            beaconSprite(center, u * .492f) { tower(kind, 1) }
+        }
+        // One price band per tower. The shard stays visible even when the
+        // balance is too low, since the card still allows a range preview.
+        Row(Modifier.fillMaxWidth().height(if (wide) 26.dp else 19.dp).background(beaconInk.copy(.84f))
+            .padding(horizontal = 1.dp).clearAndSetSemantics { },
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            BeaconLabels(1.15f) {
+                OrbitFit(if (chosen) "✓${kind.title}" else kind.title, Modifier.weight(1f, fill = false),
+                    if (chosen) StarGold else Color.White, if (wide) 16 else 12, min = 9)
+                Canvas(Modifier.size(if (wide) 18.dp else 10.dp)) {
+                    beaconSprite(center, size.minDimension * .46f) { crystal(0f, 0f, 1f) }
+                }
+                OrbitFit("${kind.price}", color = if (affordable) beaconMint else beaconCream,
+                    max = if (wide) 16 else 12, min = 10, weight = FontWeight.Black)
+            }
         }
     }
 }
@@ -233,6 +306,7 @@ private fun BeaconTowerMenu(
     Column(modifier.orbitScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 5.dp)) {
         BeaconLabels(1.25f) { BeaconText("${t.kind.title} ${level} 星 · $credits", StarGold, true) }
         if (wide) Canvas(Modifier.fillMaxWidth().height(108.dp)) {
+            drawCircle(Brush.radialGradient(listOf(t.kind.tint.copy(.49f), Color.Transparent)))
             beaconSprite(center, size.minDimension * .47f) { tower(t.kind, level) }
         }
         if (g.sale) {
@@ -265,7 +339,7 @@ private fun BeaconTowerMenu(
                 BeaconButton("收起", Modifier.weight(1f), primary = false) {
                     controls.change { if (g.towerCell == t.cell && !g.sale) g.cancel() }
                 }
-                BeaconButton("拆+${t.refund}", Modifier.weight(1f), primary = false, enabled = canSell) {
+                BeaconButton("拆除+${t.refund}", Modifier.weight(1f), primary = false, enabled = canSell) {
                     controls.change { g.offerSale(t.cell) }
                 }
             }
@@ -282,8 +356,9 @@ private fun BeaconTowerMenu(
 @Composable
 private fun BeaconPreview(wave: List<BeaconFoe>, title: String = "本波来敌") {
     val counts = remember(wave) { wave.groupingBy { it }.eachCount().entries.toList() }
-    Column(Modifier.fillMaxWidth().padding(top = 5.dp).background(OrbitNight, RoundedCornerShape(12.dp))
-        .padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 5.dp).clip(CutCornerShape(10.dp)).background(beaconInk)
+        .border(1.dp, Color(0xFF896587), CutCornerShape(10.dp)).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
         BeaconText(if (counts.size == 1 && !LocalBeaconWide.current) title else "$title · ${wave.size} 只", beaconMint)
         if (counts.size < 3) {
             counts.forEach { (enemy, count) ->
@@ -314,18 +389,20 @@ private fun BeaconPreview(wave: List<BeaconFoe>, title: String = "本波来敌")
 
 @Composable
 private fun BeaconFace(enemy: BeaconFoe, modifier: Modifier) {
-    Canvas(modifier) { beaconSprite(center, size.minDimension * .46f) { monster(enemy, 0f, false, false) } }
+    Canvas(modifier.background(Color(0xFF534065), CircleShape).border(1.dp, beaconMetal, CircleShape)) {
+        beaconSprite(center, size.minDimension * .446f) { monster(enemy, 0f, false, false) }
+    }
 }
 
 @Composable
 private fun BeaconGuide(g: BeaconGame, controls: OrbitControls) {
     val b = g.battle
     val content = rememberScrollState()
-    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 5.dp),
+    Column(Modifier.fillMaxSize().padding(4.dp).workbench().padding(horizontal = 10.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BeaconText("塔防图鉴 · 战场已暂停", StarGold, true, Modifier.weight(1f).semantics { heading() })
-            GardenButton("返回战场", primary = false) { controls.change { g.guide(false) } }
+            BeaconButton("返回战场", Modifier.wrapContentWidth(), primary = false) { controls.change { g.guide(false) } }
         }
         Column(Modifier.fillMaxWidth().weight(1f).orbitScroll(content), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val script = b.script.drop(b.spawned)
@@ -336,10 +413,10 @@ private fun BeaconGuide(g: BeaconGame, controls: OrbitControls) {
                     "${it.key.title} × ${it.value}"
                 }, beaconPale)
             }
-            BeaconText("防御塔 · ${g.map.towers.size} 种可用", StarGold, true)
+            BeaconText("炮塔 · ${g.map.towers.size} 种可用", StarGold, true)
             BeaconText("首次升级花 4 晶石，再升级花 6 晶石。点目标可在离灯笼最近、生命最高、速度最快之间切换。")
             for (kind in BeaconKind.entries) {
-                Row(Modifier.fillMaxWidth().background(SpaceInk, RoundedCornerShape(10.dp)).padding(5.dp),
+                Row(Modifier.fillMaxWidth().background(beaconInk, CutCornerShape(9.dp)).padding(5.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     Canvas(Modifier.size(52.dp)) { beaconSprite(center, size.minDimension * .49f) { tower(kind, 1) } }
                     Column(Modifier.weight(1f)) {
@@ -351,7 +428,7 @@ private fun BeaconGuide(g: BeaconGame, controls: OrbitControls) {
             }
             BeaconText("来敌 · 已发现 ${b.discovered.size}/${BeaconFoe.entries.size}", StarGold, true)
             for (kind in BeaconFoe.entries.sortedByDescending { it in script }) {
-                Row(Modifier.fillMaxWidth().background(SpaceInk, RoundedCornerShape(10.dp)).padding(5.dp),
+                Row(Modifier.fillMaxWidth().background(beaconInk, CutCornerShape(9.dp)).padding(5.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     BeaconFace(kind, Modifier.size(52.dp))
                     Column(Modifier.weight(1f)) {

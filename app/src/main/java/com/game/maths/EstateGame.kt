@@ -54,13 +54,14 @@ internal data class EstateQuote(
     val hasOffer get() = price >= 0
     val action get() = when {
         buyout -> "收购"
-        level == 0 -> "开店"
-        else -> "升到 ${level + 1} 星"
+        level == 0 -> "买店"
+        else -> "升级到 ${level + 1} 星"
     }
     val preview get() = if (passIncome > 0) "过站 +$passIncome · $message" else message
 }
 
 internal class EstateGame private constructor(override val stage: Int, seed: Long, private val trial: Boolean) : OrbitGame {
+    override val cues = GameCues()
     constructor(stage: Int, seed: Long) : this(stage, seed, false)
     val trip = EstateTrips.at(stage)
     val family get() = trip.goal == FAMILY
@@ -107,7 +108,7 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
     override var result = OrbitResult.PLAYING
         private set
     override val running get() = phase == WALK || phase == THINK || phase == REVIEW && !human
-    override val reward get() = if (phase == WAIT && inspection == null && !canClaim) "答题领牌 +10元" else null
+    override val reward get() = if (phase == WAIT && inspection == null && !canClaim) "答题领卡 +10元" else null
     override val idleLabel get() = when {
         phase == FINISH -> "已结算"
         canClaim -> "目标达成"
@@ -115,7 +116,7 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
         inspection != null -> "查看详情中"
         !human -> "电脑回合"
         phase == WALK -> "移动中"
-        else -> "本轮已领牌"
+        else -> "本轮已领卡"
     }
     override val status get() = if (phase == SETUP) "选择人数、轮数和地图" else "$round/$turns 轮 · ${name(active)}"
     override val score get() = if (family) players.indices.maxOf(::wealth) else wealth(0)
@@ -246,7 +247,10 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
     }
 
     fun select(number: Int) {
-        if (phase == CHOOSE && inspection == null && !canClaim && number in hand) move = move.toggle(number)
+        if (phase == CHOOSE && inspection == null && !canClaim && number in hand) {
+            move = move.toggle(number)
+            cues.emit(GameCue.CARD)
+        }
     }
 
     fun switchOperator() {
@@ -273,16 +277,16 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
         val message = when (tile) {
             START -> "停站再领 10 元"
             MARKET -> "集市 +${market()} 元"
-            COUPON -> if (current.coupon) "已有券，换 10 元" else "下次开店或升星省 $discount 元"
+            COUPON -> if (current.coupon) "已有券，换 10 元" else "下次买店或升级省 $discount 元"
             PASS -> if (current.pass) "已有券，换 10 元" else "获得免租券"
             PARADE -> "彩车 +${parade()} 元"
             FUND -> "储蓄 +${interest(funds)} 元"
             else -> when {
-                canInvest -> "${tile.title} · ${if (lot.level == 0) "开店" else "升星"} $price 元" +
+                canInvest -> "${tile.title} · ${if (lot.level == 0) "买店" else "升级"} $price 元" +
                     if (price > funds) "（差 ${price - funds} 元）" else ""
                 lot.owner == active -> "${tile.title}满星 · 奖 15 元"
                 buyout -> "${tile.title} · " +
-                    (if (paidRent) "" else if (current.pass) "用券免租，" else "付租 $payment 元，") +
+                    (if (paidRent) "" else if (current.pass) "用券免租，" else "付租金 $payment 元，") +
                     if (price <= funds - payment) "可收购 $price 元"
                     else "收购 $price 元（差 ${price - funds + payment} 元）"
                 current.pass -> "${tile.title} · 用券免租"
@@ -324,6 +328,7 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
             }
             return
         }
+        val before = current.cash
         when (q.tile) {
             START -> current.cash += 10
             MARKET -> current.cash += market()
@@ -341,10 +346,12 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
                     val amount = minOf(q.rent, current.cash)
                     current.cash -= amount
                     players[q.owner].cash += amount
-                    if (q.buyout) receipt += "已付租 $amount 元 · "
+                    if (amount > 0) cues.emit(GameCue.RENT)
+                    if (q.buyout) receipt += "已付租金 $amount 元 · "
                 }
             }
         }
+        if (current.cash > before) cues.emit(GameCue.TILL)
         if (q.buyout) {
             phase = OFFER
             return
@@ -369,6 +376,7 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
             lot.level++
         }
         lot.owner = active
+        cues.emit(GameCue.STORE)
         review("${if (q.buyout) "收购" else ""}${q.tile.title} ${lot.level} 星 · 花 ${q.price} 元")
     }
 
@@ -451,8 +459,10 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
             THINK -> beginWalk()
             WALK -> {
                 current.position = (current.position + 1) % ESTATE_STOPS
+                cues.emit(GameCue.STEP)
                 if (current.position == 0) {
                     current.laps++
+                    cues.emit(GameCue.TILL)
                     val bonus = passing(active)
                     current.cash += bonus
                     receipt = "过站 +$bonus · "

@@ -101,10 +101,10 @@ internal object PetRoster {
 }
 
 internal enum class PetRoute(val goal: String) {
-    FORK("拿一枚印记，过关口打首领"),
-    TWINS("拿齐双印，过关口打首领"),
+    FORK("拿一枚徽章，过关口打首领"),
+    TWINS("集齐两枚徽章，过关口打首领"),
     VEIL("过关口破迷雾，挑战首领"),
-    RARE("过关口和隐巢，再打首领")
+    RARE("过关口和秘境，再打首领")
 }
 
 internal data class PetTrail(

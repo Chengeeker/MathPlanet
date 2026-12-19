@@ -1,7 +1,7 @@
 package com.game.maths
 
 internal enum class TribePage(val title: String) {
-    HOME("家园"), TRAIN("练兵"), PLAN("布阵"), ROUTE("航线"), BATTLE("交战"), REPORT("战报")
+    HOME("家园"), TRAIN("训练"), PLAN("布阵"), ROUTE("航线"), BATTLE("交战"), REPORT("战报")
 }
 internal enum class TribeDecision { MOVE, RECYCLE, RISK }
 
@@ -12,6 +12,7 @@ internal class TribeGame(
     private val seed: Long,
     profile: String
 ) : OrbitGame {
+    override val cues = GameCues()
     val voyage = TribeVoyage.at(stage, seed)
     val island = TribeIsland.read(profile)
     var page = TribePage.HOME
@@ -76,7 +77,7 @@ internal class TribeGame(
     }
     override val idleLabel get() = when {
         running -> "交战中"
-        decision == TribeDecision.MOVE -> "正在移位"
+        decision == TribeDecision.MOVE -> "正在移动"
         decision != null -> "等待确认"
         page == TribePage.REPORT -> "查看战报"
         else -> "仓库已满"
@@ -125,12 +126,12 @@ internal class TribeGame(
                 return
             }
             if (!island.move(cell, index)) {
-                notice = "议事厅不能移动，换一块地吧"
+                notice = "大本营不能移动，换一块地吧"
                 return
             }
             decision = null
             cell = index
-            notice = "移位成功"
+            notice = "移动成功"
         } else if (onIsland) {
             cell = if (index == cell) -1 else index
             recipe = null
@@ -146,12 +147,14 @@ internal class TribeGame(
 
     fun construct(type: TribeBuilding) {
         if (!onIsland || recipe != type || !island.build(cell, type)) return
+        cues.emit(GameCue.BUILD)
         recipe = null
         notice = "${type.title}建好了"
     }
 
     fun improve(current: TribeSite) {
         if (!onIsland || island.site(cell) != current || !island.upgrade(cell)) return
+        cues.emit(GameCue.BUILD)
         notice = "${current.type.title}升到 ${current.level + 1} 级"
     }
 
@@ -186,7 +189,10 @@ internal class TribeGame(
 
     fun train(unit: TribeUnit, rank: Int) {
         if (!ready || page != TribePage.TRAIN || unit != trainee || rank != island.rank(unit)) return
-        if (island.train(unit)) notice = "${unit.title}升到 ${rank + 1} 级"
+        if (island.train(unit)) {
+            cues.emit(GameCue.MARCH)
+            notice = "${unit.title}升到 ${rank + 1} 级"
+        }
     }
 
     fun hp(row: Int) = enemies.getOrElse(row) { 0 }
@@ -207,6 +213,7 @@ internal class TribeGame(
         if (!needsSquad(row) || flags == 0) return
         flags--
         formation[row].add(unit)
+        cues.emit(GameCue.MARCH)
         notice = ""
     }
 
@@ -276,6 +283,7 @@ internal class TribeGame(
         decision = null
         notice = ""
         page = TribePage.BATTLE
+        cues.emit(GameCue.SAIL)
         frame = 0
     }
 
@@ -302,7 +310,13 @@ internal class TribeGame(
     override fun advance() {
         if (!running) return
         frame++
-        if (frame % SHOT_FRAMES == 9 && enemies.indices.any { attackPower(it) > 0 }) impactCount++
+        if (frame % SHOT_FRAMES == 0 && firing >= 0 && enemies.indices.any { attackPower(it) > 0 }) {
+            cues.emit(GameCue.VOLLEY)
+        }
+        if (frame % SHOT_FRAMES == 9 && enemies.indices.any { attackPower(it) > 0 }) {
+            impactCount++
+            cues.emit(GameCue.SPLASH)
+        }
         if (frame < duration) return
         val misses = atRisk
         used += assigned
@@ -318,7 +332,7 @@ internal class TribeGame(
             cleared && waveIndex == voyage.waves.lastIndex -> result = OrbitResult.WON
             else -> {
                 page = TribePage.REPORT
-                notice = if (cleared) "本次出阵成功，家园耐久 $hearts/$HEARTS。"
+                notice = if (cleared) "本次作战成功，家园耐久 $hearts/$HEARTS。"
                 else misses.joinToString("、") { TribeCoast.entries[it].title } +
                     "还需支援，耐久 −${misses.size}。对手失去的体力不会恢复。"
             }

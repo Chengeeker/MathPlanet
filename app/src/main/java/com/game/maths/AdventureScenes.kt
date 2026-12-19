@@ -28,12 +28,12 @@ internal fun AdventureScene(kind: OrbitKind?, modifier: Modifier = Modifier) {
             when (kind) {
                 null -> drawRect(Brush.verticalGradient(listOf(Color(0xFF79D9FA), Color(0xFFFFF5C4)),
                     endY = size.height * .4f))
-                OrbitKind.CHESS -> drawRect(Color(0xFF4E976F))
+                OrbitKind.CHESS -> drawRect(Color(0xFF70432C))
                 OrbitKind.PET -> petLandscape(3)
                 OrbitKind.TRIBE -> tribeWater(0, home = false)
-                OrbitKind.SIEGE -> drawRect(Brush.verticalGradient(listOf(Color(0xFFA0DC78), Color(0xFF469768))))
-                OrbitKind.ESTATE -> drawRect(Color(0xFF294569))
-                OrbitKind.BEACON -> drawRect(Brush.verticalGradient(listOf(Color(0xFFB4E97B), Color(0xFF50BA8B))))
+                OrbitKind.SIEGE -> drawRect(Brush.horizontalGradient(listOf(Color(0xFF397BC1), Color(0xFF703F70), Color(0xFFD4545E))))
+                OrbitKind.ESTATE -> drawRect(Color(0xFF832F40))
+                OrbitKind.BEACON -> drawRect(Brush.verticalGradient(listOf(Color(0xFF3F396B), Color(0xFF217473))))
             }
             val x = center.x - 75f * k
             val y = center.y - 50f * k
@@ -100,23 +100,26 @@ private class AdventurePainter(scope: DrawScope) : GardenArt(scope) {
     }
 
     fun chess() {
-        box(river, 68f, -20f, 14f, 140f)
+        box(Color(0xFF452A24), 70f, -20f, 10f, 140f)
+        line(plank, 75f, -3f, 75f, 103f, 1.3f)
         for (row in 0..2) {
             val y = 3f + row * 32f
             for (col in 0..3) {
                 val x = 3f + col * 32f + if (col >= 2) 18f else 0f
-                val tile = if ((row + col) % 2 == 0) Color(0xFF9CDB98) else Color(0xFFC5E997)
-                box(tile, x, y, 30f, 30f, 5f)
+                val tile = if ((row + col) % 2 == 0) Color(0xFFCA8041) else Color(0xFFFFD68D)
+                box(tile, x, y, 30f, 30f, 3f)
+                for (i in 0..2) line(bark.copy(.17f), x + 3f, y + 6f + 8f * i, x + 27f, y + 8f + 8f * i, 1f)
                 line(cream.copy(.63f), x + 5f, y + 2f, x + 25f, y + 2f, 1.4f)
                 val edge = if (col < 2) x + 1f else x + 29f
                 line(if (col < 2) Color(0xFF2974AC) else Color(0xFFD85550),
                     edge, y + 8f, edge, y + 22f, 2.3f)
             }
-            for (i in 0..2) box(plank, 67f, y + 9f + i * 4f, 16f, 4f, 1f, 1f)
-            line(foam, 71f, y + 4f, 76f, y + 4f, 1.4f)
+            box(gold, 68f, y + 10f, 14f, 10f, 1f, 1f)
+            for (x in listOf(71f, 79f)) dot(bark, x, y + 15f, 1.5f)
         }
         fun piece(beast: ChessBeast, x: Float, y: Float, d: Float, action: Float = 0f) {
             oval(shadow, x, y + d * .36f, d * .37f, d * .1f)
+            oval(if (x < 75f) Color(0xFF488DB9) else Color(0xFFD45B51), x, y + d * .34f, d * .41f, d * .09f)
             scope.drawChessBeast(beast, Offset(x, y), d, foe = x > 75f, action = action)
         }
         piece(ChessBeast.DEER, 18f, 18f, 32f)
@@ -138,6 +141,10 @@ private class AdventurePainter(scope: DrawScope) : GardenArt(scope) {
         }
         health(11f, .88f, Color(0xFF74F4CA))
         health(85f, .43f, Color(0xFFFF8D76))
+        for (x in listOf(36f, 112f)) {
+            oval(Color(0xFF225959), x, 85f, 33f, 10f)
+            oval(Color(0xFFAAE88D), x, 82f, 33f, 9f)
+        }
         // A water dragon faces the flame pup. Their elements and forms match the field guide.
         scope.drawPet(PetRoster.all[11], 2, Offset(36f, 57f), 68f, swing = .48f)
         scope.drawPet(PetRoster.all[1], 1, Offset(112f, 58f), 68f, facingLeft = true)
@@ -171,9 +178,10 @@ private class AdventurePainter(scope: DrawScope) : GardenArt(scope) {
     fun siege() {
         box(river, 59f, -20f, 32f, 140f)
         for (y in listOf(22f, 57f)) {
-            box(Color(0xFFFFDB9E), 15f, y - 13f, 120f, 26f, 6f, 1.4f)
-            box(plank, 57f, y - 13f, 36f, 26f, 1f, 1.4f)
-            for (i in 1..5) line(bark, 57f + i * 6f, y - 12f, 57f + i * 6f, y + 12f, 1f)
+            box(Color(0xFFDAD2BD), 15f, y - 13f, 120f, 26f, 6f, 1.4f)
+            box(Color(0xFF9DA9C1), 57f, y - 13f, 36f, 26f, 1f, 1.4f)
+            for (i in 1..3) line(ink.copy(.42f), 57f + i * 9f, y - 12f, 57f + i * 9f, y + 12f, 1f)
+            for (j in listOf(-12f, 10f)) box(cream, 56f, y + j, 38f, 3f, 1f, .9f)
         }
         oval(shadow, 20f, 59f, 17f, 5f)
         oval(shadow, 130f, 59f, 17f, 5f)
@@ -191,6 +199,7 @@ private class AdventurePainter(scope: DrawScope) : GardenArt(scope) {
             scope.rotate(angle, at) {
                 box(if (angle == 0f) gold else cream, x - 13f, y - 12f, 26f, 24f, 4f, 2f)
                 drawSiegeCard(type, at, 23f)
+                dot(Color(0xFFB84FE0), x - 10f, y - 9f, 4f, 1.3f)
             }
         }
         card(SiegeCard.BOW, 49f, 84f, -9f)
@@ -199,16 +208,17 @@ private class AdventurePainter(scope: DrawScope) : GardenArt(scope) {
     }
 
     fun estate() {
-        box(river, 26f, 29f, 98f, 42f, 7f)
+        box(Color(0xFF92DBBE), 26f, 29f, 98f, 42f, 7f)
         for ((i, cell) in estateRing.withIndex()) {
             val x = 15f + cell.x * 20f
             val y = 17f + cell.y * 22f
             val tint = when (i) {
                 1, 2 -> gold
                 0, 3, 7, 9, 12, 15 -> Color(0xFFFCEFD3)
-                else -> Color(0xFFCEE7FF)
+                else -> Color(0xFFFFF1D7)
             }
             box(tint, x - 9f, y - 10f, 18f, 20f, 3.5f)
+            if (i > 3) box(if (i % 2 == 0) Color(0xFFF47E68) else Color(0xFF389F97), x - 9f, y - 10f, 18f, 4f, 1.5f)
             when (i) {
                 1, 2 -> {
                     line(bark, x - 2f, y - 5f, x + 3f, y, 3f)
@@ -231,6 +241,11 @@ private class AdventurePainter(scope: DrawScope) : GardenArt(scope) {
     }
 
     fun beacon() {
+        for ((x, y) in listOf(12f to 49f, 41f to 83f, 65f to 14f, 101f to 89f, 114f to 48f, 139f to 60f)) {
+            dot(gold.copy(.17f), x, y, 5f)
+            dot(cream, x, y, 1.5f)
+        }
+        for (i in 0..3) dot(gold.copy(.11f), 131f, 26f, 34f - i * 6f)
         val path = Path().apply {
             moveTo(14f, 28f)
             lineTo(51f, 28f)

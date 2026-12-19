@@ -3,6 +3,7 @@ package com.game.maths
 internal class SiegeGame(
     override val stage: Int, seed: Long, profile: String = "", private val version: Int = 3
 ) : OrbitGame {
+    override val cues = GameCues()
     val route = SiegeRoutes.forSave(stage, version)
     val available = SiegeCard.entries.filter { it.unlock in 1..stage }
     val battle = SiegeBattle(route, seed)
@@ -42,16 +43,16 @@ internal class SiegeGame(
     override val result get() = battle.result
     override val impactCount get() = battle.impactCount
     override val running get() = started && !album && result == OrbitResult.PLAYING
-    override val status get() = "能量 $energy/12 · " + if (started) "${battle.seconds} 秒" else "布阵中"
+    override val status get() = "圣水 $energy/12 · " + if (started) "${battle.seconds} 秒" else "布阵中"
     private val canSupply get() = !album && result == OrbitResult.PLAYING && charges > 0 && energy <= 8
     override val reward get() = if (canSupply && automaticLeft == 0)
-        "答题 +4 能量" else null
+        "答题 +4 圣水" else null
     override val idleLabel get() = when {
         result != OrbitResult.PLAYING -> "本局结束"
         album -> "查看卡牌"
-        energy == 12 -> "能量已满"
-        energy > 8 -> "能量将满"
-        automaticLeft > 0 -> if (automaticWait > 0) "${automaticWait}秒自动补" else "自动补能"
+        energy == 12 -> "圣水已满"
+        energy > 8 -> "圣水将满"
+        automaticLeft > 0 -> if (automaticWait > 0) "${automaticWait}秒自动补" else "自动补充"
         else -> "${remaining}秒补给"
     }
     override val score get() = if (result == OrbitResult.WON) {
@@ -59,9 +60,9 @@ internal class SiegeGame(
     } else 0
     override val summary get() = when {
         battle.home == 0 && battle.rival == 0 -> "两塔同时倒下！这次打成平手。"
-        battle.home == 0 -> "灯塔被攻破。留点能量，防守来不及的那一路。"
-        battle.rival == 0 -> "攻破对方灯塔！我方剩 ${battle.home} 点生命，击退 ${battle.downed} 名对手。"
-        result != OrbitResult.PLAYING -> "时间到 · 我方灯塔 ${battle.home} 点，对方 ${battle.rival} 点。"
+        battle.home == 0 -> "防御塔被攻破。留点圣水，防守来不及的那一路。"
+        battle.rival == 0 -> "攻破对方防御塔！我方剩 ${battle.home} 点生命，击退 ${battle.downed} 名对手。"
+        result != OrbitResult.PLAYING -> "时间到 · 我方防御塔 ${battle.home} 点，对方 ${battle.rival} 点。"
         else -> route.tip
     }
 
@@ -75,9 +76,9 @@ internal class SiegeGame(
             card != null && card.energy > energy -> {
                 val need = card.energy - energy
                 when {
-                    automaticLeft > 0 -> "还差 $need 能量 · $autoHint"
-                    charges > 0 -> "还差 $need 能量 · 点上方答题"
-                    else -> "还差 $need 能量 · ${remaining} 秒后可答题"
+                    automaticLeft > 0 -> "还差 $need 圣水 · $autoHint"
+                    charges > 0 -> "还差 $need 圣水 · 点上方答题"
+                    else -> "还差 $need 圣水 · ${remaining} 秒后可答题"
                 }
             }
             card != null && cooling(card) > 0 -> "${card.title} · 再等 ${siegeSeconds(cooling(card))} 秒"
@@ -87,28 +88,28 @@ internal class SiegeGame(
                 "等对手出现，或再点卡牌取消"
             card != null && card.spell -> "点对手附近亮格 · 不伤塔"
             card != null && !battle.room(card) -> "我方队伍已满 · 稍后再派"
-            card != null -> "${card.title} −${card.energy} 能量 · 点左边亮格${if (started) "出发" else "开战"}"
-            !started && energy == 0 -> "点右上角答题 · 答对 1 题就能派兵"
+            card != null -> "${card.title} −${card.energy} 圣水 · 点左边亮格${if (started) "出发" else "开战"}"
+            !started && energy == 0 -> "点右上角答题 · 答对 1 题就能出兵"
             !started && stage == 1 && SiegeCard.GUARD in deck ->
                 "点下方${SiegeCard.GUARD.title}，再点${siegeRoad(next.lane)}左边亮格"
-            !started && energy == 12 -> "能量已满 · 选队员点我方亮格开战"
+            !started && energy == 12 -> "圣水已满 · 选卡牌点我方亮格出兵"
             !started && assisted -> "选下方队员，再点左边亮格开战"
-            !started -> "可再答题备战 · 选队员点我方亮格开战"
+            !started -> "可再答题备战 · 选卡牌点我方亮格出兵"
             energy < deck.minOf { it.energy } && automaticLeft > 0 -> autoHint
-            energy < deck.minOf { it.energy } && charges > 0 -> "能量不足 · 点上方答题"
+            energy < deck.minOf { it.energy } && charges > 0 -> "圣水不足 · 点上方答题"
             battle.seconds <= 15 -> "还剩 ${battle.seconds} 秒 · 比哪座塔生命多"
             else -> route.field.tip
         }
     }
 
-    private val autoHint get() = if (automaticWait > 0) "${automaticWait} 秒后自动补 4 能量"
-        else "即将自动补 4 能量"
+    private val autoHint get() = if (automaticWait > 0) "${automaticWait} 秒后自动补 4 圣水"
+        else "即将自动补 4 圣水"
 
     val supply: String get() {
         val stock = "补给 $charges/3" + if (started && charges < 3) " ${remaining}秒+1" else ""
         return when {
             !assisted -> "手动$stock"
-            automaticReceipt -> "$stock · 自动 +4 能量"
+            automaticReceipt -> "$stock · 自动 +4 圣水"
             !started && automaticLeft > 0 -> "$stock · 开战后自动补 2 次"
             automaticLeft > 0 -> "$stock · 自动剩${automaticLeft}次"
             !started && supplyStep == 0 -> "$stock · 答对3题自动补2次"
@@ -182,15 +183,15 @@ internal class SiegeGame(
         note = ""
         if (card == null) {
             if (energy < deck.minOf { it.energy } && automaticLeft > 0) return
-            message(if (energy < 2 && charges > 0) "先答题得能量，再选下方卡牌" else "先选下方卡牌，再点路线")
+            message(if (energy < 2 && charges > 0) "先答题得圣水，再选下方卡牌" else "先选下方卡牌，再点路线")
             return
         }
         if (card.energy > energy || cooling(card) > 0 || !started && card.spell) return
         if (!battle.place(card, lane, column)) {
             // If no tile is valid, keep the live hint. Don't pin a warning after a
             // new target arrives or a full squad opens up a spot.
-            if (ready(card)) message(if (card.spell) "没扣能量 · 请点亮格施法"
-                else "只能放在河的左边 · 不扣能量")
+            if (ready(card)) message(if (card.spell) "没扣圣水 · 请点亮格施法"
+                else "只能放在河的左边 · 不扣圣水")
             return
         }
         if (!started) {
@@ -198,10 +199,11 @@ internal class SiegeGame(
             replenishingAt = battle.ticks + route.answerPeriod
         }
         energy -= card.energy
+        cues.emit(if (card.spell) GameCue.SPELL else GameCue.DEPLOY)
         cooldowns[card.ordinal] = battle.ticks + card.cooldown
         discoveries += card
         pick = -1
-        message("${siegeRoad(lane)} · ${card.title} −${card.energy} 能量")
+        message("${siegeRoad(lane)} · ${card.title} −${card.energy} 圣水")
     }
 
     fun openAlbum() {
@@ -233,7 +235,14 @@ internal class SiegeGame(
 
     override fun advance() {
         if (!running) return
+        val durability = battle.home + battle.rival
+        val hits = battle.impactCount
         battle.step()
+        when {
+            durability > battle.home + battle.rival -> cues.emit(GameCue.WALL)
+            battle.impactCount != hits -> cues.emit(GameCue.STEEL)
+            battle.shots.any { it.born == battle.ticks && it.card == SiegeCard.BOW } -> cues.emit(GameCue.BOW)
+        }
         if (charges < 3 && battle.ticks >= replenishingAt) {
             charges++
             replenishingAt = if (charges == 3) 0 else battle.ticks + route.answerPeriod

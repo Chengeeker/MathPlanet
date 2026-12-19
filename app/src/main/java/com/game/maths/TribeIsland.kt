@@ -14,7 +14,7 @@ internal data class TribeCost(val wood: Int, val stone: Int) {
 internal enum class TribeBuilding(
     val title: String, val price: TribeCost, val unique: Boolean = false
 ) {
-    HALL("议事厅", TribeCost(3, 3), true),
+    HALL("大本营", TribeCost(3, 3), true),
     MILL("伐木场", TribeCost(3, 1), true),
     MINE("采石场", TribeCost(1, 3), true),
     CAMP("兵营", TribeCost(3, 2), true),
@@ -29,11 +29,11 @@ internal enum class TribeBuilding(
         MILL -> "每答对一题，多采 ${level * harvest} 木材"
         MINE -> "每答对一题，多采 ${level * harvest} 石头"
         CAMP -> "可把各兵种训练至 ${level + 1} 级，回收后保留已练等级"
-        PORT -> "攻岛时，每一路支援 +$level"
+        PORT -> "出征时，每一路支援 +$level"
         WALL -> "守岛时，本路对大钳蟹和硬壳龟支援 +${2 * level}"
         TOWER -> "守岛时，本路支援 +${level + 1}"
         LAMP -> "攻守时，本路对海鸥和章鱼支援 +${2 * level}"
-        FORGE -> "攻岛时，本路支援 +${level + 1}"
+        FORGE -> "出征时，本路支援 +${level + 1}"
     }
 }
 
@@ -72,8 +72,8 @@ internal class TribeIsland private constructor(
 
     fun buildReason(cell: Int, type: TribeBuilding): String? = when {
         cell !in plots.indices || plots[cell] != null -> "请选择一块空地"
-        type == TribeBuilding.HALL -> "议事厅在中湾"
-        type.unique && find(type) >= 0 -> "已有一座${type.title}，可移位"
+        type == TribeBuilding.HALL -> "大本营在中湾"
+        type.unique && find(type) >= 0 -> "已有一座${type.title}，可移动"
         else -> null
     }
 
@@ -91,7 +91,7 @@ internal class TribeIsland private constructor(
             site.type == TribeBuilding.HALL && buildings < site.level * 2 ->
                 "岛上还需要 ${site.level * 2 - buildings} 座建筑"
             site.type != TribeBuilding.HALL && site.level >= hall ->
-                "先把议事厅升到 ${site.level + 1} 级"
+                "先把大本营升到 ${site.level + 1} 级"
             else -> null
         }
     }

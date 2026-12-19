@@ -3,25 +3,29 @@ package com.game.maths
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-internal val TribeSand = Color(0xFFFFF2CF)
-internal val TribeMint = Color(0xFF95F2CF)
-internal val TribeNight = Color(0xFF17223F)
-internal val TribeHarbor = Color(0xFF32496C)
-internal val TribePoppy = Color(0xFFFF9A89)
+internal val TribeSand = Color(0xFFFFEDBE)
+internal val TribeMint = Color(0xFF97F4D9)
+internal val TribeNight = Color(0xFF073B4C)
+internal val TribeHarbor = Color(0xFF116078)
+internal val TribePoppy = Color(0xFFFFA386)
+internal val TribeTeak = Color(0xFF7C4429)
+internal val TribePine = Color(0xFFFFDB91)
+internal val TribeDeck = Color(0xFFAE6033)
 
 @Composable
 internal fun TribeEmblem(modifier: Modifier) {
@@ -36,8 +40,8 @@ internal fun TribeEmblem(modifier: Modifier) {
 }
 
 private val seaByArea = listOf(
-    Color(0xFF287EB6) to Color(0xFF4ACCB9),
-    Color(0xFF1C7795) to Color(0xFF79D9B4),
+    Color(0xFF1475A8) to Color(0xFF1CC9C3),
+    Color(0xFF056E8A) to Color(0xFF54D7B6),
     Color(0xFF645C9F) to Color(0xFFFFAC74),
     Color(0xFF4467A5) to Color(0xFFA5E8F1),
     Color(0xFF343C78) to Color(0xFF917FC9)
@@ -48,21 +52,59 @@ internal fun DrawScope.tribeWater(area: Int, home: Boolean) {
     val w = size.width
     val h = size.height
     val d = size.minDimension
-    drawRect(Brush.verticalGradient(listOf(deep, pale)))
-    repeat(54) { i ->
+    if (d <= 0f) return
+    drawRect(Brush.linearGradient(listOf(deep, pale), Offset.Zero, Offset(w * .43f, h)))
+    repeat(if (home) 12 else 8) { i ->
+        val x = (i * 47 % 103) * .01f * w
+        val y = (i * 83 % 101) * .01f * h
+        val rx = (.082f + i % 4 * .037f) * d
+        drawOval(TribeMint.copy(.12f), Offset(x - rx, y - rx * .33f), Size(rx * 2f, rx * .66f))
+    }
+    for ((x, y) in listOf(.066f to .068f, .036f to .78f, .31f to .976f, .96f to .938f,
+        .94f to .053f, .984f to .56f)) {
+        val p = Offset(w * x, h * y)
+        val r = d * .038f
+        drawOval(TribeNight.copy(.23f), p - Offset(r * 1.36f, r * .57f), Size(r * 3f, r * 1.35f))
+        for (i in -1..1) {
+            val at = p + Offset(r * i * .79f, r * i * .16f)
+            val radius = r * if (i == 0) .71f else .49f
+            drawCircle(TribeNight.copy(.34f), radius, at)
+            drawOval(Color(0x6679BDAD), at - Offset(radius * .89f, radius * .89f), Size(1.48f * radius, 1.08f * radius))
+        }
+        drawArc(TribeMint.copy(.62f), 29f, 122f, false,
+            p - Offset(r * 1.77f, r), Size(3.54f * r, 2.17f * r), style = Stroke(.11f * r))
+    }
+    repeat(37) { i ->
         val x = (i * 53 % 103) * .01f * w
         val y = (i * 37 % 101) * .01f * h
         val width = (.025f + (i % 4) * .018f) * d
-        drawLine(Color.White.copy(.32f), Offset(x, y), Offset(x + width, y),
-            d * .008f, StrokeCap.Round)
+        drawArc(Color.White.copy(.48f), 35f, 110f, false, Offset(x, y), Size(width, d * .020f),
+            style = Stroke(d * .005f, cap = StrokeCap.Round))
+        if (i % 3 == 0) drawCircle(Color.White.copy(.58f), d * .0038f, Offset(x + width, y))
     }
-    if (!home || d <= 0f) return
+    if (!home) return
     val k = d / 1000f
     withTransform({ scale(k, k, Offset.Zero) }) { TribeShore(this).island(w / k, h / k, area) }
 }
 
-/** The full lot is selectable. Its marker stays small on a tablet, leaving
- * a continuous stretch of meadow for paths, buildings and coastal details. */
+/** Foam retreats after a tap. Kept separate from the terrain and reefs so
+ * the static island isn't rebuilt while a wooden pier catches the surf. */
+internal fun DrawScope.tribeSurf(phase: Float) {
+    if (phase >= 1f || size.minDimension <= 0f) return
+    val d = size.minDimension
+    val strength = sin(PI * phase).toFloat().coerceIn(0f, 1f)
+    for (i in 0..13) {
+        val p = Offset(size.width * ((i * 17 + 12) % 100) * .01f,
+            (if (i % 2 == 0) .012f * d else size.height - .072f * d) + phase * d * .041f)
+        val width = d * (.04f + (i % 3) * .028f)
+        drawArc(Color.White.copy(strength * .73f), 26f, 137f, false, p,
+            Size(width, .023f * d), style = Stroke(d * .0055f, cap = StrokeCap.Round))
+        drawCircle(TribeMint.copy(strength), d * .004f, p + Offset(width, .01f * d))
+    }
+}
+
+/** Keep the full plot selectable. Survey pegs mark the sand underneath a
+ * small build sign. The same base turns into a paved ledge once built. */
 internal fun DrawScope.tribeVacancy(index: Int, selected: Boolean) {
     val d = size.minDimension
     if (d <= 0f) return
@@ -70,9 +112,9 @@ internal fun DrawScope.tribeVacancy(index: Int, selected: Boolean) {
         TribeShore(this).meadow(index)
     }
     val r = minOf(d * .2f, 12.dp.toPx())
-    drawCircle(Color(0x45307144), r * 1.04f, center + Offset(0f, r * .14f))
-    drawCircle(if (selected) StarGold else Color(0xE8FFF9D6), r)
-    val leaf = if (selected) SpaceInk else Color(0xFF428060)
+    drawCircle(TribeTeak.copy(.5f), r * 1.06f, center + Offset(0f, r * .13f))
+    drawCircle(if (selected) StarGold else Color(0xFFFCFAD9), r)
+    val leaf = if (selected) TribeTeak else Color(0xFF247259)
     val arm = r * .48f
     drawLine(leaf, center - Offset(arm, 0f), center + Offset(arm, 0f), r * .20f, StrokeCap.Round)
     drawLine(leaf, center - Offset(0f, arm), center + Offset(0f, arm), r * .20f, StrokeCap.Round)
@@ -85,56 +127,82 @@ private class TribeShore(scope: DrawScope) : GardenArt(scope) {
     private val sand = Color(0xFFFFE0A0)
 
     fun island(w: Float, h: Float, area: Int) {
-        fun rim(inset: Float, color: Color) {
-            box(color, inset, inset, w - 2 * inset, h - 2 * inset, 225f - inset)
+        // The coves and headlands leave room for the twelve original hit
+        // areas. Insets are physical distances, even on long, narrow screens.
+        fun shore(inset: Float, down: Float = 0f): Path {
+            fun x(n: Float) = inset + n * (w - 2f * inset)
+            fun y(n: Float) = inset + n * (h - 2f * inset) + down
+            return Path().apply {
+                moveTo(x(.025f), y(.475f))
+                cubicTo(x(.018f), y(.37f), x(.096f), y(.31f), x(.060f), y(.21f))
+                cubicTo(x(.056f), y(.115f), x(.158f), y(.024f), x(.249f), y(.046f))
+                cubicTo(x(.323f), y(.081f), x(.41f), y(-.011f), x(.507f), y(.031f))
+                cubicTo(x(.628f), y(.067f), x(.643f), y(.016f), x(.718f), y(.041f))
+                cubicTo(x(.832f), y(.002f), x(.944f), y(.074f), x(.949f), y(.159f))
+                cubicTo(x(.976f), y(.29f), x(.900f), y(.286f), x(.949f), y(.390f))
+                cubicTo(x(1.015f), y(.54f), x(.903f), y(.555f), x(.972f), y(.73f))
+                cubicTo(x(1f), y(.847f), x(.89f), y(.969f), x(.798f), y(.931f))
+                cubicTo(x(.706f), y(.92f), x(.674f), y(1f), x(.575f), y(.963f))
+                cubicTo(x(.461f), y(.92f), x(.376f), y(.991f), x(.276f), y(.945f))
+                cubicTo(x(.116f), y(.98f), x(.049f), y(.913f), x(.063f), y(.76f))
+                cubicTo(x(.107f), y(.654f), x(.012f), y(.575f), x(.025f), y(.475f))
+                close()
+            }
         }
-        rim(11f, Color(0x805DE7DD))
-        rim(24f, Color(0xD1C6FFF4))
-        rim(32f, Color(0xFFECB575))
-        rim(39f, sand)
-        rim(72f, Color(0xFFC8A55D))
-        rim(78f, turf)
+        scope.drawPath(shore(-22f), Color(0x6942EBE0))
+        scope.drawPath(shore(-2f), Color(0xAD90F1DE))
+        scope.drawPath(shore(14f), Color(0xFFE1FFF2))
+        scope.drawPath(shore(22f, 8f), Color(0xFFF09A57))
+        scope.drawPath(shore(24f), Color(0xFFF7C276))
+        scope.drawPath(shore(34f), sand)
+        scope.drawPath(shore(64f, 9f), Color(0xFFC99551))
+        scope.drawPath(shore(66f, 6f), turf)
         val top = when (area) {
             2 -> Color(0xFFD2E783)
             3 -> Color(0xFFB6E4BF)
             4 -> Color(0xFF9ADBAA)
-            else -> Color(0xFFBDE882)
+            else -> Color(0xFFBAE67B)
         }
-        scope.drawRoundRect(Brush.verticalGradient(listOf(top, Color(0xFF83CE70)), 0f, h),
-            Offset(78f, 75f), Size(w - 156f, h - 162f), CornerRadius(147f))
-        for (side in 0..1) {
-            val beach = if (side == 0) 55f else h - 55f
-            val foam = if (side == 0) 27f else h - 27f
-            for (i in 0..9) {
-                val x = 225f + (w - 450f) * (i + .48f * side) / 10
-                if (i % 3 == 0) line(cream, x - 18f, foam, x + 24f, foam, 5f)
-                if (i == 2 + side * 5) starfish(x, beach)
-                else {
-                    val y = beach + i * 13 % 15 - 7f
-                    oval(Color(0xFFDBAC6A), x, y, 7f, 3f)
-                    oval(cream, x + 12f, y - 3f, 4f, 2.8f)
-                }
-            }
+        scope.drawPath(shore(70f), Brush.verticalGradient(listOf(top, Color(0xFF74C36B)), 0f, h))
+        repeat(32) { i ->
+            val x = (.18f + (i * 43 % 65) * .01f) * w
+            val y = (.15f + (i * 11 % 70) * .01f) * h
+            oval(meadowLight.copy(.24f), x, y, 39f + i % 3 * 12f, 11f + i % 5 * 2f)
+            sprout(x, y, 2.8f)
         }
-        // A path between the two middle columns joins the three shores.
-        val cross = .52f * w
-        for (pass in 0..1) {
-            val road = if (pass == 0) Color(0xFFAEBC6B) else Color(0xFFFFDC91)
-            val weight = if (pass == 0) 32f else 24f
-            line(road, cross, h * .14f, cross, h * .86f, weight)
-            for (i in 1..2) line(road, 93f, i * h / 3, w - 93f, i * h / 3, weight)
+        // Winding footpaths separate the three coasts without turning the
+        // island into a rectangular grid. The bend ends at a timber jetty.
+        val road = Path().apply {
+            moveTo(.146f * w, .32f * h)
+            cubicTo(.248f * w, .385f * h, .44f * w, .28f * h, .58f * w, .333f * h)
+            cubicTo(.68f * w, .377f * h, .856f * w, .285f * h, .902f * w, .475f * h)
+            moveTo(.12f * w, .69f * h)
+            cubicTo(.252f * w, .61f * h, .57f * w, .732f * h, .833f * w, .635f * h)
+            moveTo(.493f * w, .21f * h)
+            cubicTo(.561f * w, .32f * h, .452f * w, .606f * h, .535f * w, .78f * h)
         }
-        for (i in 1..2) repeat(16) { n ->
-            val x = 115f + (w - 230f) * (n + .3f) / 16
-            val y = i * h / 3 + (n * 7 % 11 - 5)
-            oval(cream.copy(.75f), x, y, 9f, 4f)
+        scope.drawPath(road, Color(0x7094AA54), style = Stroke(32f, cap = StrokeCap.Round))
+        scope.drawPath(road, Color(0xFFFFD784), style = Stroke(24f, cap = StrokeCap.Round))
+        for (i in 1..2) repeat(12) { n ->
+            val x = w * (.17f + n * .056f)
+            val y = (i / 3f + sin(n + i * .24f) * .012f) * h
+            oval(cream.copy(.64f), x, y, 8f, 4f)
         }
-        for (n in 1..8) oval(cream.copy(.75f), cross + n * 7 % 9 - 4, h * (.12f + n * .08f), 4f, 8f)
-        pier(w - 119f, h / 6f)
-        pier(w - 119f, h * .5f)
-        palm(121f, 125f, -1f)
-        palm(129f, h - 119f, 1f)
-        palm(w - 95f, h - 150f, -1f)
+        pier(w - 125f, h * .50f)
+        pier(w - 142f, h * .202f)
+        palm(w * .094f, h * .149f, -1f)
+        palm(w * .765f, h * .092f, -1f)
+        palm(w * .103f, h * .788f, 1f)
+        palm(w * .917f, h * .78f, -1f)
+        palm(w * .295f, h * .54f, -1f)
+        starfish(w * .355f, h * .084f)
+        starfish(w * .627f, h * .925f)
+        for ((x, y) in listOf(.092f to .552f, .334f to .893f, .570f to .094f, .86f to .321f)) {
+            oval(Color(0xFF947F5F), x * w, y * h, 23f, 12f)
+            oval(Color(0xFFC2BB9E), x * w - 4f, y * h - 5f, 17f, 11f)
+            oval(cream, x * w - 8f, y * h - 10f, 9f, 4f)
+            oval(Color(0xFFC2BB9E), x * w + 26f, y * h + 7f, 11f, 6f)
+        }
     }
 
     private fun pier(x: Float, y: Float) {
@@ -145,6 +213,14 @@ private class TribeShore(scope: DrawScope) : GardenArt(scope) {
             val left = x + n * 21f + 3f
             box(if (n % 2 == 0) Color(0xFFE8A35F) else Color(0xFFF1BA76), left, y - 39f, 18f, 77f, 4f)
             line(cream.copy(.53f), left + 3f, y - 33f, left + 3f, y - 11f, 3f)
+        }
+        for (dy in listOf(-34f, 34f)) {
+            val rope = Path().apply {
+                moveTo(x + 12f, y + dy)
+                quadraticTo(x + 54f, y + dy + 22f, x + 96f, y + dy)
+            }
+            scope.drawPath(rope, timber, style = Stroke(9f))
+            scope.drawPath(rope, cream, style = Stroke(4f))
         }
         for (dx in listOf(12f, 96f)) for (dy in listOf(-34f, 34f)) {
             dot(timber, x + dx, y + dy, 11f)
@@ -157,6 +233,8 @@ private class TribeShore(scope: DrawScope) : GardenArt(scope) {
         oval(ink.copy(.15f), base, y + 69f, 40f, 10f)
         line(Color(0xFF915438), base, y + 65f, x, y, 19f)
         line(Color(0xFFE8A764), base - 3f, y + 61f, x - 2f, y, 9f)
+        for (n in 1..3) line(TribeTeak, x + lean * 5f * n - 6f, y + 14f * n + 4f,
+            x + lean * 5f * n + 6f, y + 14f * n, 3f)
         for (side in listOf(-1f, 1f)) {
             val leaf = Color(0xFF268466)
             poly(leaf, x, y, x + side * 29f, y - 10f, x + side * 50f, y + 8f,
@@ -179,8 +257,22 @@ private class TribeShore(scope: DrawScope) : GardenArt(scope) {
     fun meadow(index: Int) {
         val variant = (index * 3 + index / 4) % 5
         val sign = if (index % 3 == 1 || index == 2) -1f else 1f
-        oval(meadowLight.copy(.36f), 0f, 0f, 38f, 17f)
-        oval(meadowLight.copy(.30f), -10f * sign, 10f, 22f, 12f)
+        // Survey stakes and a sandy, bevelled foundation in shallow perspective.
+        oval(turf.copy(.27f), 0f, 4f, 42f, 20f)
+        poly(Color(0xFFBC894E), -29f, -16f, 28f, -16f, 39f, 12f, 30f, 20f,
+            -29f, 20f, -38f, 12f)
+        poly(sand, -27f, -17f, 26f, -17f, 37f, 9f, 28f, 17f, -28f, 17f, -36f, 9f)
+        poly(Color(0xFFF2C875), -24f, -13f, 24f, -13f, 31f, 10f, 23f, 14f,
+            -23f, 14f, -31f, 10f)
+        for (side in -1..1 step 2) {
+            val post = 25f * side
+            line(TribeDeck, post, -8f, post, -20f, 4.5f)
+            oval(cream, post, -20f, 2f, 1.4f)
+            line(TribeTeak, post, -15f, side * 33f, 9f, 1.3f)
+            line(cream, post - .6f, -15f, side * 33f - .6f, 8f, .9f)
+            dot(TribeTeak, side * 33f, 9f, 2.3f)
+            dot(cream, side * 33f, 8f, 1.6f)
+        }
         val x = sign * 31f
         val y = if (index < 4) 17f else -16f
         sprout(-x, -y * .73f, .83f)
@@ -221,13 +313,88 @@ private class TribeShore(scope: DrawScope) : GardenArt(scope) {
     }
 }
 
+/** The foundation and dust move independently of the wall, roof and tools.
+ * Existing lots draw immediately. A new structure is never hidden during the cue. */
+internal fun DrawScope.tribeSiteBase(p: Offset, d: Float) {
+    if (d <= 0f) return
+    val y = p.y + .306f * d
+    val x = p.x
+    fun layer(offset: Float, rx: Float, ry: Float, fill: Color) {
+        drawOval(fill, Offset(x - rx * d, y + (offset - ry) * d), Size(2f * rx * d, 2f * ry * d))
+    }
+    layer(.027f, .493f, .16f, Color(0x8826594E))
+    layer(.003f, .48f, .149f, Color(0xFFB28149))
+    layer(-.027f, .469f, .15f, TribePine)
+    layer(-.032f, .403f, .13f, Color(0xFFF2B770))
+}
+
+internal fun DrawScope.tribeConstruction(p: Offset, d: Float, progress: Float) {
+    val y = p.y + .306f * d
+    val x = p.x
+    if (progress < 1f) {
+        val blow = sin(progress * PI).toFloat().coerceIn(0f, 1f)
+        for (i in 0..7) {
+            val delta = Offset((i % 2 * 2 - 1) * (.275f + progress * .18f), -(i / 2f + 1f) * blow * .072f)
+            drawCircle(TribeSand.copy(.85f * blow), (.03f + i % 3 * .018f) * d, Offset(x, y) + delta * d)
+        }
+        val fraction = progress * 3f % 1f
+        val handle = Offset(x + .25f * d, y - .33f * d)
+        rotate(-57f + fraction * 85f, handle) {
+            val head = handle - Offset(0f, d * .238f)
+            drawLine(TribeTeak, handle, head, .048f * d, StrokeCap.Round)
+            drawLine(TribeNight, head - Offset(.098f * d, 0f), head + Offset(.098f * d, 0f),
+                .115f * d, StrokeCap.Round)
+            drawLine(Color(0xFFAAC6D1), head - Offset(.09f * d, .013f * d), head + Offset(.09f * d, .013f * d),
+                .065f * d, StrokeCap.Round)
+        }
+    }
+}
+
+internal fun DrawScope.tribeWake(p: Offset, d: Float, spray: Float) {
+    if (d <= 0f) return
+    drawOval(TribeNight.copy(.37f), p - Offset(d * .48f, d * .091f), Size(.96f * d, .21f * d))
+    drawArc(TribeMint, 25f, 130f, false, p - Offset(d * .51f, d * .113f),
+        Size(d * 1.02f, d * .254f), style = Stroke(d * .033f, cap = StrokeCap.Round))
+    for (side in -1..1 step 2) repeat(3) { i ->
+        val r = d * (.014f + (i % 2) * .01f)
+        val at = p + Offset(side * d * (.30f + .05f * i), d * (.058f - .036f * i - spray * (.10f + .03f * i)))
+        drawCircle(Color.White.copy(.89f), r, at)
+    }
+}
+
+/** A separate hull and oar keep the soldiers seated while they aim. */
+internal fun DrawScope.tribeSkiff(p: Offset, d: Float, stroke: Float) {
+    if (d <= 0f) return
+    val seat = p + Offset(0f, .289f * d)
+    tribeWake(seat + Offset(0f, .075f * d), d, stroke)
+    val hull = Path().apply {
+        moveTo(seat.x - d * .45f, seat.y - d * .065f)
+        quadraticTo(seat.x, seat.y + d * .002f, seat.x + d * .47f, seat.y - d * .065f)
+        lineTo(seat.x + d * .285f, seat.y + d * .112f)
+        lineTo(seat.x - d * .31f, seat.y + d * .112f)
+        close()
+    }
+    drawPath(hull, TribeDeck)
+    drawPath(hull, TribeNight, style = Stroke(.025f * d))
+    drawLine(TribePine, seat - Offset(d * .38f, .026f * d), seat + Offset(d * .38f, -.026f * d), .035f * d)
+    val swivel = seat - Offset(d * .185f, 0f)
+    rotate(-43f + stroke * 58f, swivel) {
+        drawLine(TribeTeak, swivel - Offset(d * .21f, 0f), swivel + Offset(d * .07f, 0f),
+            d * .042f, StrokeCap.Round)
+        drawLine(TribePine, swivel - Offset(d * .21f, 0f), swivel - Offset(d * .125f, 0f),
+            d * .069f, StrokeCap.Round)
+    }
+    drawCircle(TribeNight, .032f * d, swivel)
+    drawCircle(TribePine, .017f * d, swivel)
+}
+
 internal fun DrawScope.tribeBuilding(
     site: TribeSite, point: Offset, diameter: Float, animation: Float = 0f
 ) {
     val scale = diameter * .0098f
     if (scale <= 0f) return
     withTransform({ translate(point.x, point.y); scale(scale, scale, Offset.Zero) }) {
-        TribePainter(this).building(site, animation)
+        TribePainter(this, animation).building(site, animation)
     }
 }
 
@@ -254,7 +421,7 @@ internal fun DrawScope.tribeMonster(
     }) { TribePainter(this).foe(foe, chief, hurt, swing) }
 }
 
-private class TribePainter(scope: DrawScope) : GardenArt(scope) {
+private class TribePainter(scope: DrawScope, private val motion: Float = 0f) : GardenArt(scope) {
     val timber = Color(0xFFB76C3E)
     val pine = Color(0xFFEBA65D)
     val stone = Color(0xFF919DC0)
@@ -272,8 +439,9 @@ private class TribePainter(scope: DrawScope) : GardenArt(scope) {
 
     private fun pennant(x: Float, y: Float, color: Color) {
         line(ink, x, y, x, y - 19f, 3.5f)
-        poly(color, x, y - 19f, x + 19f, y - 15f, x + 12f, y - 11f, x + 19f,
-            y - 7f, x, y - 8f, edge = 2.1f)
+        val flutter = motion * 6f
+        poly(color, x, y - 19f, x + 19f, y - 15f - flutter, x + 12f, y - 11f + flutter * .27f,
+            x + 19f, y - 7f - flutter, x, y - 8f, edge = 2.1f)
         dot(gold, x, y - 20f, 2.8f, 1.5f)
     }
 
@@ -287,9 +455,11 @@ private class TribePainter(scope: DrawScope) : GardenArt(scope) {
         box(ink, -9f, 11f, 18f, 25f, 7f)
         box(timber, -6f, 14f, 12f, 19f, 4f)
         dot(gold, 3f, 24f, 1.8f)
-        poly(roof, -37f, 3f, -4f, -26f, 4f, -26f, 37f, 3f, 32f, 7f, -32f, 7f, edge = 3f)
-        poly(ink.copy(.18f), 0f, -24f, 34f, 3f, 29f, 5f, 0f, 5f)
-        line(cream.copy(.5f), -26f, -1f, -4f, -20f, 3f)
+        val lift = motion * 5f
+        poly(roof, -37f, 3f - lift, -4f, -26f - lift, 4f, -26f - lift,
+            37f, 3f - lift, 32f, 7f - lift, -32f, 7f - lift, edge = 3f)
+        poly(ink.copy(.18f), 0f, -24f - lift, 34f, 3f - lift, 29f, 5f - lift, 0f, 5f - lift)
+        line(cream.copy(.5f), -26f, -1f - lift, -4f, -20f - lift, 3f)
     }
 
     private fun turret(x: Float, roof: Color) {
@@ -327,8 +497,10 @@ private class TribePainter(scope: DrawScope) : GardenArt(scope) {
                         line(timber, x, 31f, x + 10f, 22f, 8f)
                         dot(pine, x, 31f, 6f, 1.8f)
                     }
-                    line(ink, 19f, 25f, 28f, 5f, 4f)
-                    poly(light, 24f, 5f, 36f, 3f, 39f, 14f, 25f, 11f, edge = 2f)
+                    scope.rotate(-motion * 50f, Offset(19f, 25f)) {
+                        line(ink, 19f, 25f, 28f, 5f, 4f)
+                        poly(light, 24f, 5f, 36f, 3f, 39f, 14f, 25f, 11f, edge = 2f)
+                    }
                 }
                 TribeBuilding.MINE -> {
                     poly(stone, -43f, 31f, -33f, -10f, -21f, -15f, -15f, -37f, 6f, -38f,
@@ -353,15 +525,15 @@ private class TribePainter(scope: DrawScope) : GardenArt(scope) {
                     oval(cyan, 0f, 28f, 45f, 11f, 2.4f)
                     line(ink, -3f, -41f, -3f, 28f, 5f)
                     poly(cream, -7f, -35f, -7f, 12f, -40f, 7f, edge = 2.8f)
-                    poly(red, 0f, -32f, 4f, 9f, 38f, 8f, edge = 2.8f)
-                    line(cream, 5f, -16f, 20f, 2f, 4f)
+                    poly(red, 0f, -32f, 4f, 9f, 38f, 8f - motion * 4f, 24f + motion * 7f, -10f, edge = 2.8f)
+                    line(cream, 5f, -16f, 20f + motion * 5f, 2f, 4f)
                     poly(timber, -43f, 11f, 43f, 11f, 25f, 32f, -28f, 32f, edge = 3f)
                     for (x in -18..18 step 18) dot(gold, x.toFloat(), 21f, 4f, 2f)
                 }
                 TribeBuilding.WALL -> {
                     for (i in -2..2) {
                         val x = i * 16f
-                        val h = -30f + i * i
+                        val h = -30f + i * i + motion * (if (i % 2 == 0) 10f else -6f)
                         poly(if (i % 2 == 0) pine else timber, x - 8f, 34f, x - 8f, h + 12f,
                             x, h, x + 8f, h + 12f, x + 8f, 34f, edge = 2.2f)
                     }
@@ -380,8 +552,15 @@ private class TribePainter(scope: DrawScope) : GardenArt(scope) {
                     box(pine, -29f, -23f, 58f, 24f, 4f, 3f)
                     poly(green, -34f, -22f, 0f, -42f, 34f, -22f, edge = 2.7f)
                     box(ink, -16f, -16f, 32f, 10f, 4f)
-                    line(gold, 1f, -11f, 35f, -11f, 3.2f)
-                    poly(light, 30f, -18f, 45f, -11f, 30f, -4f, edge = 2f)
+                    // Aim the mounted bow and draw its string back before release.
+                    scope.rotate(-motion * 23f, Offset(2f, -11f)) {
+                        val nock = motion * 9f
+                        line(ink, 21f, -24f, 5f - nock, -11f, 1.7f)
+                        line(ink, 21f, 2f, 5f - nock, -11f, 1.7f)
+                        arc(timber, 14f, -11f, 13f, 15f, -60f, 120f, 4f)
+                        line(gold, 1f - nock, -11f, 35f - nock, -11f, 3.2f)
+                        poly(light, 30f - nock, -18f, 45f - nock, -11f, 30f - nock, -4f, edge = 2f)
+                    }
                 }
                 TribeBuilding.LAMP -> {
                     poly(cream, -23f, 34f, -13f, -14f, 13f, -14f, 23f, 34f, edge = 3f)
@@ -390,7 +569,7 @@ private class TribePainter(scope: DrawScope) : GardenArt(scope) {
                     poly(red, -22f, -31f, 0f, -45f, 22f, -31f, edge = 2.5f)
                     box(steel, -24f, -14f, 48f, 7f, 3f, 2f)
                     for (s in -1..1 step 2) {
-                        line(gold, s * 21f, -23f, s * 36f, -24f, 4f)
+                        line(gold, s * 21f, -23f, s * (36f + motion * 8f), -24f - motion * 10f, 4f)
                         line(gold, s * 21f, -18f, s * 32f, -13f, 3f)
                     }
                     dot(cream, 0f, -22f, 6f)
@@ -423,7 +602,7 @@ private class TribePainter(scope: DrawScope) : GardenArt(scope) {
         oval(ink.copy(.26f), 0f, 37f, 31f, 7f)
         if (unit == TribeUnit.RIDER) {
             for (s in -1..1 step 2) {
-                scope.rotate(s * swing * 18f, Offset(s * 12f, 13f)) {
+                    scope.rotate(-s * swing * 29f, Offset(s * 12f, 13f)) {
                     poly(cream, s * 10f, 9f, s * 44f, -16f, s * 42f, -3f, s * 31f, 6f,
                         s * 43f, 4f, s * 27f, 24f, s * 7f, 25f, edge = 2.6f)
                 }
@@ -440,8 +619,14 @@ private class TribePainter(scope: DrawScope) : GardenArt(scope) {
         oval(pine, -1f, -9f, 25f, 21f, 3f)
         oval(cream, 4f, 0f, 17f, 10f)
         for (s in -1..1 step 2) {
-            oval(ink, s * 10f + 3f, -7f, 3.5f, 5.3f)
-            dot(Color.White, s * 10f + 4f, -8f, 1.3f)
+            val x = s * 10f + 3f
+            if (swing > .96f && unit == TribeUnit.RAM) {
+                arc(ink, x, -7f, 3.4f, 2.6f, 191f, 156f, 2.1f)
+            } else {
+                oval(ink, x, -7f, 3.5f, 5.3f)
+                dot(Color.White, x + 1f, -8f, 1.3f)
+                if (swing > .1f) line(ink, x - s * 3f, -12f, x + s * 4f, -12f - 4f * swing, 2.3f)
+            }
         }
         oval(ink, 5f, -1f, 4f, 2.8f)
         arc(ink, 5f, 2f, 5f, 3f, 10f, 160f, 1.9f)
@@ -450,20 +635,24 @@ private class TribePainter(scope: DrawScope) : GardenArt(scope) {
         when (unit) {
             TribeUnit.SHIELD -> {
                 box(gold, -5f, -38f, 9f, 22f, 4f, 2.6f)
-                poly(navy, 8f, 7f, 27f, 2f, 45f, 6f, 42f, 27f, 26f, 40f, 10f, 27f, edge = 3f)
-                line(gold, 26f, 10f, 26f, 31f, 5f)
-                line(gold, 16f, 18f, 36f, 18f, 4f)
+                scope.rotate(-swing * 29f, Offset(16f, 15f)) {
+                    poly(navy, 8f, 7f, 27f, 2f, 45f, 6f, 42f, 27f, 26f, 40f, 10f, 27f, edge = 3f)
+                    line(gold, 26f, 10f, 26f, 31f, 5f)
+                    line(gold, 16f, 18f, 36f, 18f, 4f)
+                }
             }
             TribeUnit.ARCHER -> {
                 poly(gold, -14f, -28f, -31f, -35f, -27f, -43f, -19f, -40f, edge = 2f)
                 arc(timber, 15f, 10f, 22f, 24f, -72f, 144f, 6f)
-                line(ink, 22f, -12f, 22f, 33f, 1.5f)
-                line(ink, 10f, 11f, 43f, 11f, 3f)
-                poly(light, 38f, 5f, 48f, 11f, 38f, 17f, edge = 1.9f)
+                val pull = swing * 16f
+                line(ink, 22f, -12f, 20f - pull, 11f, 1.8f)
+                line(ink, 20f - pull, 11f, 22f, 33f, 1.8f)
+                line(ink, 10f - pull, 11f, 43f - pull, 11f, 3f)
+                poly(light, 38f - pull, 5f, 48f - pull, 11f, 38f - pull, 17f, edge = 1.9f)
             }
             TribeUnit.RAM -> {
                 for (x in -2..2) dot(gold, x * 9f, -18f, 1.5f)
-                scope.rotate(10f + swing * 20f, Offset(21f, 19f)) {
+                scope.rotate(10f + swing * 48f, Offset(21f, 19f)) {
                     line(timber, 23f, -7f, 23f, 32f, 7f)
                     box(stone, 10f, -17f, 30f, 21f, 4f, 3f)
                     box(light, 29f, -13f, 7f, 12f, 2f)
@@ -474,8 +663,9 @@ private class TribePainter(scope: DrawScope) : GardenArt(scope) {
                 poly(gold, 10f, 13f, 15f, 7f, 24f, 11f, 16f, 17f, edge = 2f)
             }
         }
-        dot(pine, -19f, 16f, 7f, 2.3f)
-        dot(pine, 16f, 16f, 6f, 2.3f)
+        val arm = if (unit == TribeUnit.ARCHER) 18f else 5f
+        dot(pine, -19f + swing * arm, 16f - swing * 5f, 7f, 2.3f)
+        dot(pine, 16f + swing * 4f, 16f - swing * 4f, 6f, 2.3f)
     }
 
     fun foe(foe: TribeFoe, chief: Boolean, hurt: Boolean, swing: Float) {
@@ -490,16 +680,17 @@ private class TribePainter(scope: DrawScope) : GardenArt(scope) {
             when (foe) {
                 TribeFoe.CLAW -> {
                     for (i in 0..2) {
-                        line(ink, s * 11f, 11f, s * (38f - 8f * i), 22f + 6f * i, 7f)
-                        line(red, s * 11f, 11f, s * (38f - 8f * i), 22f + 6f * i, 3f)
+                        val step = 22f + 6f * i - swing * (if (i % 2 == 0) 8f else -3f)
+                        line(ink, s * 11f, 11f, s * (38f - 8f * i), step, 7f)
+                        line(red, s * 11f, 11f, s * (38f - 8f * i), step, 3f)
                     }
-                    scope.rotate(s * swing * 14f, Offset(s * 24f, 4f)) {
+                    scope.rotate(-s * swing * 32f, Offset(s * 24f, 4f)) {
                         poly(red, s * 18f, 0f, s * 28f, -27f, s * 35f, -11f, s * 42f, -28f,
                             s * 46f, -7f, s * 39f, 8f, s * 21f, 12f, edge = 3f)
                         dot(cream, s * 38f, -5f, 3f)
                     }
                 }
-                TribeFoe.KITE -> scope.rotate(s * (swing * 19f), Offset(s * 15f, 7f)) {
+                TribeFoe.KITE -> scope.rotate(s * (swing * 41f), Offset(s * 15f, 7f)) {
                     poly(light, s * 10f, 8f, s * 43f, -31f, s * 47f, -15f, s * 37f, -1f,
                         s * 45f, -4f, s * 32f, 14f, s * 14f, 19f, edge = 3f)
                 }
@@ -522,7 +713,10 @@ private class TribePainter(scope: DrawScope) : GardenArt(scope) {
                 }
             }
         }
-        scope.withTransform({ translate(if (foe == TribeFoe.SHELL) -17f else 0f, if (foe == TribeFoe.INK) -7f else 0f) }) {
+        scope.withTransform({
+            translate(if (foe == TribeFoe.SHELL) (if (hurt) -6f else -17f - 8f * swing) else 0f,
+                if (foe == TribeFoe.INK) -7f - swing * 4f else 0f)
+        }) {
             oval(color, 0f, 2f, 26f, 22f, 3f)
             oval(cream, -3f, 12f, 15f, 9f)
             for (s in -1..1 step 2) {

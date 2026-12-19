@@ -108,7 +108,7 @@ internal object SiegeRoutes {
             add(SiegeRoute(name, field, tip, life, seconds, gap, siegeCards(deck), siegeCards(enemies),
                 region, size >= 18))
         }
-        stage("灯塔第一课", SiegeField.LAWN, "先答题，选盾牌兵守上路。攻破右塔，或时间到时我方塔的生命更多。",
+        stage("双路守塔", SiegeField.LAWN, "先答题，选盾牌兵守上路。攻破右塔，或时间到时我方塔的生命更多。",
             395, 80, 172, "hgbpm", "hgbhhh")
         stage("空路突袭", SiegeField.BREEZE, "上路跑得快，防住第一波，再从空路冲锋。",
             420, 85, 164, "hgbpm", "hpgbhh")
@@ -140,13 +140,13 @@ internal object SiegeRoutes {
             650, 110, 130, "glbfr", "plphfgr")
         stage("晶桥会战", SiegeField.ARMOUR, "布置前后排，也可换入防护罩保护过桥队员。",
             660, 110, 130, "lgbar", "grbfadi")
-        stage("补给争夺", SiegeField.BOUNTY, "补给每 5 秒恢复一份，别让能量一直攒满。",
+        stage("补给争夺", SiegeField.BOUNTY, "补给每 5 秒恢复一份，别让圣水一直攒满。",
             680, 110, 94, "gfbri", "ahprbld")
         stage("雷云压境", SiegeField.BREEZE, "雷云舰长从空中来。远射要分开放，别挤在一起。",
             700, 115, 134, "gbifa", "zpbhlard")
         stage("双桥拉力赛", SiegeField.BOUNTY, "双路快攻，争夺两分钟。敌军会改变进攻方向。",
             755, 120, 100, "hlbar", "rhpalgbfa")
-        stage("三将集结", SiegeField.BOUNTY, "三位首领轮番出击，保住我方灯塔。",
+        stage("三将集结", SiegeField.BOUNTY, "三位首领轮番出击，保住我方防御塔。",
             810, 130, 116, "gbfia", "xphybzrlap")
     }
 }

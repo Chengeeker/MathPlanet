@@ -3,6 +3,7 @@ package com.game.maths
 internal class ChessGame(
     override val stage: Int, seed: Long, profile: String = ""
 ) : OrbitGame {
+    override val cues = GameCues()
     val route = ChessRoutes.all[stage - 1]
     private val random = BattleRandom(seed)
     private val pool = ChessBeast.entries.filter {
@@ -66,7 +67,7 @@ internal class ChessGame(
         (deployed > 1 || earned < QUOTA || coins + checkNotNull(focused).resale >= shelves.minOf { it.cost })
 
     override val running get() = fight != null && result == OrbitResult.PLAYING
-    override val reward get() = if (planning && earned < QUOTA) "答题 +3 币" else null
+    override val reward get() = if (planning && earned < QUOTA) "答题 +3 金币" else null
     override val idleLabel get() = when {
         result != OrbitResult.PLAYING -> "本局结束"
         running -> "自动对战中"
@@ -75,8 +76,8 @@ internal class ChessGame(
     }
     override val status get() = "$wave/${route.waves.size} 轮 · " + when {
         running -> "第 ${ticks / ChessFight.TICKS + 1} 拍"
-        choosing -> "选装备 · $coins 币"
-        else -> "$coins 币 · $earned/$QUOTA 题"
+        choosing -> "选装备 · $coins 金币"
+        else -> "$coins 金币 · $earned/$QUOTA 题"
     }
     override val score get() = if (result == OrbitResult.WON) {
         wave * 100 + (if (!rescued) 35 else 0) + party.filterNotNull().sumOf { it.stars } * 5 +
@@ -84,7 +85,7 @@ internal class ChessGame(
     } else 0
     override val summary get() = when (result) {
         OrbitResult.WON -> "守住全部 $wave 轮！${party.filterNotNull().maxOf { it.stars }} 星领队 · " +
-            "激活 ${bonds.size} 族羁绊 · 剩余 $coins 币"
+            "激活 ${bonds.size} 族羁绊 · 剩余 $coins 金币"
         OrbitResult.LOST -> "守到第 $wave 轮，护符已用完。${route.hint}"
         else -> route.hint
     }
@@ -145,9 +146,10 @@ internal class ChessGame(
         val cost = rollCost
         release()
         coins -= cost
+        cues.emit(GameCue.REFRESH)
         freeRoll = false
         restock(opening = false)
-        note = if (cost == 0) "免费换货 · 选动物，再点左边" else "换货 −1 币 · 选动物，再点左边"
+        note = if (cost == 0) "免费刷新 · 选动物，再点左边" else "刷新 −1 金币 · 选动物，再点左边"
     }
 
     fun select(index: Int) {
@@ -194,6 +196,7 @@ internal class ChessGame(
                 party = next
                 remember(piece)
                 coins -= picked.cost
+                cues.emit(if (rank > 1) GameCue.PROMOTE else GameCue.PLACE)
                 val refill = when {
                     // Early tutorial: one pair is always within reach without shopping at random.
                     stage == 1 && wave == 1 && rank == 1 -> picked
@@ -203,10 +206,10 @@ internal class ChessGame(
                 shelves = shelves.toMutableList().apply { this[stock] = refill }
                 release()
                 val bond = picked.clan.takeIf { it in bonds }
-                note = (if (rank > 1) "升至 $rank 星" else "招募") + "${picked.label} −${picked.cost} 币" + when {
+                note = (if (rank > 1) "升至 $rank 星" else "上阵") + "${picked.label} −${picked.cost} 金币" + when {
                     !ready -> " · 再答对 1 题可出战"
                     picked.clan == ChessClan.TIDE && tideBlocked -> " · 无月夜禁疗"
-                    bond != null -> " · ${bond.label}族联手"
+                    bond != null -> " · ${bond.label}族羁绊"
                     else -> " · 可出战"
                 }
             }
@@ -220,13 +223,14 @@ internal class ChessGame(
                     this[origin] = this[index]
                     this[index] = moved
                 }
+                cues.emit(GameCue.PLACE)
                 release()
                 note = "${moved.beast.label}换到第 ${chessRow(index) + 1} 行${if (chessFront(index)) "前排" else "后排"}"
             }
             party[index] != null -> origin = index
             else -> note = if (deployed >= capacity) "本轮已满 · 可换位、送回或合成"
-                else if (coins < 2 && reward != null) "先点上方答题赚币，再去商店选动物"
-                else "点商店里的动物，再点左边空格"
+                else if (coins < 2 && reward != null) "先答题赚金币，再到商店选动物"
+                else "点商店里的动物，再点左边空格上阵"
         }
     }
 
@@ -235,19 +239,20 @@ internal class ChessGame(
         val item = checkNotNull(focused)
         party = party.toMutableList().apply { this[expected] = null }
         coins += item.resale
+        cues.emit(GameCue.COIN)
         release()
-        note = "送回${item.beast.label} +${item.resale} 币"
+        note = "送回${item.beast.label} +${item.resale} 金币"
     }
 
     private fun placementHint(kind: ChessBeast): String {
         val rank = promotion(kind)
         val role = if (kind.healingBlocked(ground)) "只攻击" else kind.trick
         return when {
-            coins < kind.cost && reward != null -> "还差 ${kind.cost - coins} 币 · 先点上方答题"
-            coins < kind.cost -> if (deployed == 0) "点一只更便宜的动物" else "币不够 · 换便宜的或取消后出战"
+            coins < kind.cost && reward != null -> "还差 ${kind.cost - coins} 金币 · 先点上方答题"
+            coins < kind.cost -> if (deployed == 0) "点一只更便宜的动物" else "金币不够 · 换便宜的或取消后出战"
             rank > 1 -> "点亮框里的${kind.label}，合成 $rank 星"
             deployed >= capacity -> "本轮已满 · 取消选择再送回或升星"
-            else -> "${kind.label} · $role · 点左侧空位 −${kind.cost} 币"
+            else -> "${kind.label} · $role · 点左侧空位 −${kind.cost} 金币"
         }
     }
 
@@ -273,7 +278,7 @@ internal class ChessGame(
         return when {
             earned == 0 && deployed == 0 -> "先点上方答题，再去商店选动物"
             earned == 0 -> "本轮答对 1 题就能出战"
-            deployed == 0 -> "点商店里的动物，再点左边空格"
+            deployed == 0 -> "点商店里的动物，再点左边空格上阵"
             deployed >= capacity -> "阵容已满 · 可换位、升星或出战"
             else -> "可出战，也可继续招募 · ${ground.label}"
         }
@@ -296,7 +301,10 @@ internal class ChessGame(
         val nextImpact = ticks / ChessFight.TICKS * ChessFight.TICKS + ChessFight.IMPACT
         val previous = ticks
         ticks += if (fast) 2 else 1
-        if (previous < nextImpact && ticks >= nextImpact) impactCount++
+        if (previous < nextImpact && ticks >= nextImpact) {
+            impactCount++
+            cues.emit(GameCue.CLASH)
+        }
         if (ticks < battle.rounds.size * ChessFight.TICKS) return
         ticks = 0
         fight = null
@@ -406,7 +414,7 @@ internal class ChessGame(
                 require(charms.size + (if (choosing) 1 else 0) == wave / 2)
                 prizes = usablePrizes(prizes)
                 if (note.startsWith("护符救援")) note = RESCUE
-                if (tideBlocked && note.contains("潮族联手")) note = "无月夜 · 潮族本轮无法回复"
+                if (tideBlocked && (note.contains("潮族羁绊") || note.contains("潮族联手"))) note = "无月夜 · 潮族本轮无法回复"
                 require(!freeRoll || ChessCharm.PURSE in charms)
                 if (fighting) {
                     require(ready && origin == -1 && stock == -1)

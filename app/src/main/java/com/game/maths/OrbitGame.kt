@@ -17,6 +17,7 @@ internal enum class OrbitResult { PLAYING, WON, LOST, DRAW }
 
 internal interface OrbitGame {
     val stage: Int
+    val cues: GameCues? get() = null
     val result: OrbitResult
     /** Several people share the same board. Keep their answers out of one child's report. */
     val sharedPractice: Boolean get() = false

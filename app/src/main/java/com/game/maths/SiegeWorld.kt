@@ -14,7 +14,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -32,13 +40,13 @@ import androidx.compose.ui.window.DialogProperties
 internal object SiegeWorld : OrbitWorld {
     override val stages = SiegeRoutes.all.map { it.mapEntry }
     override val instructions = listOf(
-        "第一关，点右上角「答题」。答对一题后，点下方的「盾牌兵」，再点上路河左边的亮格。第一队出发就开战。",
-        "守住左边的蓝塔，攻破右边的红塔就赢。时间到，剩余生命多的塔获胜。两塔生命相同算平局。",
-        "答对一题用 1 份补给，换 4 点能量。开战前最多答 3 题，能量最多攒 12 点。战斗中答题，时间会暂停。",
-        "每答对 3 题，灯塔会在战斗中自动用接下来的 2 份补给，每份换 4 点能量。用完这两次再答题。显示「手动补给」的旧局需要每次都答题。",
-        "补给最多 3 份，开战后自动恢复。能量超过 8 点时，先派兵或用法术，给下一次补充留出 4 点空位。",
-        "先看上方的来敌提示。两路共用一座塔，塔一次只能打一个敌人。把盾牌兵放在前面，弓箭手放在后面。",
-        "卡牌上的点数是要花的能量，秒数是还要等多久。再点已选的牌可以取消。法术要点目标附近的亮格，不能直接打塔，点空不花能量。",
+        "第一关，点右上角「答题」。答对后点下方的「盾牌兵」，再点上路左边的亮格。第一次出兵就开战。",
+        "守住左边的蓝塔，攻破右边的红塔就赢。时间到，防御塔剩余生命多的一方获胜。两塔生命相同算平局。",
+        "答对一题用 1 份补给，换 4 点圣水。开战前最多答 3 题，圣水最多攒 12 点。战斗中答题，时间会暂停。",
+        "每答对 3 题，战斗中会自动用接下来的 2 份补给，每份换 4 点圣水。用完这两次再答题。显示「手动补给」的旧局需要每次都答题。",
+        "补给最多 3 份，开战后自动恢复。圣水超过 8 点时，先出兵或用法术，给下一次补充留出 4 点空位。",
+        "先看上方的来敌提示。双方各有一座防御塔，两路共用。塔一次只能打一个敌人。把盾牌兵放在前面，弓箭手放在后面。",
+        "紫色标签写着要花几点圣水，秒数是还要等多久。再点已选的卡牌可以取消。法术要点目标附近的亮格，不能直接打塔，点空不花圣水。",
         "第 3 关起，开战前点「配卡」可以换牌。战斗中点「图鉴」可以暂停，看卡牌能力和场地规则。"
     )
     override fun start(stage: Int, seed: Long, profile: String) = SiegeGame(stage, seed, profile)
@@ -53,6 +61,10 @@ internal object SiegeWorld : OrbitWorld {
 private val siegeCream = Color(0xFFFFF4D9)
 private val siegeFoe = Color(0xFFFFB39B)
 private val siegeTile = RoundedCornerShape(12.dp)
+private val siegeAlly = Color(0xFF9BE1FF)
+private val bluePennant = Color(0xFF2B5395)
+private val redPennant = Color(0xFF863752)
+private val shieldEdge = Color(0xFF182344)
 
 @Composable
 private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
@@ -114,13 +126,15 @@ private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
 
 @Composable
 private fun SiegeHp(current: Int, total: Int, foe: Boolean, modifier: Modifier, type: Int) {
-    val team = if (foe) siegeFoe else OrbitAqua
+    val team = if (foe) siegeFoe else siegeAlly
     val name = if (foe) "对方" else "我方"
     Column(modifier, horizontalAlignment = if (foe) Alignment.End else Alignment.Start) {
         // Reserve the meter before sizing the text, even with 200% system type.
         OrbitFit("$name $current/$total", Modifier.weight(1f, fill = false), color = team, max = type)
-        Box(Modifier.fillMaxWidth().height(4.dp).clip(siegeTile).background(OrbitPanel)) {
-            Box(Modifier.fillMaxWidth(current.toFloat() / total).fillMaxHeight().background(team))
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(siegeTile).background(shieldEdge),
+            contentAlignment = if (foe) Alignment.CenterEnd else Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth(current.toFloat() / total).fillMaxHeight()
+                .background(Brush.verticalGradient(listOf(team, if (foe) SiegeCoral else SiegeAzure))))
         }
     }
 }
@@ -134,7 +148,10 @@ private fun SiegeBrief(game: SiegeGame, selected: SiegeCard?, ticks: Int, modifi
         order != null -> "来敌 · ${order.card.title} · ${order.card.summary}"
         else -> game.route.field.title
     }
-    Row(modifier.clip(siegeTile).background(OrbitPanel).padding(horizontal = 12.dp, vertical = 4.dp),
+    val cloth = if (selected == null && order != null) redPennant else bluePennant
+    Row(modifier.clip(siegeTile)
+        .background(Brush.horizontalGradient(listOf(cloth, shieldEdge, Color(0xFF35446D))))
+        .border(1.dp, Color(0xFFBB9968), siegeTile).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (card != null) Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) {
             drawSiegeCard(card, center, size.minDimension, selected == null)
@@ -183,24 +200,82 @@ private fun SiegeHand(game: SiegeGame, controls: OrbitControls, height: Dp, stac
 }
 
 @Composable
+private fun SiegeCost(card: SiegeCard, modifier: Modifier, large: Boolean, compact: Boolean) {
+    // The smallest slots keep both the digit and its unit on the purple price tag.
+    val icon = if (compact) 0.dp else if (large) 18.dp else 12.dp
+    val pad = if (compact) 3.dp else 5.dp
+    val price = "${card.energy}点"
+    val badge = RoundedCornerShape(7.dp)
+    OrbitFit(price, modifier.clip(badge)
+        .background(Brush.verticalGradient(listOf(Color(0xFF9539AC), Color(0xFF5E217D))))
+        .drawBehind {
+            if (!compact) {
+                val r = minOf(icon.toPx() * .45f, size.height * .36f)
+                val p = Offset(pad.toPx() + icon.toPx() * .42f, center.y)
+                val drop = Path().apply {
+                    moveTo(p.x, p.y - r)
+                    cubicTo(p.x + 2.15f * r, p.y + 1.53f * r, p.x - 2.15f * r, p.y + 1.53f * r,
+                        p.x, p.y - r)
+                    close()
+                }
+                drawPath(drop, Color(0xFFFFACFC))
+                drawCircle(Color.White, .215f * r, p - Offset(.18f, -.05f) * r)
+            }
+        }.padding(start = icon + pad, end = pad), color = Color.White,
+        max = if (large) 18 else if (compact) 13 else 14, min = if (compact) 9 else 10)
+}
+
+/** Gilt edge, bevel and studs stay outside the type and the cooldown overlay. */
+private fun DrawScope.drawSiegeFrame(active: Boolean, ready: Boolean) {
+    val metal = when { active -> siegeCream; ready -> Color(0xFFF6C069); else -> Color(0xFF94A5C2) }
+    val paper = when {
+        active -> listOf(Color(0xFFFFF6BB), StarGold, Color(0xFFEBA93F))
+        ready -> listOf(Color(0xFFFFF7D9), Color(0xFFFFEDBE), Color(0xFFE7BB7A))
+        else -> listOf(Color(0xFF47557A), Color(0xFF344467), Color(0xFF243358))
+    }
+    drawRect(Brush.verticalGradient(paper))
+    val rim = minOf(2.5f * density, size.minDimension * .028f)
+    val corner = CornerRadius(10f * density)
+    val offset = Offset(rim * 1.45f, rim * 1.45f)
+    drawRoundRect(if (ready || active) Color(0xFF925428) else shieldEdge, offset,
+        Size(size.width - 2 * offset.x, size.height - 2 * offset.y), corner, style = Stroke(rim))
+    for (y in listOf(rim * 2.7f, size.height - rim * 2.7f)) {
+        val point = Offset(size.width - rim * 3.5f, y)
+        drawCircle(shieldEdge, rim * 1.24f, point)
+        drawCircle(metal, rim * .86f, point)
+    }
+}
+
+@Composable
 private fun SiegeHandCard(
     card: SiegeCard, remaining: Int, active: Boolean, ready: Boolean,
     modifier: Modifier, action: () -> Unit
 ) {
-    val bg = when { active -> StarGold; ready -> OrbitPanel; else -> SpaceInk }
-    val fg = if (active) SpaceInk else if (ready) Color.White else OrbitPale
-    val accent = if (active) SpaceInk else StarGold
-    val rim = when { active -> siegeCream; ready -> OrbitAqua; else -> OrbitPale.copy(.33f) }
-    BoxWithConstraints(modifier.clip(siegeTile).background(bg).border(if (active) 2.dp else 1.dp, rim, siegeTile)
+    val fg = if (active || ready) shieldEdge else Color(0xFFECF1FF)
+    val rim = when { active -> siegeCream; ready -> StarGold; else -> Color(0xFF8FA2C9) }
+    BoxWithConstraints(modifier.clip(siegeTile).drawBehind { drawSiegeFrame(active, ready) }
+        .border(if (active) 2.dp else 1.dp, rim, siegeTile)
         .semantics { selected = active }
         .clickable(role = Role.Button, onClickLabel = if (active) "取消选择" else "选这张牌", onClick = action)
         .padding(horizontal = 4.dp, vertical = 2.dp)) {
-        val price = "${card.energy}点"
         val name = if (active) "✓ ${card.title}" else card.title
         val roomy = maxWidth >= 125.dp && maxHeight >= 86.dp
         val portrait: @Composable (Modifier) -> Unit = { m ->
             Box(m, contentAlignment = Alignment.Center) {
-                Canvas(Modifier.matchParentSize()) { drawSiegeCard(card, center, size.minDimension) }
+                Canvas(Modifier.matchParentSize()) {
+                    val u = size.minDimension
+                    val glass = when {
+                        card.spell -> Color(0xFFAD70BC)
+                        card.flying -> Color(0xFF37AEBA)
+                        else -> Color(0xFF649BD4)
+                    }
+                    drawCircle(shieldEdge, u * .47f)
+                    drawCircle(if (active || ready) glass else Color(0xFF5D7094), u * .43f)
+                    drawCircle(Color.White.copy(.25f), u * .33f, center - Offset(.045f, .04f) * u)
+                    drawSiegeCard(card, center, u * .94f,
+                        action = if (active && card != SiegeCard.BOW) .72f else 0f,
+                        windup = if (active && card == SiegeCard.BOW) .8f else 0f)
+                }
                 if (remaining > 0) {
                     // Cost and title stay put while the countdown covers only the illustration.
                     Box(Modifier.clip(siegeTile).background(SpaceInk.copy(.91f)).padding(horizontal = 2.dp),
@@ -220,7 +295,7 @@ private fun SiegeHandCard(
                 portrait(Modifier.fillMaxWidth(.42f).fillMaxHeight())
                 Column(Modifier.weight(1f)) {
                     OrbitFit(name, Modifier.weight(1f, fill = false), color = fg, max = if (roomy) 19 else 14)
-                    OrbitFit(price, Modifier.weight(1f, fill = false), color = accent, max = if (roomy) 18 else 14)
+                    SiegeCost(card, Modifier.weight(1f, fill = false), roomy, compact = false)
                     if (tagFits) OrbitFit(if (roomy) card.summary else card.tag,
                         Modifier.weight(1f, fill = false), color = fg, max = if (roomy) 15 else 12)
                 }
@@ -230,7 +305,7 @@ private fun SiegeHandCard(
                 Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center) {
                     portrait(Modifier.weight(1f).fillMaxHeight())
-                    OrbitFit(price, Modifier.widthIn(max = timeWidth), accent, max = 13, min = 9)
+                    SiegeCost(card, Modifier.widthIn(max = timeWidth), large = false, compact = true)
                 }
                 OrbitFit(name, color = fg, max = 13, min = 9)
             }
@@ -327,7 +402,7 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
                                 fontWeight = FontWeight.Black, lineHeight = 21.sp)
                             val metrics = buildList {
                                 if (!selectedCard.spell) add("生命 ${selectedCard.hp} · 攻击 ${selectedCard.power}")
-                                if (!selectedCard.boss) add("消耗 ${selectedCard.energy} 能量 · 冷却 ${selectedCard.cooldown / 20.0} 秒")
+                                if (!selectedCard.boss) add("消耗 ${selectedCard.energy} 点圣水 · 冷却 ${selectedCard.cooldown / 20.0} 秒")
                             }.joinToString("\n")
                             OrbitReadingText {
                                 Text(metrics, color = OrbitPanel, fontSize = 13.sp, lineHeight = 18.sp)
@@ -389,9 +464,9 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
                     OrbitReadingText {
                         Text("${game.route.field.title} · ${game.route.field.tip}\n${game.route.tip}",
                             color = OrbitPanel, lineHeight = 20.sp, fontSize = 14.sp)
-                        val rule = if (game.assisted) "每答对 3 题，灯塔会在战斗中自动用接下来的 2 份补给。"
-                            else "本局沿用旧存档，每次补能都需要答题。"
-                        Text(rule + "每份换 4 能量。能量超过 8 点时，先派兵或施法再补能。",
+                        val rule = if (game.assisted) "每答对 3 题，战斗中会自动用接下来的 2 份补给。"
+                            else "本局沿用旧存档，每次补圣水都需要答题。"
+                        Text(rule + "每份换 4 点圣水。圣水超过 8 点时，先出兵或施法再补充。",
                             color = OrbitPanel, lineHeight = 20.sp, fontSize = 14.sp)
                     }
                 }
