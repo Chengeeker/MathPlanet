@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -175,38 +176,24 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, settings: GameSet
                 if (side) {
                     val detailWidth = (this@BoxWithConstraints.maxWidth * detailFraction)
                         .coerceIn(162.dp, if (roomy || scale > 1.2f) 490.dp else 350.dp)
-                    Column(Modifier.width(detailWidth).fillMaxHeight()
-                        .clip(look.cut).background(look.shadow).padding(if (roomy) 18.dp else 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (roomy) 12.dp else 6.dp)) {
-                        val detailsScroll = key(stage) { rememberScrollState() }
-                        Column(Modifier.weight(1f).fillMaxWidth().orbitScroll(detailsScroll),
-                            verticalArrangement = Arrangement.spacedBy(if (roomy) 11.dp else 5.dp,
-                                if (roomy) Alignment.CenterVertically else Alignment.Top)) {
-                            val available = this@BoxWithConstraints.maxHeight
-                            if (scale <= 1.35f && (!short || (available >= 332.dp && detailWidth >= 225.dp))) {
-                                val cover = when {
-                                    roomy -> (available * .27f).coerceAtMost(238.dp)
-                                    short -> 76.dp
-                                    else -> 99.dp
-                                }
-                                AdventureScene(book.kind, Modifier.size(cover * 1.5f, cover)
-                                    .align(Alignment.CenterHorizontally).clip(look.cut)
-                                    .border(2.dp, look.accent.copy(.7f), look.cut))
-                            }
-                            StageDetails(book, stage, settings, open, roomy)
-                            if (roomy) StageReward(book.kind)
-                        }
-                        StartStage(model, book, open, audio, roomy)
+                    val available = this@BoxWithConstraints.maxHeight
+                    val cover = when {
+                        scale > 1.35f || short && (available < 332.dp || detailWidth < 225.dp) -> null
+                        roomy -> (available * .27f).coerceAtMost(238.dp)
+                        short -> 76.dp
+                        else -> 99.dp
                     }
+                    StagePanel(
+                        book, stage, settings, open, model, audio,
+                        Modifier.width(detailWidth).fillMaxHeight().clip(look.cut)
+                            .background(look.shadow).padding(if (roomy) 18.dp else 10.dp),
+                        gap = if (roomy) 12.dp else 6.dp, roomy = roomy, cover = cover
+                    )
                 }
             }
             if (!side) {
-                val detailsScroll = key(stage) { rememberScrollState() }
-                Column(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * .38f)
-                    .orbitScroll(detailsScroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    StageDetails(book, stage, settings, open)
-                }
-                StartStage(model, book, open, audio)
+                StagePanel(book, stage, settings, open, model, audio, Modifier.fillMaxWidth(),
+                    gap, maxDetailHeight = this@BoxWithConstraints.maxHeight * .38f)
             }
         }
     }
@@ -266,17 +253,45 @@ private fun StageReward(kind: OrbitKind) {
 }
 
 @Composable
-private fun StartStage(model: OrbitController, book: OrbitBook, open: Boolean, audio: AudioDirector,
-                       roomy: Boolean = false) {
-    val stage = model.stage
-    key(stage) {
-        BoardButton(when {
-            !open -> "未解锁"
-            stage in book.saves -> "继续游戏"
-            stage in book.best -> "再玩一次"
-            else -> "开始挑战"
-        }, Modifier.fillMaxWidth().heightIn(min = if (roomy) 58.dp else 48.dp),
-            enabled = open) { audio.tap(); model.play(stage) }
+private fun StagePanel(
+    book: OrbitBook, stage: Int, settings: GameSettings, open: Boolean, model: OrbitController,
+    audio: AudioDirector, modifier: Modifier, gap: Dp, roomy: Boolean = false,
+    cover: Dp? = null, maxDetailHeight: Dp? = null
+) {
+    // Switching away from a saved level removes a line of detail. Replacing the button
+    // separately in the same frame could insert it at the inner column's child index.
+    // Keep a stable host and reset scrolling and in-flight presses together, never the grid.
+    Box(modifier) {
+        key(stage) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                val detail = if (maxDetailHeight == null) Modifier.weight(1f)
+                    else Modifier.heightIn(max = maxDetailHeight)
+                Column(detail.fillMaxWidth().orbitScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(
+                        when {
+                            roomy -> 11.dp
+                            maxDetailHeight == null -> 5.dp
+                            else -> 4.dp
+                        },
+                        if (roomy) Alignment.CenterVertically else Alignment.Top)) {
+                    if (cover != null) {
+                        val look = book.kind.look
+                        AdventureScene(book.kind, Modifier.size(cover * 1.5f, cover)
+                            .align(Alignment.CenterHorizontally).clip(look.cut)
+                            .border(2.dp, look.accent.copy(.7f), look.cut))
+                    }
+                    StageDetails(book, stage, settings, open, roomy)
+                    if (roomy) StageReward(book.kind)
+                }
+                BoardButton(when {
+                    !open -> "未解锁"
+                    stage in book.saves -> "继续游戏"
+                    stage in book.best -> "再玩一次"
+                    else -> "开始挑战"
+                }, Modifier.fillMaxWidth().heightIn(min = if (roomy) 58.dp else 48.dp),
+                    enabled = open) { audio.tap(); model.play(stage) }
+            }
+        }
     }
 }
 
