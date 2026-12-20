@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -627,8 +628,11 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, motion: EstateMo
 private fun EstateLine(text: String, tint: Color = estateInk, heading: Boolean = false) {
     val wide = LocalEstateWide.current
     val font = if (heading) (if (wide) 21 else 15) else if (wide) 17 else 13
-    Text(text, color = tint, fontSize = font.sp, lineHeight = (if (wide) font + 7 else if (heading) 21 else 18).sp,
-        fontWeight = if (heading) FontWeight.Bold else if (tint == estateSky) FontWeight.Normal else FontWeight.Medium)
+    BasicText(text, style = TextStyle(
+        color = tint, fontSize = font.sp, lineHeight = (if (wide) font + 7 else if (heading) 21 else 18).sp,
+        lineBreak = LineBreak.Heading,
+        fontWeight = if (heading) FontWeight.Bold else if (tint == estateSky) FontWeight.Normal else FontWeight.Medium
+    ))
 }
 
 private data class EstateNearbyShop(val steps: Int, val tile: EstateTile, val price: String)

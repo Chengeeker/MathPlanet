@@ -157,7 +157,7 @@ internal class ChessGame(
         val price = if (cost == 0) "免费刷新" else "刷新 −1 金币"
         note = when {
             deployed >= capacity -> "$price · $fullAdvice"
-            shelves.none { it.cost <= coins } && reward == null -> "$price · 可换位或出战"
+            !affordable -> "$price · $shortageAdvice"
             else -> "$price · 选动物，再点左边"
         }
     }
@@ -242,7 +242,7 @@ internal class ChessGame(
             }
             party[index] != null -> origin = index
             else -> note = if (deployed >= capacity) fullAdvice
-                else if (coins < 2 && reward != null) "先答题赚金币，再到商店选动物"
+                else if (!affordable) shortageAdvice
                 else "点商店里的动物，再点左边空格上阵"
         }
     }
@@ -255,6 +255,14 @@ internal class ChessGame(
         cues.emit(GameCue.COIN)
         release()
         note = "送回${item.beast.label} +${item.resale} 金币"
+    }
+
+    private val affordable get() = shelves.any { it.cost <= coins && (deployed < capacity || promotion(it) > 1) }
+
+    private val shortageAdvice get() = when {
+        reward == null -> "金币不够，可换位或出战"
+        ready -> "可出战，想招募先答题"
+        else -> "先答题赚金币，再到商店选动物"
     }
 
     private fun availableMerge() = shelves.firstOrNull {
@@ -278,6 +286,7 @@ internal class ChessGame(
                 else "已满员 · 选${merge.label}升星，或取消"
             }
             coins < kind.cost && reward != null -> "还差 ${kind.cost - coins} 金币 · 先点上方答题"
+            coins < kind.cost && !affordable -> "金币不够 · 取消后换位或出战"
             coins < kind.cost -> if (deployed == 0) "点一只更便宜的动物" else "金币不够 · 换便宜的或取消后出战"
             rank > 1 -> "点亮框里的${kind.label}，合成 $rank 星"
             else -> "${kind.label} · $role · 点左侧空位 −${kind.cost} 金币"
@@ -309,6 +318,7 @@ internal class ChessGame(
             earned == 0 -> "本轮答对 1 题就能出战"
             deployed == 0 -> "点商店里的动物，再点左边空格上阵"
             deployed >= capacity -> fullAdvice
+            !affordable -> shortageAdvice
             else -> "可出战，也可继续招募 · ${ground.label}"
         }
     }

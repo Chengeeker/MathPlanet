@@ -218,6 +218,30 @@ class ChessGameTest {
         assertEquals(2, restored.deployed)
     }
 
+    @Test fun oneCoinAfterPromotionDoesNotOfferAnotherPurchaseOrQuestionAtQuota() {
+        val game = ChessGame(1, 17)
+        repeat(3) { game.earn() }
+        for ((slot, shelf) in listOf(0, 0, 1, 0).withIndex()) {
+            game.select(shelf)
+            game.tap(if (slot == 3) 1 else slot)
+        }
+        assertEquals(2, game.deployed)
+        assertEquals(1, game.coins)
+        assertTrue(game.ready)
+        assertNull(game.reward)
+        game.tap(1)
+        assertTrue(game.cancel())
+        for (action in listOf(-1, 0, 1, 2)) {
+            if (action < 0) game.tap(4) else game.select(action)
+            assertTrue(game.hint, game.hint.contains("出战"))
+            assertFalse(game.hint, listOf("便宜", "招募", "答题", "上阵").any { it in game.hint })
+            assertEquals(game.hint, copy(game).hint)
+            game.cancel()
+        }
+        assertTrue(game.hint.contains("出战"))
+        assertFalse(game.hint.contains("招募"))
+    }
+
     @Test fun aFullPartyOfThreeDifferentAnimalsCannotPromoteAfterTheLastRefresh() {
         val game = ChessGame(1, 17)
         repeat(3) { game.earn() }
