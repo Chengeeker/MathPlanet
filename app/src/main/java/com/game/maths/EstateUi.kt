@@ -238,9 +238,10 @@ private fun EstateTable(g: EstateGame, controls: OrbitControls, motion: EstateMo
             EstateTravel(positions, g.active, completed, remaining, g.timer, g.travelTicks)
         }
         val accounts = remember(g) { EstateAccounts() }
+        val crowned = g.crowned
         Box(Modifier.horizontalScroll(rememberScrollState(), enabled = w > maxWidth)
             .verticalScroll(rememberScrollState(), enabled = h > maxHeight).size(w, h)) {
-            EstateLedgerHeader(g, controls, accounts,
+            EstateLedgerHeader(g, controls, accounts, crowned,
                 Modifier.offset(dx, dy).size(dx * (ESTATE_COLS - 2), dy * (ESTATE_ROWS - 2)))
             for ((index, cell) in estateRing.withIndex()) {
                 val distance = (index - g.current.position + ESTATE_STOPS) % ESTATE_STOPS
@@ -251,13 +252,14 @@ private fun EstateTable(g: EstateGame, controls: OrbitControls, motion: EstateMo
                 val quote = g.quote(index)
                 val shortName = when {
                     quote.owner >= 0 -> "${g.name(quote.owner).replace(" ", "")}·${quote.level}星"
-                    quote.tile.shop -> "${quote.tile.title}${quote.tile.price}"
+                    quote.tile.shop -> "${quote.tile.title}${quote.price}"
                     else -> quote.tile.title
                 }
                 val detail = when {
                     g.phase == REVIEW && index == g.current.position -> g.details(index)
                     g.phase == CHOOSE && target -> g.preview().preview
                     quote.owner >= 0 -> "${g.name(quote.owner)}的 ${quote.level} 星店，租金 ${quote.rent} 元"
+                    g.phase == WAIT || g.phase == CHOOSE -> g.details(index)
                     else -> quote.message.removePrefix(quote.tile.title).trimStart(' ', '·')
                 }
                 val present = g.players.indices.filter { g.players[it].position == index }.joinToString("、") { g.name(it) }
@@ -269,12 +271,7 @@ private fun EstateTable(g: EstateGame, controls: OrbitControls, motion: EstateMo
                     controls.change { g.inspect(index) }
                 }
             }
-            val leaders = when {
-                g.phase != FINISH || g.result == OrbitResult.LOST -> emptyList()
-                g.family -> g.leaders()
-                else -> listOf(0)
-            }
-            EstatePawns(travel, controls, motion, accounts, leaders)
+            EstatePawns(travel, controls, motion, accounts, crowned, g.phase == FINISH)
         }
     }
 }
@@ -350,7 +347,7 @@ private fun EstateSquare(
 @Composable
 private fun EstatePawns(
     travel: EstateTravel, controls: OrbitControls, motion: EstateMotion,
-    accounts: EstateAccounts, leaders: List<Int>
+    accounts: EstateAccounts, crowned: List<Int>, finished: Boolean
 ) {
     val active = travel.active
     val positions = travel.positions
@@ -360,7 +357,8 @@ private fun EstatePawns(
         val u = minOf(dx, dy)
         val time = motion.progress.value
         val t = if (travel.walking) travel.fraction(controls.frameFraction()) else 0f
-        val celebration = if (leaders.isNotEmpty()) sin(controls.finishTicks() * .523599f).coerceAtLeast(0f) else 0f
+        val celebration = if (finished && crowned.isNotEmpty())
+            sin(controls.finishTicks() * .523599f).coerceAtLeast(0f) else 0f
         val puff = when {
             travel.walking && travel.completed > 0 -> estateEase(t, 0f, .72f)
             motion.landed -> estateEase(time, 0f, .49f)
@@ -382,8 +380,9 @@ private fun EstatePawns(
             val p = (order + active) % positions.size
             val place = travel.place(p, dx, dy, t)
             val r = place.radius
+            val highlighted = p in crowned
             val pose = when {
-                p in leaders -> EstatePace(wave = celebration)
+                finished -> if (highlighted) EstatePace(wave = celebration) else still
                 p != active -> still
                 travel.walking -> travel.pace(t)
                 motion.landed && time < 1f -> travel.landing(time)
@@ -391,10 +390,10 @@ private fun EstatePawns(
                 else -> still
             }
             val hop = minOf(pose.airborne * .146f * u, (place.offset.y - 1.18f * r).coerceAtLeast(0f))
-            estateSprite(place.offset, r) { plinth(p == active, pose.airborne) }
+            estateSprite(place.offset, r) { plinth(highlighted, pose.airborne) }
             val point = place.offset - Offset(0f, hop)
-            estateSprite(point, r) { pawn(p, p == active, pose, onBase = false) }
-            if (p in leaders && celebration > .01f) {
+            estateSprite(point, r) { pawn(p, highlighted, pose, onBase = false) }
+            if (highlighted && celebration > .01f) {
                 for (i in -1..1 step 2) {
                     val sparkle = point + Offset(i * .84f, -.42f - .27f * celebration) * r
                     estateSprite(sparkle, r * .25f * celebration) { coin(0f, 0f, 1f) }
@@ -404,7 +403,8 @@ private fun EstatePawns(
         val payment = motion.payment
         val paid = payment.progress.value
         if (paid < 1f && (payment.payee >= 0 || payment.purchase)) {
-            val site = EstateTravel.center(payment.site, dx, dy) - Offset(u * .167f, 0f)
+            val site = EstateTravel.center(payment.site, dx, dy) -
+                Offset(u * .20f * travel.shopShift(payment.site, t), 0f)
             val a = if (payment.purchase) accounts.at(active) ?: return@Canvas else site
             val b = if (payment.payee >= 0) accounts.at(payment.payee) ?: return@Canvas else site
             for (i in 0..2) {
@@ -425,7 +425,7 @@ private fun EstatePawns(
 
 @Composable
 private fun EstateLedgerHeader(
-    g: EstateGame, controls: OrbitControls, accounts: EstateAccounts, modifier: Modifier
+    g: EstateGame, controls: OrbitControls, accounts: EstateAccounts, crowned: List<Int>, modifier: Modifier
 ) {
     val count = g.players.size
     val region = g.region
@@ -472,15 +472,16 @@ private fun EstateLedgerHeader(
                         val p = row * 2 + col
                         if (p < count) {
                             val funds = g.players[p].cash
+                            val highlighted = p in crowned
                             val height = if (wide) 72.dp else if (count > 2 && cramped) 27.dp else 46.dp
                             Row(Modifier.weight(1f).heightIn(max = height).clip(RoundedCornerShape(8.dp))
                                 .background(estateCream)
-                                .border(if (p == g.active) 2.dp else 1.dp, estateNames[p], RoundedCornerShape(8.dp))
+                                .border(if (highlighted) 2.dp else 1.dp, estateNames[p], RoundedCornerShape(8.dp))
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Canvas(Modifier.size(if (wide) 46.dp else if (cramped) 19.dp else 27.dp)
                                     .onPlaced { accounts.faces[p] = it }) {
-                                    estateSprite(center, size.minDimension * .46f) { pawn(p, p == g.active) }
+                                    estateSprite(center, size.minDimension * .46f) { pawn(p, highlighted) }
                                 }
                                 Column(Modifier.weight(1f)) {
                                     EstateFit("${g.name(p)}  $funds 元", estateNames[p], Modifier.fillMaxWidth(),
@@ -525,6 +526,11 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, motion: EstateMo
             when {
                 inspected != null -> OrbitReadingText { EstateInspect(g, inspected, controls) }
                 phase == SETUP -> EstateSetup(g, controls)
+                phase == FINISH -> {
+                    EstateLine(if (g.family) "最终排名" else if (g.fulfilled) "目标达成！" else "挑战结束",
+                        estateAccent, true)
+                    EstateLine(g.summary)
+                }
                 g.canClaim -> {
                     EstateLine("目标达成！", estateAccent, true)
                     EstateLine(g.progressText)
@@ -546,7 +552,7 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, motion: EstateMo
                         WAIT -> {
                             if (g.family) EstateLine("轮到 ${g.name(g.active)}，把设备交给这位玩家。", estateAccent)
                             EstateLine("点右上角「答题领卡」", estateAccent)
-                            EstateLine("答对得 3 张步数卡和 10 元", estateMint)
+                            EstateLine("答对得 3 张卡和 $ESTATE_HAND_CASH 元", estateMint)
                             EstateLine(g.trip.title)
                             if (g.canBuyOut) EstateLine("可付租后收购电脑的店。", estateMint)
                             if (g.previous.isNotEmpty()) EstateLine(g.previous, estateMint)
@@ -579,8 +585,7 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, motion: EstateMo
                                 EstateButton(next, Modifier.fillMaxWidth()) { controls.change { g.finishTurn(REVIEW) } }
                             }
                         }
-                        FINISH -> EstateLine(g.summary)
-                        SETUP -> Unit
+                        FINISH, SETUP -> Unit
                     }
                     if (!g.human && g.running) {
                         val seat = g.active

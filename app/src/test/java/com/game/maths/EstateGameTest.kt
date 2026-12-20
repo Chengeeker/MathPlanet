@@ -111,10 +111,17 @@ class EstateGameTest {
         g.earn()
         g.current.position = 17
         g.current.cash = 0
+        g.inspect(1)
+        val inspected = g.resume().details(1)
+        assertTrue(inspected.contains("过站 +25"))
+        assertFalse(inspected.contains("差"))
+        assertTrue(g.cancel())
         g.select(2)
         val q = g.preview()
         assertTrue(q.affordable)
         assertEquals(25, q.passIncome)
+        assertTrue(inspected.endsWith(q.preview))
+        assertEquals(q.preview, g.details(1))
         g.depart()
         repeat(g.travelTicks) { g.advance() }
         assertEquals(0, g.current.position)
@@ -139,6 +146,30 @@ class EstateGameTest {
         while (before.running) before.advance()
         assertArrayEquals(g.bytes(), before.bytes())
         assertEquals(WAIT, g.phase)
+    }
+
+    @Test fun checkingTheBoardDoesNotDealCardsAndUsesOnlyMoneyAvailableOnLanding() {
+        val g = EstateGame(1, 7)
+        g.current.cash = 4
+        g.inspect(1)
+        val before = g.bytes()
+        assertTrue(g.details(1).contains("差 6 元"))
+        assertFalse(g.details(1).contains("差 16 元"))
+        assertEquals("本轮走不到这里", g.details(12))
+        assertArrayEquals(before, g.bytes())
+        g.earn()
+        assertArrayEquals(before, g.bytes())
+        assertTrue(g.cancel())
+        g.earn()
+        assertEquals(14, g.current.cash)
+        assertEquals("本轮走不到这里", g.details(7))
+        val offered = g.details(1)
+        assertTrue(offered.contains("差 6 元"))
+        g.roll(EstateMove(1))
+        assertTrue(offered.endsWith(g.details(1)))
+        g.invest()
+        assertEquals(14, g.current.cash)
+        assertEquals(OFFER, g.phase)
     }
 
     @Test fun identicalShopChainRentIsCappedByCashAndNeverCreatedFromNothing() {
@@ -257,6 +288,14 @@ class EstateGameTest {
         assertEquals(1, g.active)
         assertEquals(WAIT, g.phase)
         assertEquals(100, g.current.cash)
+        val pending = g.resume()
+        assertTrue(pending.hand.isNotEmpty())
+        val handover = pending.bytes()
+        pending.select(plan.first)
+        pending.depart()
+        pending.invest()
+        pending.finishTurn(WAIT)
+        assertArrayEquals(handover, pending.bytes())
         g.depart()
         assertEquals(WAIT, g.phase)
         g.earn()
@@ -301,8 +340,81 @@ class EstateGameTest {
         assertNull(g.reward)
         assertEquals(OrbitResult.WON, g.result)
         assertEquals(listOf(0, 1, 2, 3), g.leaders())
+        assertEquals(g.leaders(), g.resume().crowned)
         assertTrue(g.summary.contains("并列"))
         assertEquals(6, g.round)
+        assertEquals(g.status, g.resume().status)
+        assertFalse(g.status.contains("4 号"))
+    }
+
+    @Test fun everyFreshBoardNeedsAnAnswerAndNeverStartsWithLastGamesProgress() {
+        for (stage in 1..EstateTrips.all.size) {
+            val g = EstateGame(stage, 14).resume()
+            if (g.family) g.begin()
+            assertEquals(WAIT, g.phase)
+            val start = g.bytes()
+            g.finishTurn(WAIT)
+            g.select(1)
+            g.depart()
+            repeat(60) { g.advance() }
+            g.invest()
+            g.finishTurn(OFFER)
+            assertArrayEquals(start, g.bytes())
+            assertEquals(OrbitResult.PLAYING, g.result)
+            assertTrue(g.hand.isEmpty())
+            assertTrue(g.players.all { it.cash == 100 && it.position == 0 && it.laps == 0 })
+            assertTrue(g.lots.all { it.owner == -1 && it.level == 0 })
+            assertNotNull(g.reward)
+        }
+    }
+
+    @Test fun dualGoalsKeepRealTotalsWithoutShowingMoreThanTheRequiredDenominator() {
+        val ranking = EstateGame(8, 1)
+        ranking.tiles.indices.filter { ranking.tiles[it].shop }.take(4).forEach {
+            ranking.lots[it].apply { owner = 0; level = 1 }
+        }
+        assertEquals(4, ranking.progress)
+        assertFalse(ranking.progressText.contains("4/3"))
+        assertFalse(ranking.canClaim)
+
+        val race = EstateGame(4, 1)
+        race.current.laps = 4
+        assertFalse(race.progressText.contains("4/3"))
+        assertFalse(race.canClaim)
+        race.tiles.indices.filter { race.tiles[it].shop }.take(3).forEach {
+            race.lots[it].apply { owner = 0; level = 1 }
+        }
+        assertFalse(race.progressText.contains("3/2"))
+        assertTrue(race.canClaim)
+    }
+
+    @Test fun skippingTheLastComputerInARankingMatchSettlesExactlyOnce() {
+        val g = EstateGame(8, 5)
+        repeat(g.turns) { round ->
+            assertEquals(round + 1, g.round)
+            g.earn()
+            g.roll(EstateMove(g.hand.first()))
+            g.finishTurn(g.phase) // Pass even when a shop can be purchased.
+            assertTrue(g.running)
+            if (round + 1 == g.turns) {
+                val animated = g.resume()
+                while (animated.running) animated.advance()
+                g.skipComputer(g.active, g.round)
+                assertArrayEquals(animated.bytes(), g.bytes())
+            } else g.skipComputer(g.active, g.round)
+        }
+        assertEquals(FINISH, g.phase)
+        assertEquals(OrbitResult.LOST, g.result)
+        assertTrue(g.crowned.isEmpty())
+        assertEquals(g.turns, g.round)
+        assertFalse(g.status.contains(g.name(g.active)))
+        assertTrue(g.status.contains(g.wealth(0).toString()))
+        val done = g.resume().bytes()
+        g.advance()
+        g.finishTurn(FINISH)
+        g.earn()
+        g.skipComputer(g.active, g.round)
+        assertArrayEquals(done, g.bytes())
     }
 
     /** Uses only the visible hand, prices and goals. No RNG peeking or direct state changes. */
@@ -355,6 +467,7 @@ class EstateGameTest {
         g.finishTurn(REVIEW)
         assertEquals(OrbitResult.WON, g.result)
         assertEquals(2, g.round)
+        assertEquals(listOf(0), g.crowned)
         assertNull(g.reward)
 
         val race = EstateGame(8, 1)

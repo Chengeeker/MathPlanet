@@ -59,7 +59,9 @@ internal fun Modifier.orbitTapBoundary(guard: OrbitTapGuard, layer: () -> Any): 
             if (block) down.consume()
             do {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (block) event.changes.forEach { it.consume() }
+                // A second finger on a sibling button must not be able to change
+                // the shop, stage or target while the first finger is still down.
+                event.changes.forEach { if (block || it.id != down.id) it.consume() }
                 val held = event.changes.any { it.pressed }
                 if (!held) guard.released(event.changes.first().uptimeMillis)
             } while (held)

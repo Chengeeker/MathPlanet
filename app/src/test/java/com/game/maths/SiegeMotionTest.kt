@@ -155,6 +155,76 @@ class SiegeMotionTest {
         assertTrue(b.scene().fallen.isEmpty())
     }
 
+    @Test fun sameTickOverkillCannotFreezeOrHitAFallenUnitButTheBlastStillLands() {
+        val b = battle()
+        val victim = SiegeFighter(1, HOUND, true, 0, 606, hp = 1)
+        val left = SiegeFighter(2, HOUND, true, 0, 473)
+        val right = SiegeFighter(3, HOUND, true, 0, 739)
+        val outside = SiegeFighter(4, HOUND, true, 0, 740)
+        val otherLane = SiegeFighter(5, HOUND, true, 1, 606)
+        b.units += listOf(victim, left, right, outside, otherLane)
+        // All three have tracked the same actor since launch. Its last position,
+        // not the old launch target at 612, is the centre of the 133-unit blast.
+        for (card in listOf(BOW, FROST, MORTAR)) {
+            b.shots += SiegeShot(card, false, 0, 450, 612, victim.id, card.power, 0, 1)
+        }
+        b.step()
+        assertEquals(3, b.impactCount)
+        assertEquals(1, b.downed)
+        assertEquals(0, victim.chill)
+        assertFalse(b.sparks.any { it.effect == SiegeEffect.ICE })
+        assertEquals(606, b.sparks.single { it.effect == SiegeEffect.BLAST }.x)
+        assertEquals(-1, left.motion.hitDirection)
+        assertEquals(1, right.motion.hitDirection)
+        assertEquals(HOUND.hp - MORTAR.power * 3 / 5, left.hp)
+        assertEquals(left.hp, right.hp)
+        assertEquals(HOUND.hp, outside.hp)
+        assertEquals(HOUND.hp, otherLane.hp)
+    }
+
+    @Test fun fireballHitsBothEdgesFacingAwayFromTheChosenCentre() {
+        val b = battle()
+        val x = siegeSpot(2)
+        val left = SiegeFighter(1, HOUND, true, 0, x - METEOR.reach)
+        val right = SiegeFighter(2, HOUND, true, 0, x + METEOR.reach)
+        val outside = SiegeFighter(3, HOUND, true, 0, left.x - 1)
+        b.units += listOf(left, right, outside)
+        assertTrue(b.place(METEOR, 0, 2))
+        assertEquals(2, b.impactCount)
+        assertEquals(-1, left.motion.hitDirection)
+        assertEquals(1, right.motion.hitDirection)
+        assertEquals(HOUND.hp, outside.hp)
+        assertEquals(METEOR, b.sparks.single().card)
+    }
+
+    @Test fun aFallenActorsDustCannotRedirectAnIncomingMortarOrItsRange() {
+        val b = battle()
+        val victim = SiegeFighter(1, HOUND, true, 0, 600, hp = 5)
+        val bystander = SiegeFighter(2, HOUND, true, 0, 470)
+        b.units += listOf(victim, bystander)
+        val mortar = SiegeShot(MORTAR, false, 0, 410, 600, victim.id, MORTAR.power, 0, 1)
+        b.shots += mortar
+        assertTrue(b.place(GUST, 0, 3))
+        assertTrue(victim.x > 730)
+        val scene = b.scene()
+        assertEquals(1, scene.fallen.size)
+        val end = scene.flight(mortar, 1f).point
+        near(scene.g.x(mortar.end), end.x)
+        near(scene.g.roadY(0), end.y)
+        b.step()
+        assertEquals(HOUND.hp - MORTAR.power * 3 / 5, bystander.hp)
+        val blast = b.sparks.single { it.effect == SiegeEffect.BLAST }
+        val gust = b.sparks.single { it.effect == SiegeEffect.GUST }
+        for (size in listOf(Size(568f, 140f), Size(1320f, 430f), Size(950f, 134f))) {
+            val road = RoadLayout(size)
+            val area = checkNotNull(road.area(blast))
+            near(road.x(467), area.left)
+            near(road.x(733), area.right)
+            assertTrue(area.bottom < size.height * .5f)
+            near(road.x(700 - GUST.reach), checkNotNull(road.area(gust)).left)
+        }
+    }
+
     @Test fun towersLeadBothLanesAndNeverAimAtTheOtherTeamByColourAlone() {
         for (lane in 0..1) for (foe in listOf(true, false)) {
             val g = deployed(GUARD)

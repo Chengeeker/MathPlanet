@@ -37,6 +37,35 @@ class OrbitControllerTest {
 
     private fun OrbitController.closeLayer() = back { error("unexpected exit") }
 
+    @Test fun oldStageButtonsAndInvalidDraftsCannotSpendOrStartAnotherBoard() = runBlocking {
+        val c = load(folder.newFolder(), lab = true)
+        for (world in OrbitKind.entries) {
+            c.select(world)
+            c.preview(2)
+            c.play(expectedStage = 1)
+            assertNull(c.session)
+            assertEquals(OrbitSheet.NONE, c.sheet)
+            c.preview(1)
+            c.play(expectedStage = 1)
+            val run = checkNotNull(c.session)
+            c.ask(run, GameSettings(answerMode = AnswerMode.NUMERIC_INPUT))
+            val q = checkNotNull(run.pending)
+            for (key in listOf("1", "÷", "0")) c.key(q, key)
+            assertNotNull(orbitDraftHint(q.draft))
+            assertNull(AnswerExpression.evaluate(q.draft))
+            c.closeLayer()
+            c.pause()
+            c.leave()
+            c.waitForDisk()
+            val restored = c.book!!.resume(1)
+            assertEquals("1÷0", restored.pending!!.draft)
+            assertEquals(0, restored.pending!!.mistakes)
+            assertEquals(0, restored.answered)
+            c.back { }
+        }
+        assertTrue(reports.isEmpty())
+    }
+
     @Test fun allMapBackActionsReturnDirectlyToTheSharedSelection() = runBlocking {
         val c = load(folder.newFolder())
         var exits = 0
@@ -308,7 +337,10 @@ class OrbitControllerTest {
         assertEquals(OrbitSheet.WRITE_FAILED, c.sheet)
         unblock()
         c.retrySave()
+        c.foreground(false)
         c.waitForDisk()
+        c.foreground(true)
+        assertEquals(OrbitSheet.PAUSE, c.sheet)
         assertEquals(2, c.session!!.game.stage)
         assertEquals(0, c.session!!.answered)
         val recovered = OrbitArchive(dir, false).read(OrbitKind.CHESS)
@@ -350,6 +382,27 @@ class OrbitControllerTest {
         assertEquals(0, fresh.answered)
         assertEquals(g.profile(), fresh.game.profile())
         assertTrue(OrbitArchive(dir, true).read(OrbitKind.CHESS).best.isEmpty())
+    }
+
+    @Test fun aLossCannotAdvanceEvenWithAllStagesAccessible() = runBlocking {
+        val c = load(folder.newFolder(), lab = true)
+        c.select(OrbitKind.CHESS)
+        c.preview(2)
+        c.play()
+        val run = checkNotNull(c.session)
+        val game = run.game as ChessGame
+        c.solve()
+        c.change(run) { game.select(1); game.tap(3); game.deploy() }
+        c.tick(run, 1200)
+        c.solve()
+        c.change(run) { game.deploy() }
+        c.tick(run, 1200)
+        c.waitForDisk()
+        assertEquals(OrbitResult.LOST, game.result)
+        c.afterResult(again = false)
+        assertSame(run, c.session)
+        assertEquals(2, c.stage)
+        assertEquals(OrbitSheet.RESULT, c.sheet)
     }
 
     @Test fun errorsAreRecordedOnceAndFailedWritesKeepTheBoardOpen() = runBlocking {

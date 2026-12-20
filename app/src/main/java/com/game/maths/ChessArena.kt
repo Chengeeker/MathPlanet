@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -281,7 +282,7 @@ private fun DrawScope.chessFlight(
     val u = grid.unit
     val hits = exchange.beat.strikes
     for ((number, hit) in hits.withIndex()) {
-        if (hit.from == hit.to || exchange.touches(hit.from, hit.to)) continue
+        if (hit.reflected || hit.from == hit.to || exchange.touches(hit.from, hit.to)) continue
         val source = checkNotNull(pieces[hit.from])
         val beast = source.beast
         val second = beast == ChessBeast.SQUIRREL && (0 until number).any {
@@ -475,7 +476,13 @@ private fun DrawScope.chessField(
         if (elapsed >= 0f && elapsed < 4.2f) {
             for (i in scene.preview.pieces.indices) {
                 if (exchange.beat.before[i] == 0 || !exchange.struck(i)) continue
-                chessBurst(exchange.impact(grid, i), u, if (i < 6) 1f else -1f, elapsed, ivory)
+                val at = exchange.impact(grid, i)
+                if (exchange.reflected[i]) {
+                    val pulse = chessEase(elapsed, 0f, 4.2f)
+                    drawCircle(Color(0xFF85FBF8).copy(1f - pulse), u * (.08f + .20f * pulse), at,
+                        style = Stroke(.035f * u))
+                }
+                chessBurst(at, u, if (i < 6) 1f else -1f, elapsed, ivory)
             }
         }
     }
@@ -522,6 +529,8 @@ internal fun ChessArena(
         }
         val wave = game.wave
         val stock = game.stock
+        val shelves = game.shelves
+        val coins = game.coins
         Layout(modifier = Modifier.matchParentSize(), content = {
             repeat(12) { index ->
                 val row = index / 4
@@ -540,14 +549,18 @@ internal fun ChessArena(
                     else Modifier.clickable(role = Role.Button,
                         onClickLabel = if (slot < 6) "操作棋位" else "查看能力") {
                         if (!game.planning || game.wave != wave || game.stock != stock ||
+                            game.shelves !== shelves || game.coins != coins ||
                             game.origin != scene.origin || game.party !== party) return@clickable
                         if (slot < 6) controls.change { game.tap(slot) }
                         else if (unit != null) inspect(unit)
                     }
-                Box(Modifier.semantics {
-                    contentDescription = title
-                    selected = scene.origin == slot
-                }.then(touch))
+                // Cancel a held placement if its price or destination changes.
+                key(wave, stock, scene.origin, party, shelves, coins) {
+                    Box(Modifier.semantics {
+                        contentDescription = title
+                        selected = scene.origin == slot
+                    }.then(touch))
+                }
             }
         }) { measurables, constraints ->
             val grid = ChessGrid(Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()))

@@ -146,6 +146,15 @@ internal class PetGame(
     fun hidden(stop: PetStop) = trail.route == PetRoute.VEIL && stop == PetStop.PEAK && !done(PetStop.GATE)
     val stamps get() = listOf(PetStop.GUARD, PetStop.SWORD).count { done(it) }
     val strength get() = active.type.against(target.type)
+    /** Never send a new player looking for a counter they have not collected.
+     * A neutral starter can still replace a disadvantaged leader. */
+    val alternative: PetSpecies? get() {
+        val current = strength
+        if (current > 0) return null
+        val foe = target.type
+        return PetRoster.all.filter { journal.knows(it.id) && it.type.against(foe) > current }
+            .maxByOrNull { it.type.against(foe) * 3 + journal.form(it.id) }
+    }
     val battleForm get() = when {
         selected == PetStop.PEAK -> 2
         selected == PetStop.DEN || trail.biome >= 3 -> 1
@@ -173,9 +182,9 @@ internal class PetGame(
     private val armor get() = intent == PetIntent.SHELL || trail.biome == 3 && turns == 0
     private val tailwind get() = if (turns % 2 == 0) PetAction.POKE else PetAction.PARRY
     val weatherText: String? get() = when {
-        trail.biome == 1 && third -> "潮汐 回 3"
+        trail.biome == 1 && third -> "潮汐 最多回 3"
         trail.biome == 2 && third -> "热浪 双方 +3"
-        trail.biome == 3 && turns == 0 -> "晶壳 挡 5"
+        trail.biome == 3 && turns == 0 -> if (intent == SHELL) "晶壳" else "晶壳 挡 5"
         trail.biome == 4 && third -> "电雨 返 2"
         trail.biome == 5 -> if (tailwind == PetAction.POKE) "轻击 +3" else "反击 +3"
         else -> null
@@ -204,6 +213,8 @@ internal class PetGame(
     override val reward: String? get() = if (playable && book == null && !confirming && gain > 0 &&
         (scene != PetScene.REWARD || canInvite)) "答题 +$gain 能量" else null
     override val idleLabel get() = when {
+        result == OrbitResult.LOST -> "体力耗尽"
+        result == OrbitResult.WON -> "已通关"
         book != null -> "查看图鉴中"
         confirming -> "等待确认"
         running -> "出招中"
@@ -213,13 +224,17 @@ internal class PetGame(
     override val status get() = when {
         book != null -> "图鉴 ${journal.count}/${PetRoster.all.size}"
         scene == PetScene.TRAIL -> "能量 $energy/$LIMIT · 徽章 $stamps/2"
-        else -> "能量 $energy/$LIMIT · 第 ${turns + if (scene == PetScene.DUEL) 1 else 0} 回合"
+        // A knockout keeps the arena on screen, but there is no next turn.
+        else -> "能量 $energy/$LIMIT · 第 ${turns + if (scene == PetScene.DUEL && result == OrbitResult.PLAYING) 1 else 0} 回合"
     }
     override val score get() = if (result == OrbitResult.WON) passed.size - 2 else 0
     override val scoreUnit get() = "星"
     override val summary get() = if (result == OrbitResult.WON)
         "走过 ${passed.size}/5 个地点，新收服 $joined 只宠物。图鉴已收集 ${journal.count}/${PetRoster.all.size}。"
-    else "全队体力用完了。看到重击用反击，也可以换上${target.type.weakAgainst.title}系伙伴。已收服的宠物和成长都会保留。"
+    else {
+        val swap = alternative?.let { "也可以换上${journal.name(it.id)}。" }.orEmpty()
+        "全队体力用完了。看到重击用反击。${swap}已收服的宠物和成长都会保留。"
+    }
 
     override fun profile() = journal.encode()
 
@@ -427,7 +442,7 @@ internal class PetGame(
     }
 
     fun leave() {
-        if (!playable || scene == PetScene.TRAIL || book != null) return
+        if (!playable || confirming || scene == PetScene.TRAIL || book != null) return
         if (scene == PetScene.DUEL || canInvite) {
             confirming = true
             return

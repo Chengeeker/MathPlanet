@@ -24,6 +24,20 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 
+private val zeroDivisor = Regex("""÷[+−]*(?:0+(?:\.0*)?|\.0+)(?=$|[+−×÷])""")
+private val twoPoints = Regex("""\.\d*\.""")
+
+/** Only give a hint for an incomplete entry. The shared evaluator is the single
+ * authority for enabling submission, including valid decimals and unary signs. */
+internal fun orbitDraftHint(input: String): String? = when {
+    input.isEmpty() || AnswerExpression.evaluate(input) != null -> null
+    zeroDivisor.containsMatchIn(input) -> "除数不能是 0"
+    twoPoints.containsMatchIn(input) -> "一个数只能有一个小数点"
+    input.length >= AnswerExpression.MAX_LENGTH -> "已到上限，请删减后再算"
+    input.last() in "+−×÷." -> "请补全算式"
+    else -> "请检查数字和符号"
+}
+
 @Composable
 internal fun OrbitQuestion(
     model: OrbitController, run: OrbitSession, settings: GameSettings, audio: AudioDirector, back: () -> Unit,
@@ -36,6 +50,7 @@ internal fun OrbitQuestion(
     var explaining by remember(prompt) { mutableStateOf(false) }
     var wrong by remember(prompt) { mutableStateOf<Int?>(null) }
     val numeric = settings.answerMode == AnswerMode.NUMERIC_INPUT
+    val hint = if (numeric) orbitDraftHint(typed) else null
     fun submit(value: Double) {
         if (!numeric && wrong == value.toInt()) return
         val outcome = model.answer(prompt, value)
@@ -70,8 +85,8 @@ internal fun OrbitQuestion(
                     lineHeight = if (roomy) 43.sp else if (compact) 27.sp else 34.sp,
                     fontWeight = FontWeight.Black, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(vertical = if (roomy) 12.dp else 4.dp))
-                if (attempts > 0) {
-                    Text("再算一次 · 已试 $attempts 次",
+                if (hint != null || attempts > 0) {
+                    Text(hint ?: "再算一次 · 已试 $attempts 次",
                         color = Color(0xFF993A24), fontSize = if (roomy) 17.sp else 13.sp,
                         lineHeight = if (roomy) 23.sp else 18.sp,
                         fontWeight = FontWeight.Bold, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -109,7 +124,7 @@ internal fun OrbitQuestion(
             }
             val answers: @Composable () -> Unit = {
                 if (numeric) {
-                    OrbitKeypad(typed, compact, roomy, onKey = {
+                    OrbitKeypad(typed, compact, roomy, dimInactiveSubmit = true, onKey = {
                         audio.keypadTap()
                         model.key(prompt, it)
                     }) {
@@ -183,7 +198,8 @@ internal fun OrbitQuestion(
 
 @Composable
 internal fun OrbitKeypad(typed: String, compact: Boolean, roomy: Boolean,
-                         onKey: (String) -> Unit, showActions: Boolean = true, submit: () -> Unit) {
+                         onKey: (String) -> Unit, showActions: Boolean = true,
+                         dimInactiveSubmit: Boolean = false, submit: () -> Unit) {
     val height = if (roomy) 68.dp else if (compact) 48.dp else 54.dp
     val gap = if (roomy) 9.dp else if (compact) 4.dp else 6.dp
     Column(verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -205,8 +221,11 @@ internal fun OrbitKeypad(typed: String, compact: Boolean, roomy: Boolean,
         if (showActions) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
             DefenseAnswerKey("清空", Color(0xFFFFE8DF), Color(0xFFE9B29B), Modifier.weight(1f).heightIn(min = height),
                 enabled = typed.isNotEmpty()) { onKey("清空") }
-            DefenseAnswerKey("提交答案", StarGold, Color(0xFFE6AD3B), Modifier.weight(2f).heightIn(min = height),
-                enabled = AnswerExpression.evaluate(typed) != null, onClick = submit)
+            val ready = AnswerExpression.evaluate(typed) != null
+            val dim = dimInactiveSubmit && !ready
+            DefenseAnswerKey("提交答案", if (dim) Color(0xFFC5CCCF) else StarGold,
+                if (dim) Color(0xFF9CAAB4) else Color(0xFFE6AD3B), Modifier.weight(2f).heightIn(min = height),
+                enabled = ready, onClick = submit)
         }
     }
 }

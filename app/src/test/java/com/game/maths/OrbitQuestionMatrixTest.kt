@@ -99,6 +99,7 @@ class OrbitQuestionMatrixTest {
                 answerMode = AnswerMode.MULTIPLE_CHOICE)
             val retained = resume()
             val restored = checkNotNull(retained.pending)
+            assertEquals("有题待答", retained.pendingLabel(presentation))
             assertTrue(retained.open(presentation, 4000))
             assertSame(restored, retained.pending)
             assertEquals(original.problem, restored.problem)
@@ -110,11 +111,15 @@ class OrbitQuestionMatrixTest {
             assertEquals(AttemptOutcome.CORRECT_AFTER_RETRY, retained.answer(restored,
                 restored.problem.answer.toDouble(), 5500))
             assertEquals(400L, restored.elapsed)
+            assertNull(retained.pendingLabel(s))
             for (changed in listOf(s.copy(maxNumber = 3), s.copy(terms = 5),
                     s.copy(operations = setOf(Operation.DIVIDE)))) {
                 val next = resume()
                 val before = balance(next.game)
                 val stale = checkNotNull(next.pending)
+                assertEquals("将出新题", next.pendingLabel(changed))
+                assertEquals("有题待答", next.pendingLabel(s))
+                assertEquals("2×", stale.draft)
                 assertTrue(next.open(changed, 5000))
                 val active = checkNotNull(next.pending)
                 assertNotSame(stale, active)
@@ -140,6 +145,7 @@ class OrbitQuestionMatrixTest {
         val run = OrbitSession(kind.world.start(1, 97L, ""), BattleRandom(2L),
             pending = OrbitPrompt(stale, "7"), syllabus = "2, 10, 2, [DIVIDE]")
         val restored = OrbitBook.decode(kind, OrbitBook(kind).capture(run, 1).encode()).resume(1)
+        assertEquals("将出新题", restored.pendingLabel(s))
         assertTrue(restored.open(s, 2))
         val next = checkNotNull(restored.pending)
         assertEquals("", next.draft)

@@ -551,6 +551,21 @@ private fun DrawScope.drawSiegeLayer(frame: SiegeFrame, progress: Float) {
             }
         }
     }
+    // Keep an area attack anchored to the road. The core flash can follow the
+    // point of contact; the affected span must not drift with a moving victim.
+    for (event in frame.sparks) {
+        val fade = 1f - (clock - event.at) / 8f
+        if (fade <= 0f) continue
+        val area = g.area(event) ?: continue
+        val tint = when (event.effect) {
+            SiegeEffect.GUST -> Color(0xFFB4FFFF)
+            SiegeEffect.WARD -> Color(0xFFDCC2FF)
+            else -> Color(0xFFFF793F)
+        }
+        val curve = CornerRadius(.17f * u)
+        drawRoundRect(tint.copy(.22f * fade), area.topLeft, area.size, curve)
+        drawRoundRect(tint.copy(.93f * fade), area.topLeft, area.size, curve, style = Stroke(.05f * u))
+    }
     for (gun in scene.guns) drawCastle(scene, gun, clock)
     val preview = frame.preview?.takeIf { !frame.finished && it.at - tick in 0..50 }
     if (preview != null) {

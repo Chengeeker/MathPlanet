@@ -52,17 +52,30 @@ internal class OrbitSession(
         private set
     private var began: Long? = null
 
+    private fun scopeKey(s: GameSettings) =
+        listOf(s.minNumber, s.maxNumber, s.terms, s.operations.sortedBy { it.ordinal }).joinToString()
+
+    private fun matches(s: GameSettings) = scopeKey(s) == syllabus &&
+        schedule.all { it in s.operations } && pending?.problem?.fitsPractice(s) != false
+
+    // Previewing a save must not discard the original draft. The player may still
+    // restore the old settings before actually requesting another question.
+    fun pendingLabel(settings: GameSettings): String? = when {
+        pending == null -> null
+        matches(settings.normalized()) -> "有题待答"
+        else -> "将出新题"
+    }
+
     /** Keep a deferred question when voice, answer format or font settings change.
      * A new number range or operation selection takes effect at the next opening. */
     fun open(settings: GameSettings, now: Long): Boolean {
         if (game.result != OrbitResult.PLAYING || game.reward == null || asking) return false
         val s = settings.normalized()
-        val key = listOf(s.minNumber, s.maxNumber, s.terms, s.operations.sortedBy { it.ordinal }).joinToString()
-        if (key != syllabus || schedule.any { it !in s.operations } || pending?.problem?.fitsPractice(s) == false) {
+        if (!matches(s)) {
             pending = null
             schedule = emptyList()
             recent = emptyList()
-            syllabus = key
+            syllabus = scopeKey(s)
         }
         if (pending == null) {
             if (schedule.isEmpty()) {

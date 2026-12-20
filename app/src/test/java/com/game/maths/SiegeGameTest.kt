@@ -274,6 +274,9 @@ class SiegeGameTest {
         assertEquals(8, g.energy)
         assertEquals(2, g.automaticLeft)
         assertFalse(g.automaticReceipt)
+        assertTrue(g.hint.contains("我方防御塔被攻破"))
+        assertFalse(g.supply.contains("补给"))
+        assertFalse(g.supply.contains("自动"))
     }
 
     @Test fun spellAndCapacityWarningsFollowTheCurrentBoardEvenBeforeTheNoticeTimeout() {

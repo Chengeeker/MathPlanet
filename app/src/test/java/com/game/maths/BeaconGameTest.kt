@@ -174,6 +174,32 @@ class BeaconGameTest {
         assertFalse(g.doubleSpeed)
     }
 
+    @Test fun holdingAnUnpaidPreviewOrAnObstacleThroughSalvageNeverBuysATower() {
+        val g = BeaconGame(1, 17)
+        g.earn()
+        g.build(ARROW, 26) // F4 can reach both the road and the treasure chest on F3.
+        g.tap(19)
+        g.choose(ICE)
+        assertTrue(g.battle.breaking)
+        assertTrue(g.battle.crystals < ICE.price)
+        assertFalse(g.canPlace(ICE, 19))
+        assertTrue(g.canPlace(ICE, 10))
+        repeat(100) { g.advance() }
+        assertEquals(6, g.battle.crystals)
+        assertTrue(g.canPlace(ICE, 19))
+        val paidOut = g.bytes()
+        g.tap(10, ICE, allowBuild = false)
+        g.tap(19, ICE, allowBuild = false)
+        assertArrayEquals(paidOut, g.bytes())
+        g.choose(ARROW)
+        g.tap(10, ICE, allowBuild = true)
+        assertEquals(6, g.battle.crystals)
+        repeat(2) { g.tap(10, ARROW, allowBuild = true) }
+        assertEquals(ARROW, g.battle.towers.getValue(10).kind)
+        assertEquals(2, g.battle.crystals)
+        assertNull(g.towerCell)
+    }
+
     @Test fun oneAnswerPerWaveCanFundASuccessfulUpgradeButNotAnIdleSingleArrow() {
         for ((stage, pad) in listOf(1 to 10, 2 to 19)) {
             for (seed in 0L..15L) {
@@ -354,6 +380,28 @@ class BeaconGameTest {
         assertEquals(4, b.enemies.count { it.hp < it.maxHp })
     }
 
+    @Test fun blastAndHealingIncludeTheirLastFractionOfACellWithoutLeakingBeyondIt() {
+        val b = BeaconGame(1, 31).battle
+        val target = b.make(PUFF, 0)
+        val edge = b.make(PUFF, 0).apply { distance = 1f }
+        val far = b.make(PUFF, 0).apply { distance = 1.01f }
+        b.enemies += listOf(target, edge, far)
+        b.hit(BeaconTower(0, BOMB), target)
+        assertEquals(target.hp, edge.hp)
+        assertEquals(far.maxHp, far.hp)
+        val healer = b.make(MENDER, 0).apply { age = 39 }
+        b.enemies += healer
+        edge.distance = 1.5f
+        far.distance = 1.51f
+        far.hp = edge.hp
+        val injured = edge.hp
+        b.start()
+        b.spawned = b.script.size
+        b.tick()
+        assertEquals(injured + 12, edge.hp)
+        assertEquals(injured, far.hp)
+    }
+
     @Test fun splittingDoesNotClearTheWaveAndALeakingChiefAlwaysExtinguishesTheLamp() {
         val g = BeaconGame(20, 4)
         g.earn()
@@ -372,6 +420,45 @@ class BeaconGameTest {
         assertEquals(0, b.lives)
         assertFalse(g.running)
         assertNull(g.reward)
+    }
+
+    @Test fun theLastFrameNeverOffersAnotherWaveEvenAtDoubleSpeedOrAfterReload() {
+        for (fast in listOf(false, true)) for (win in listOf(false, true)) {
+            val g = BeaconGame(1, 23)
+            val b = g.battle
+            b.wave = g.map.waves.size
+            g.earn()
+            g.build(ARROW, 10)
+            if (fast) g.speed()
+            g.launch()
+            b.spawned = b.script.size
+            val tower = b.towers.getValue(10)
+            val last = b.make(b.script.last(), 0)
+            b.enemies += last
+            if (win) {
+                last.distance = last.road.cells.indexOfFirst { tower.covers(beaconPoints[it]) }.toFloat()
+                last.hp = 1
+            } else {
+                b.lives = 1
+                tower.cooldown = 5
+                last.distance = last.road.length - .001f
+            }
+            g.advance()
+            assertEquals(1, b.clock)
+            for (done in listOf(g, g.resume())) {
+                assertEquals(if (win) OrbitResult.WON else OrbitResult.LOST, done.result)
+                assertTrue(done.status.startsWith(if (win) "守住" else "失守"))
+                assertTrue(done.hint.contains(if (win) "守住" else "灯笼"))
+                assertFalse(done.ready)
+                assertNull(done.reward)
+                val end = done.bytes()
+                done.launch()
+                done.earn()
+                done.speed()
+                done.advance()
+                assertArrayEquals(end, done.bytes())
+            }
+        }
     }
 
     @Test fun aMarkedTargetCanBeChangedAndAHiddenWaveCannotRunDuringSaleConfirmation() {

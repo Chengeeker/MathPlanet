@@ -154,7 +154,9 @@ internal class ChessGame(
         cues.emit(GameCue.REFRESH)
         freeRoll = false
         restock(opening = false)
-        note = if (cost == 0) "免费刷新 · 选动物，再点左边" else "刷新 −1 金币 · 选动物，再点左边"
+        val price = if (cost == 0) "免费刷新" else "刷新 −1 金币"
+        note = if (deployed >= capacity) "$price · 已满员，升星或送回"
+            else "$price · 选动物，再点左边"
     }
 
     fun select(index: Int) {
@@ -175,6 +177,9 @@ internal class ChessGame(
         else -> 3
     }
 
+    // The shop, ability panel and final purchase must all describe the same piece.
+    fun offer(kind: ChessBeast) = ChessPiece(kind, promotion(kind))
+
     fun canPlace(index: Int): Boolean {
         val kind = selected ?: return false
         if (!planning || coins < kind.cost || index !in party.indices) return false
@@ -192,11 +197,11 @@ internal class ChessGame(
                     note = placementHint(picked)
                     return
                 }
-                val rank = promotion(picked)
+                val piece = offer(picked)
+                val rank = piece.stars
                 val next = party.toMutableList()
                 if (rank >= 2) matches(picked).forEach { next[it] = null }
                 if (rank == 3) matches(picked, 2).forEach { next[it] = null }
-                val piece = ChessPiece(picked, rank)
                 next[index] = piece
                 party = next
                 remember(piece)
@@ -253,10 +258,15 @@ internal class ChessGame(
         val rank = promotion(kind)
         val role = if (kind.healingBlocked(ground)) "只攻击" else kind.trick
         return when {
+            // A correct answer cannot open up a fourth slot this round.
+            deployed >= capacity && rank == 1 -> {
+                val merge = shelves.firstOrNull { promotion(it) > 1 && (coins >= it.cost || reward != null) }
+                if (merge == null) "本轮已满 · 取消后选队员送回"
+                else "已满员 · 选${merge.label}升星，或取消"
+            }
             coins < kind.cost && reward != null -> "还差 ${kind.cost - coins} 金币 · 先点上方答题"
             coins < kind.cost -> if (deployed == 0) "点一只更便宜的动物" else "金币不够 · 换便宜的或取消后出战"
             rank > 1 -> "点亮框里的${kind.label}，合成 $rank 星"
-            deployed >= capacity -> "本轮已满 · 取消选择再送回或升星"
             else -> "${kind.label} · $role · 点左侧空位 −${kind.cost} 金币"
         }
     }
@@ -275,10 +285,11 @@ internal class ChessGame(
             activeBoss != null -> "首领每第三拍发动绝招"
             else -> "${ground.label} · ${ground.rule}"
         }
-        if (choosing) return "本轮胜利！选一件装备，强化全队"
+        if (choosing) return "守住第 ${wave - 1} 轮 · 选一件装备"
+        // A checkpoint may carry an old affordability hint from a missed tap.
+        selected?.let { return placementHint(it) }
         // Only the displayed copy changes when resuming an older checkpoint.
         if (note.isNotEmpty()) return note.replace("星兽", "动物")
-        selected?.let { return placementHint(it) }
         focused?.let { return "${it.name} · 点另一格换位，原地再点取消" }
         return when {
             earned == 0 && deployed == 0 -> "先点上方答题，再去商店选动物"

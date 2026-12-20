@@ -20,7 +20,7 @@ internal enum class PetType(val title: String) {
 
 internal enum class PetGift(val title: String, val detail: String) {
     BURST("流星冲", "额外造成 4 点伤害"),
-    MEND("花蜜吻", "出击后恢复 8 点体力"),
+    MEND("花蜜吻", "出击后最多恢复 8 点体力"),
     AEGIS("镜面盾", "本回合少受 8 点伤害"),
     BREAK("碎晶锤", "无视护甲，破甲时额外伤害 7 点"),
     DAZE("瞌睡歌", "让对手这一回合不能行动"),
@@ -121,7 +121,7 @@ internal data class PetTrail(
         val regions = listOf("绒叶林", "珊瑚湾", "熔光山", "水晶谷", "雷鸣塔", "云中王国")
         private val rules = listOf(
             "森林里没有特殊天气。",
-            "潮汐 · 每逢第 3 回合，出招时我方恢复 3 点。",
+            "潮汐 · 每逢第 3 回合，出招时我方最多恢复 3 点。"
             "热浪 · 每逢第 3 回合，双方多打 3 点。",
             "晶壳 · 对手第一回合有 5 点护甲，不叠加。",
             "电雨 · 每逢第 3 回合，出招返还 2 点能量。",

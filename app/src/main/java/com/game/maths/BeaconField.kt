@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -65,6 +66,16 @@ private class BeaconGrid(val canvas: DrawScope) {
     val u = minOf(w, h)
     fun point(p: BeaconPoint) = Offset(p.x * w, p.y * h)
     fun cell(index: Int) = point(beaconPoints[index])
+    // All distances in combat are measured in cells. A circle in board space
+    // projects to an ellipse when the field stretches to fit a wide display.
+    fun ring(center: Offset, radius: Float, edge: Color, stroke: Float, fill: Color? = null) {
+        if (radius <= 0f) return
+        val half = Offset(w, h) * radius
+        val start = center - half
+        val area = Size(half.x * 2f, half.y * 2f)
+        if (fill != null) canvas.drawOval(fill, start, area)
+        canvas.drawOval(edge, start, area, style = Stroke(stroke))
+    }
     fun position(p: BeaconPathPose) = Offset(p.x * w, p.y * h)
     fun angle(t: BeaconTower, b: BeaconCombat, sub: Float): Float {
         val a = t.barrel.bearing(b, t, sub)
@@ -237,16 +248,27 @@ private fun DrawScope.paintRoute(map: BeaconStage, grid: BeaconGrid, style: Beac
 
 /** An empty build site always retains the plus symbol, including range preview
  * and an unaffordable selection. Only a paid tower can replace it. */
-private fun DrawScope.paintSites(sites: List<Int>, lit: Set<Int>, choosing: Boolean) {
+private fun DrawScope.paintSites(sites: List<Int>, lit: Set<Int>, choosing: Boolean, funded: Boolean) {
     val grid = BeaconGrid(this)
     for (index in sites) {
         val c = grid.cell(index)
-        val active = index in lit
+        val preview = index in lit && !funded
+        val active = index in lit && funded
         if (active) beaconGlow(c, grid.u * .475f, firefly.copy(.66f))
         beaconSprite(c, grid.u * .333f) {
-            val rim = if (active) gold else if (choosing) Color(0xFF706C84) else Color(0xFFBDA585)
+            val rim = when {
+                active -> gold
+                preview -> Color(0xFF8BB9D1)
+                choosing -> Color(0xFF706C84)
+                else -> Color(0xFFBDA585)
+            }
             val plate = if (active) Color(0xFFFFE37B) else Color(0xFF394259)
-            val mark = if (active) beaconShadow else if (choosing) Color(0xFF8D849E) else Color(0xFFFFF4C9)
+            val mark = when {
+                active -> beaconShadow
+                preview -> Color(0xFFCBEAFF)
+                choosing -> Color(0xFF8D849E)
+                else -> Color(0xFFFFF4C9)
+            }
             oval(beaconShadow.copy(.43f), 0f, .60f, 1.06f, .38f)
             poly(Color(0xFF453443), -.93f, -.37f, -.51f, -.77f, .51f, -.77f,
                 .93f, -.37f, .93f, .41f, .49f, .841f, -.49f, .841f, -.93f, .41f, edge = .098f)
@@ -331,11 +353,7 @@ private fun DrawScope.paintPieces(g: BeaconGame, assembly: BeaconAssembly, contr
     val radius = selectedTower?.reach ?: card?.reach
     val selected = selectedTower?.cell ?: g.preview
     if (radius != null && selected != null) {
-        val delta = Offset(grid.w * radius, grid.h * radius)
-        val start = grid.cell(selected) - delta
-        val area = Size(delta.x * 2f, delta.y * 2f)
-        drawOval(Color(0x3988FFFF), start, area)
-        drawOval(Color(0xFFEEFFFB), start, area, style = Stroke(.031f * u))
+        grid.ring(grid.cell(selected), radius, Color(0xFFEEFFFB), .031f * u, Color(0x3988FFFF))
     }
     for (i in 0 until BEACON_SIZE) {
         if (i in g.map.path) continue
@@ -425,8 +443,8 @@ private fun DrawScope.paintFoe(
     }
     val sinceHeal = (enemy.age % 40) + sub
     val cast = if (enemy.kind == BeaconFoe.MENDER && enemy.age >= 40) 1f - beaconEase(sinceHeal / 7f) else 0f
-    if (cast > 0f) drawCircle(Color(0xFF66F8A6).copy(.57f * cast), u * (1.52f - cast * 1.22f), at,
-        style = Stroke(.039f * u))
+    if (cast > 0f) grid.ring(at, BEACON_HEAL_RADIUS * (1f - .8f * cast),
+        Color(0xFF66F8A6).copy(.57f * cast), .039f * u)
     beaconSprite(at, scale) {
         val gait = enemy.stride(phase)
         monster(enemy.kind, gait, Offset(p.dx, p.dy), dir, force, enemy.rushing, dying, cast) { foot ->
@@ -553,12 +571,16 @@ private fun DrawScope.paintShot(shot: BeaconBeam, grid: BeaconGrid, b: BeaconCom
     val fade = 1f - t
     when (kind) {
         BeaconKind.BOMB -> {
-            val expansion = 1f - fade * fade
-            drawCircle(tint.copy(fade * .29f), u * expansion, center)
-            drawCircle(tint.copy(fade), u * expansion, center, style = Stroke(.043f * u))
+            val origin = grid.point(shot.to)
+            val cellAtImpact = shot.to.x.toInt() + BEACON_W * shot.to.y.toInt()
+            // Salvage only hits the marked object. Do not display a full splash
+            // over nearby enemies. Path membership also works for restored beams.
+            val radius = if (cellAtImpact in b.map.path) BEACON_BLAST_RADIUS else .38f
+            val expansion = radius * (1f - fade * fade)
+            grid.ring(origin, expansion, tint.copy(fade), .043f * u, tint.copy(fade * .29f))
             for (i in 0..7) {
-                val d = Offset(cos(.7854f * i), sin(.7854f * i))
-                drawLine(firefly.copy(fade), center + d * (.69f * u * expansion), center + d * (u * expansion),
+                val d = Offset(cos(.7854f * i) * grid.w, sin(.7854f * i) * grid.h) * expansion
+                drawLine(firefly.copy(fade), origin + d * .69f, origin + d,
                     .064f * u, StrokeCap.Round)
             }
         }
@@ -586,13 +608,14 @@ internal fun BeaconField(g: BeaconGame, controls: OrbitControls, modifier: Modif
             (0 until BEACON_SIZE).filter { it !in map.path && it !in g.battle.blocks && it !in g.battle.towers }
         }
         val card = g.card
+        val funded = card != null && g.battle.crystals >= card.price
         val lit: Set<Int> = remember(sites, card) {
             if (card == null) emptySet() else sites.filterTo(mutableSetOf()) { g.canPlace(card, it) }
         }
         Box(Modifier.horizontalScroll(rememberScrollState(), enabled = width > maxWidth)
             .verticalScroll(rememberScrollState(), enabled = height > maxHeight).size(width, height)) {
             Canvas(Modifier.fillMaxSize().graphicsLayer()) { paintGround(map) }
-            Canvas(Modifier.fillMaxSize().graphicsLayer()) { paintSites(sites, lit, card != null) }
+            Canvas(Modifier.fillMaxSize().graphicsLayer()) { paintSites(sites, lit, card != null, funded) }
             Canvas(Modifier.fillMaxSize()) {
                 // A mutable board is updated in the ViewModel. Subscribe to its frame in the draw phase.
                 paintPieces(g, assembly, frame.value)
@@ -611,10 +634,11 @@ internal fun BeaconField(g: BeaconGame, controls: OrbitControls, modifier: Modif
                 val desc = when {
                     tower != null -> "${tower.kind.title}塔，${tower.level} 星"
                     ore != null -> "${ore.kind.title}，清除得 ${ore.kind.loot} 晶石"
-                    enemy != null -> "${enemy.kind.title}，点按集火"
+                    enemy != null && focusing -> "${enemy.kind.title}，点按集火"
+                    i in map.path && card != null -> "道路，不能建塔"
                     i == map.end -> "灯笼"
                     i in map.path -> if (map.roads.any { it.cells.first() == i }) "入口" else "道路"
-                    g.card?.let { g.canPlace(it, i) } == true -> "可建${g.card?.title}"
+                    i in lit -> if (funded) "可建${card?.title}" else "晶石不足，可预览${card?.title}射程"
                     else -> "空位"
                 }
                 val active = i == g.towerCell || i == g.preview || i == g.battle.markedCell ||
@@ -648,9 +672,12 @@ internal fun BeaconField(g: BeaconGame, controls: OrbitControls, modifier: Modif
                             onClick { focus(enemy.id) }
                         }
                     })
-                    interact -> Box(tile.clickable(role = Role.Button, enabled = !g.sale) {
-                        controls.change { g.tap(i) }
-                    })
+                    interact -> key(i, card, funded, ore, tower, g.battle.live) {
+                        val allowBuild = funded && i in lit
+                        Box(tile.clickable(role = Role.Button, enabled = !g.sale) {
+                            controls.change { g.tap(i, card, allowBuild) }
+                        })
+                    }
                     else -> Box(tile)
                 }
             }

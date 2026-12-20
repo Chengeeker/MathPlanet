@@ -7,6 +7,9 @@ import kotlin.math.abs
 
 internal enum class EstatePhase { SETUP, WAIT, CHOOSE, THINK, WALK, OFFER, REVIEW, FINISH }
 
+internal const val ESTATE_HAND_CASH = 10
+private val estateFirstHand = listOf(1, 2, 4)
+
 internal class EstatePlayer {
     var cash = 100
     var position = 0
@@ -108,7 +111,7 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
     override var result = OrbitResult.PLAYING
         private set
     override val running get() = phase == WALK || phase == THINK || phase == REVIEW && !human
-    override val reward get() = if (phase == WAIT && inspection == null && !canClaim) "答题领卡 +10元" else null
+    override val reward get() = if (phase == WAIT && inspection == null && !canClaim) "答题领卡 +${ESTATE_HAND_CASH}元" else null
     override val idleLabel get() = when {
         phase == FINISH -> "已结算"
         canClaim -> "目标达成"
@@ -118,7 +121,11 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
         phase == WALK -> "移动中"
         else -> "本轮已领卡"
     }
-    override val status get() = if (phase == SETUP) "选择人数、轮数和地图" else "$round/$turns 轮 · ${name(active)}"
+    override val status get() = when (phase) {
+        SETUP -> "选择人数、轮数和地图"
+        FINISH -> "$round/$turns 轮 · ${if (family) "最高" else "总资产"} ${score}元"
+        else -> "$round/$turns 轮 · ${name(active)}"
+    }
     override val score get() = if (family) players.indices.maxOf(::wealth) else wealth(0)
     override val scoreUnit get() = "元"
 
@@ -137,6 +144,15 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
     fun leaders(): List<Int> {
         val best = players.indices.maxOf(::wealth)
         return players.indices.filter { wealth(it) == best }
+    }
+
+    // While playing, the crown shows whose turn it is. At settlement it
+    // belongs to the winners, never automatically to the last computer.
+    val crowned get() = when {
+        phase != FINISH -> listOf(active)
+        result == OrbitResult.LOST -> emptyList()
+        family -> leaders()
+        else -> listOf(0)
     }
 
     fun types(index: Int) = lots.indices.filter { lots[it].owner == index }.map { tiles[it] }
@@ -159,6 +175,9 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
     }
 
     val progressText: String get() {
+        // Ranking and lap missions have a second condition. The first counter
+        // can keep growing beyond its goal while the player works on the other.
+        fun tally(n: Int, target: Int, unit: String) = if (n > target) "$n$unit✓" else "$n/$target$unit"
         val goal = "$progress/${trip.target}"
         return when (trip.goal) {
             SHOPS -> "开店 $goal 家"
@@ -166,8 +185,8 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
             VARIETY -> "店铺 $goal 种"
             CHAIN -> "同类 $goal 家"
             LEVEL -> "单店 $goal 星"
-            LAPS -> "走完 $goal 圈 · 开店 ${shops(0)}/2"
-            LEAD -> "开店 $goal · 总资产第 ${1 + players.indices.count { wealth(it) > wealth(0) }}"
+            LAPS -> "走完 ${tally(progress, trip.target, "圈")} · 开店 ${tally(shops(0), 2, "家")}"
+            LEAD -> "开店 ${tally(progress, trip.target, "家")} · 总资产第 ${1 + players.indices.count { wealth(it) > wealth(0) }}"
             FAMILY -> "比一比总资产"
         }
     }
@@ -187,10 +206,27 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
     val distanceLeft get() = (trip.target * ESTATE_STOPS -
         players[0].laps * ESTATE_STOPS - players[0].position).coerceAtLeast(0)
 
-    fun details(index: Int): String = when {
-        phase == REVIEW && current.position == index -> "本次 · $receipt"
-        phase == CHOOSE && move.steps > 0 && preview().index == index -> preview().preview
-        else -> quote(index, paidRent = phase == OFFER && index == current.position).message
+    /** Before choosing cards, an inspection is a hypothetical landing, not
+     * a purchase at the player's current cash balance. No draw is consumed. */
+    fun details(index: Int): String {
+        if (phase == REVIEW && current.position == index) return "本次 · $receipt"
+        if (phase == OFFER && current.position == index) return quote(index, paidRent = true).message
+        if (current.position == index) return "${name(active)}在这里"
+        if ((phase != CHOOSE && phase != WAIT) || canClaim) return "本轮已走完"
+        val steps = (index - current.position + ESTATE_STOPS) % ESTATE_STOPS
+        val known = if (hand.isEmpty() && stage == 1 && round == 1) estateFirstHand else hand
+        // Distinct cards, so the longest possible move is 6 + 5. Inspecting a
+        // tile should not reshuffle a hidden hand or consume its random stream.
+        val reachable = if (known.isEmpty()) steps <= 11 else known.any { a ->
+            a == steps || known.any { b -> a != b && (a + b == steps || abs(a - b) == steps) }
+        }
+        if (!reachable) return "本轮走不到这里"
+        val preview = quote(index, crossed = index < current.position, pendingDeal = phase == WAIT).preview
+        return when {
+            phase == WAIT -> "领卡后若走 $steps 步 · $preview"
+            move.steps == steps -> preview
+            else -> "走 $steps 步 · $preview"
+        }
     }
 
     override val summary: String get() {
@@ -239,10 +275,10 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
             // An untouched v1 checkpoint also benefits from the route check.
             // Never reroll a displayed hand or a race already in progress.
             if (!trial && trip.goal == LAPS && round == 1) random.state = playableSeed(stage, random.state)
-            hand = if (stage == 1 && round == 1) listOf(1, 2, 4)
+            hand = if (stage == 1 && round == 1) estateFirstHand
                 else (1..6).shuffled(random).take(3).sorted()
         }
-        current.cash += 10
+        current.cash += ESTATE_HAND_CASH
         phase = CHOOSE
     }
 
@@ -261,11 +297,11 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
     }
 
     /** Reader shared by the preview, opponent planner and the actual arrival transaction. */
-    fun quote(index: Int, crossed: Boolean = false, paidRent: Boolean = false): EstateQuote {
+    fun quote(index: Int, crossed: Boolean = false, paidRent: Boolean = false, pendingDeal: Boolean = false): EstateQuote {
         val tile = tiles[index]
         val lot = lots[index]
         val passIncome = if (crossed) passing(active) else 0
-        val funds = current.cash + passIncome
+        val funds = current.cash + passIncome + if (pendingDeal) ESTATE_HAND_CASH else 0
         // Otherwise the computer can take all three lots of one shop type on turn 3
         // and leave the player with seven turns of a mathematically impossible goal.
         val buyout = active == 0 && canBuyOut && lot.owner > 0
@@ -416,7 +452,7 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
         if (human) {
             phase = WAIT
         } else {
-            current.cash += 10
+            current.cash += ESTATE_HAND_CASH
             move = opponent()
             phase = THINK
             timer = 14

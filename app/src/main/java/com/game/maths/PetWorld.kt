@@ -96,17 +96,29 @@ internal class PetSession(val game: PetGame, val controls: OrbitControls) {
     private val stop = game.selected
     private val turn = game.turns
     private val leader = game.active.id
+    private val page = game.book
+    private val confirmation = game.confirming
+    private val captured = game.captured
+    private val energy = game.energy
+    private val running = game.running
+
+    // Two gesture callbacks can arrive before the next composition. In particular
+    // an old "return" tap must not dismiss the new leave confirmation.
+    private fun current() = game.scene == scene && game.selected == stop && game.turns == turn &&
+        game.active.id == leader && game.book == page && game.confirming == confirmation &&
+        game.captured == captured && game.energy == energy && game.running == running &&
+        game.result == OrbitResult.PLAYING
 
     fun change(block: PetGame.() -> Unit) {
-        controls.change { game.block() }
+        if (current()) controls.change { game.block() }
     }
 
     fun spend(action: PetAction) {
         // No stale skill may open a math prompt over the reward or be applied
         // to a new opponent after a switch.
-        if (game.scene != scene || game.selected != stop || game.turns != turn || game.active.id != leader) return
+        if (!current()) return
         if (action == PetAction.INVITE) {
-            if (!game.canInvite || game.confirming) return
+            if (!game.canInvite || game.confirming || game.book != null) return
         } else if (!game.available(action)) return
         if (game.energy < action.cost) {
             controls.audio.tap()
@@ -228,7 +240,7 @@ private fun PetSceneContent(s: PetSession, modifier: Modifier) {
 private fun PetPanel(s: PetSession, modifier: Modifier, roomy: Boolean = false) {
     val g = s.game
     val shape = RoundedCornerShape(7.dp, 18.dp, 18.dp, 7.dp)
-    key(g.scene, g.selected, g.book, g.confirming) {
+    key(g.scene, g.selected, g.book, g.confirming, g.captured, g.result) {
         Column(modifier.clip(shape).background(TrailPaper).petNotebook().border(1.dp, TrailMist, shape)) {
             Column(Modifier.fillMaxWidth()
                 .orbitScroll(rememberScrollState(), light = true, innerPadding = true)
@@ -236,6 +248,10 @@ private fun PetPanel(s: PetSession, modifier: Modifier, roomy: Boolean = false) 
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 when {
+                    g.result != OrbitResult.PLAYING -> {
+                        PetLabel(if (g.result == OrbitResult.WON) "通关 · ${g.score} 星" else "第 ${g.turns} 回合结束", true)
+                        PetLabel(g.summary)
+                    }
                     g.confirming -> {
                         val flee = g.scene == PetScene.DUEL
                         PetLabel(if (flee) "撤回地图吗？" else "这次先不收服吗？", true)
@@ -297,13 +313,15 @@ private fun PetFieldNote(s: PetSession, tall: Boolean) {
         PetGift.RALLY -> "下一招多打 8 点，换宠也有效"
     }
     val tip = when {
+        g.result != OrbitResult.PLAYING -> "图鉴和成长都会保留"
         book != null -> "在${PetTrail.regions[pet.habitat]}${if (pet.rare) "的秘境" else ""}可以遇见它"
         fresh -> "下次点图鉴，选它换上场"
         recruit -> "收服后从幼年开始成长"
         reward -> "出招获胜，满 3、8 点成长进化"
         hidden -> "通过关口才能看清首领"
         g.scene == PetScene.DUEL && g.cooling -> "用一次轻击或反击，绝招就能再用"
-        g.strength < 0 -> "对手怕${g.target.type.weakAgainst.title}系，点图鉴换宠"
+        g.strength < 0 -> g.alternative?.let { "我方被克制，图鉴换${g.journal.name(it.id)}" }
+            ?: "我方被克制，留意受到的伤害"
         g.strength > 0 -> "我方克制，每招多打 3 点，少受 1 点"
         else -> "轻击省能量，遇重击用反击"
     }
@@ -517,8 +535,10 @@ private fun PetTrailInfo(s: PetSession) {
         PetLabel(g.trail.route.goal)
     }
     if (!hidden && !cleared && reason == null && g.strength <= 0) {
-        val ally = PetRoster.all.firstOrNull { it.type == g.target.type.weakAgainst && g.journal.knows(it.id) }
-        if (ally != null) PetLabel("图鉴里换上${g.journal.name(ally.id)}，每招多打 3 点。")
+        g.alternative?.let { ally ->
+            val effect = if (ally.type == g.target.type.weakAgainst) "能克制对手" else "避开克制"
+            PetLabel("图鉴里换上${g.journal.name(ally.id)}，$effect。")
+        }
     }
     if (g.trail.biome > 0) PetLabel(g.trail.weather)
 }

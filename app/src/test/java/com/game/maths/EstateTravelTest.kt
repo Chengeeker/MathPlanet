@@ -22,6 +22,28 @@ class EstateTravelTest {
         assertEquals(a.wave, b.wave, .0001f)
     }
 
+    @Test fun customersSharingOneShopLeaveRoomForItsSignAndEachOther() {
+        for (count in 2..4) for (index in 0 until ESTATE_STOPS) {
+            val stack = EstateTravel(List(count) { index }, 0, 0, 0, 0, 4)
+            val shift = stack.shopShift(index, 0f)
+            for ((dx, dy) in listOf(48f to 51f, 66f to 90f, 187f to 136f)) {
+                val origin = EstateTravel.center(index, dx, dy)
+                // The shop canvas is inset by 1.5 dp on either side.
+                val shopRight = origin.x + (.45f - shift * .40f) * minOf(dx - 3f, dy)
+                val pawns = List(count) { stack.place(it, dx, dy, 0f) }
+                for ((i, pawn) in pawns.withIndex()) {
+                    assertTrue(pawn.offset.x - pawn.radius >= shopRight)
+                    assertTrue(pawn.offset.x + pawn.radius < origin.x + dx * .5f)
+                    assertTrue(pawn.offset.y + pawn.radius < origin.y + dy * .32f)
+                    for (j in 0 until i) {
+                        val other = pawns[j]
+                        assertTrue((pawn.offset - other.offset).getDistance() >= pawn.radius + other.radius)
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun noTeleportAtAnyCornerOrWhenJoiningOrLeavingAStack() {
         for (i in 0 until ESTATE_STOPS) for (count in 2..4) for (active in 0 until count) {
             val to = (i + 1) % ESTATE_STOPS

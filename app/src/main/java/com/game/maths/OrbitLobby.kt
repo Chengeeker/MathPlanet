@@ -70,7 +70,7 @@ internal fun OrbitKind.Emblem(modifier: Modifier) {
 }
 
 @Composable
-internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirector,
+internal fun OrbitMap(book: OrbitBook, model: OrbitController, settings: GameSettings, audio: AudioDirector,
                       onSettings: () -> Unit, back: () -> Unit) {
     val look = book.kind.look
     val stage = model.stage
@@ -193,7 +193,7 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
                                     .align(Alignment.CenterHorizontally).clip(look.cut)
                                     .border(2.dp, look.accent.copy(.7f), look.cut))
                             }
-                            StageDetails(book, stage, open, roomy)
+                            StageDetails(book, stage, settings, open, roomy)
                             if (roomy) StageReward(book.kind)
                         }
                         StartStage(model, book, open, audio, roomy)
@@ -204,7 +204,7 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, audio: AudioDirec
                 val detailsScroll = key(stage) { rememberScrollState() }
                 Column(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * .38f)
                     .orbitScroll(detailsScroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    StageDetails(book, stage, open)
+                    StageDetails(book, stage, settings, open)
                 }
                 StartStage(model, book, open, audio)
             }
@@ -224,11 +224,16 @@ private fun MapSwitch(text: String, chosen: Boolean, modifier: Modifier, roomy: 
 }
 
 @Composable
-private fun StageDetails(book: OrbitBook, stage: Int, open: Boolean, roomy: Boolean = false) {
+private fun StageDetails(book: OrbitBook, stage: Int, settings: GameSettings, open: Boolean, roomy: Boolean = false) {
     val level = book.stages[stage - 1]
+    val saved = remember(book, stage) {
+        if (stage in book.saves) runCatching { book.resume(stage) }.getOrNull() else null
+    }
+    val pending = saved?.pendingLabel(settings)
     if (book.recovered) Text("一份存档读取失败，已用可读的进度恢复。", color = boardLook.accent, fontSize = 13.sp)
-    Text(level.region + if (BuildConfig.UNLOCK_DEFENSE_CAMPAIGN) " · 开发版" else "",
-        color = boardLook.detail, fontSize = if (roomy) 16.sp else 12.sp, lineHeight = if (roomy) 22.sp else 17.sp)
+    val header = listOfNotNull(level.region, pending, "开发版".takeIf { BuildConfig.UNLOCK_DEFENSE_CAMPAIGN })
+    OrbitFit(header.joinToString(" · "), color = boardLook.detail, max = if (roomy) 16 else 12,
+        min = 9, weight = FontWeight.Normal)
     Text(level.name, color = boardLook.accent, fontWeight = FontWeight.Black,
         fontSize = if (roomy) 25.sp else 16.sp, lineHeight = if (roomy) 32.sp else 22.sp)
     PinyinText(level.goal, color = Color.White, fontSize = if (roomy) 18.sp else 13.sp,
@@ -239,9 +244,7 @@ private fun StageDetails(book: OrbitBook, stage: Int, open: Boolean, roomy: Bool
             color = boardLook.accent, fontSize = 13.sp)
     }
     if (stage in book.saves) {
-        val saved = remember(book, stage) { runCatching { book.resume(stage) }.getOrNull() }
-        Text(if (saved == null) "进度读取异常" else saved.game.status +
-            if (saved.pending != null) " · 有题待答" else "", color = boardLook.detail, fontSize = 13.sp, lineHeight = 18.sp)
+        Text(saved?.game?.status ?: "进度读取异常", color = boardLook.detail, fontSize = 13.sp, lineHeight = 18.sp)
     }
     book.best[stage]?.let { best ->
         Text("已通过 · 最好 ${best.score} ${best.unit}", color = boardLook.detail, fontSize = 13.sp, lineHeight = 18.sp)
@@ -265,13 +268,16 @@ private fun StageReward(kind: OrbitKind) {
 @Composable
 private fun StartStage(model: OrbitController, book: OrbitBook, open: Boolean, audio: AudioDirector,
                        roomy: Boolean = false) {
-    BoardButton(when {
-        !open -> "未解锁"
-        model.stage in book.saves -> "继续游戏"
-        model.stage in book.best -> "再玩一次"
-        else -> "开始挑战"
-    }, Modifier.fillMaxWidth().heightIn(min = if (roomy) 58.dp else 48.dp),
-        enabled = open) { audio.tap(); model.play() }
+    val stage = model.stage
+    key(stage) {
+        BoardButton(when {
+            !open -> "未解锁"
+            stage in book.saves -> "继续游戏"
+            stage in book.best -> "再玩一次"
+            else -> "开始挑战"
+        }, Modifier.fillMaxWidth().heightIn(min = if (roomy) 58.dp else 48.dp),
+            enabled = open) { audio.tap(); model.play(stage) }
+    }
 }
 
 @Composable

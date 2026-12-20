@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OrbitInteractionTest {
+    @Test fun numericDraftGuidanceNeverRejectsValidDecimalsOrSigns() {
+        for (value in listOf("", "0", "11", "2.", "−3", "2÷0.5", "1÷.2+0", "9÷−3", "12.5×2.3")) {
+            assertNull(value, orbitDraftHint(value))
+        }
+        for (value in listOf("1÷0", "2÷−0.00", "1÷.0+2", "4÷0×3")) {
+            assertEquals(value, "除数不能是 0", orbitDraftHint(value))
+        }
+        assertEquals("一个数只能有一个小数点", orbitDraftHint("2..3"))
+        assertEquals("一个数只能有一个小数点", orbitDraftHint(".2+.1.2"))
+        assertEquals("请补全算式", orbitDraftHint("2×"))
+        assertEquals("已到上限，请删减后再算", orbitDraftHint("1".repeat(31) + "+"))
+    }
+
     @Test fun launchMenusOnlyLimitEnlargedTextOnNarrowDevices() {
         assertEquals(.9f, adventureMenuScale(320, .9f), .001f)
         assertEquals(1f, adventureMenuScale(360, 1f), .001f)

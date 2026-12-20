@@ -162,6 +162,15 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
     Column(modifier.workbench()
         .padding(horizontal = if (wide) 14.dp else 6.dp, vertical = if (wide) 12.dp else 4.dp),
         verticalArrangement = Arrangement.spacedBy(if (wide) 9.dp else 3.dp)) {
+        // The last shot is still visible before the result dialog. A stopped
+        // battlefield here is not another preparation phase.
+        if (g.result != OrbitResult.PLAYING) {
+            Spacer(Modifier.weight(1f))
+            BeaconText(g.hint, if (g.result == OrbitResult.WON) StarGold else beaconWarning, large = true)
+            BeaconText("击退 ${battle.kills} 只 · 剩 ${battle.lives} 颗心", beaconPale)
+            Spacer(Modifier.weight(1f))
+            return@Column
+        }
         val credits = "晶石 ${battle.crystals}"
         if (tower != null) {
             key(tower.cell, g.sale) {
@@ -258,7 +267,7 @@ private fun BeaconCard(kind: BeaconKind, chosen: Boolean, affordable: Boolean, m
     val wide = LocalBeaconWide.current
     val edge = if (chosen) beaconCream else if (affordable) kind.tint else Color(0xFF9B88B7)
     val face = when {
-        chosen -> listOf(beaconCream, StarGold)
+        chosen && affordable -> listOf(beaconCream, StarGold)
         affordable -> listOf(Color(0xFF635384), beaconFrame)
         else -> listOf(Color(0xFF50476C), beaconInk)
     }
@@ -271,7 +280,7 @@ private fun BeaconCard(kind: BeaconKind, chosen: Boolean, affordable: Boolean, m
         .clickable(role = Role.Button, onClick = onTap).height(if (wide) 79.dp else 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.fillMaxWidth().weight(1f)) {
-            val accent = kind.tint
+            val accent = if (affordable) kind.tint else Color(0xFF8B82A0)
             val u = size.minDimension
             drawCircle(Brush.radialGradient(listOf(accent.copy(.52f), accent.copy(0f)), center, u * .65f),
                 radius = u * .65f)

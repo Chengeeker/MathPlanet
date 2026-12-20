@@ -103,12 +103,13 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
             WARD -> SiegeEffect.WARD
             else -> error("Unknown spell")
         }
-        sparks += SiegeSpark(effect, x, lane, ticks)
+        sparks += SiegeSpark(effect, x, lane, ticks).also { it.card = card }
         for (target in spellTargets(card, lane, x)) {
             if (card == WARD) {
                 target.ward = ticks + 80
             } else {
-                hurt(target, card.power)
+                // A gust travels toward the enemy gate. A fireball pushes away from its centre.
+                hurt(target, card.power, if (card == GUST) 0 else x)
                 if (card == GUST) {
                     val from = target.x
                     target.x = minOf(LENGTH - 20, target.x + if (target.card.boss) 75 else 196)
@@ -184,7 +185,7 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
         planNext()
     }
 
-    private fun hurt(unit: SiegeFighter, amount: Int, source: Int = 0) {
+    private fun hurt(unit: SiegeFighter, amount: Int, source: Int) {
         impactCount++
         var damage = amount
         if (unit.card == GUARD) damage -= 3
@@ -281,10 +282,14 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
 
     private fun impact(shot: SiegeShot) {
         val type = shot.card
-        val victim = if (shot.target == 0) null else units.firstOrNull { it.id == shot.target }
-        val end = victim?.x ?: shot.end
+        // The whole volley precedes sweep(). Keep the landing point for area damage,
+        // but do not award another hit or freeze an actor already down this tick.
+        val tracked = if (shot.target == 0) null else units.firstOrNull { it.id == shot.target }
+        val end = tracked?.x ?: shot.end
+        val victim = tracked?.takeIf { it.hp > 0 }
+        val hitsWall = shot.target == 0 && (if (shot.foe) home else rival) > 0
         val before = home + rival
-        if (shot.target == 0) {
+        if (hitsWall) {
             impactCount++
             if (shot.foe) home = maxOf(0, home - shot.damage)
             else rival = maxOf(0, rival - shot.damage)
@@ -296,8 +301,8 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
         val sweep = type == BLADE || type == ROLLER
         if (blast || sweep) {
             for (other in units) {
-                if (other.id == shot.target || other.lane != shot.lane || other.foe == shot.foe) continue
-                if (blast && abs(other.x - end) <= 133) hurt(other, shot.damage * 3 / 5, shot.from)
+                if (other.hp <= 0 || other.id == shot.target || other.lane != shot.lane || other.foe == shot.foe) continue
+                if (blast && abs(other.x - end) <= BLAST_RADIUS) hurt(other, shot.damage * 3 / 5, end)
                 if (sweep && !other.card.flying && abs(shot.from - other.x) <= checkNotNull(type).reach) {
                     hurt(other, shot.damage, shot.from)
                 }
@@ -309,9 +314,9 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
             sweep -> SiegeEffect.DUST
             else -> SiegeEffect.IMPACT
         }
-        if (victim != null || shot.target == 0 || sweep || blast) {
+        if (victim != null || hitsWall || sweep || blast) {
             sparks += SiegeSpark(effect, end, shot.lane, ticks).also {
-                it.targetId = shot.target
+                if (victim != null || hitsWall) it.targetId = shot.target
                 it.sourceX = shot.from
                 it.card = type
                 it.wallLoss = before - (home + rival)
@@ -429,6 +434,7 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
         const val LENGTH = 1200
         const val SIDE_CAP = 18
         const val TOWER_RANGE = 312
+        const val BLAST_RADIUS = 133
         val BRIDGE = 435..765
     }
 }

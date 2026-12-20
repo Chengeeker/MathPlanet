@@ -62,12 +62,23 @@ internal class TribeGame(
     val gainFlag get() = minOf(harvest, FLAGS - flags - assigned)
     val committed get() = used + assigned
     val overBudget get() = committed > voyage.thrifty
-    // At least one squad must still visit every untouched coast, even where
-    // buildings could defeat the opponent. Reserve those flags before adding extras.
-    val minimumFlags get() = committed + enemies.indices.count { hp(it) > 0 && formation[it].isEmpty() } +
-        voyage.waves.drop(waveIndex + 1).sumOf { it.busiest }
+    // Even with max ranks and support, some coasts require two squads. Reserve
+    // those flags too, without assuming a particular build for the later islands.
+    private fun required(w: TribeWave, row: Int, hp: Int): Int {
+        if (hp == 0) return 0
+        val counter = requireNotNull(w.targets[row]).foe.counter
+        val bestFirst = basePower(counter, TribeIsland.MAX_RANK, true, w.defending, 0, null)
+        return if (hp > TribeIsland.SUPPORT + bestFirst) 2 else 1
+    }
+    private val reserves = voyage.waves.map { w ->
+        w.targets.indices.sumOf { required(w, it, w.targets[it]?.hp ?: 0) }
+    }
+    private fun required(row: Int) = required(wave, row, hp(row))
+    private val unavoidable get() = used + (waveIndex + 1 until reserves.size).sumOf { reserves[it] } +
+        enemies.indices.sumOf { required(it) }
+    val minimumFlags get() = unavoidable + enemies.indices.sumOf { (formation[it].size - required(it)).coerceAtLeast(0) }
     fun nextExceedsBudget(row: Int) = needsSquad(row) &&
-        minimumFlags + (if (formation[row].isEmpty()) 0 else 1) > voyage.thrifty
+        minimumFlags + (if (formation[row].size < required(row)) 0 else 1) > voyage.thrifty
     override val status get() = "木 ${stock.wood} 石 ${stock.stone} 旗 $flags"
     override val reward: String? get() = when {
         !ready || page == TribePage.REPORT -> null
@@ -76,6 +87,7 @@ internal class TribeGame(
         else -> null
     }
     override val idleLabel get() = when {
+        result != OrbitResult.PLAYING -> "已结算"
         running -> "交战中"
         decision == TribeDecision.MOVE -> "正在移动"
         decision != null -> "等待确认"
@@ -145,15 +157,15 @@ internal class TribeGame(
         notice = ""
     }
 
-    fun construct(type: TribeBuilding) {
-        if (!onIsland || recipe != type || !island.build(cell, type)) return
+    fun construct(type: TribeBuilding, plot: Int = cell) {
+        if (!onIsland || plot != cell || recipe != type || !island.build(cell, type)) return
         cues.emit(GameCue.BUILD)
         recipe = null
         notice = "${type.title}建好了"
     }
 
-    fun improve(current: TribeSite) {
-        if (!onIsland || island.site(cell) != current || !island.upgrade(cell)) return
+    fun improve(current: TribeSite, plot: Int = cell) {
+        if (!onIsland || plot != cell || island.site(cell) != current || !island.upgrade(cell)) return
         cues.emit(GameCue.BUILD)
         notice = "${current.type.title}升到 ${current.level + 1} 级"
     }
@@ -209,6 +221,20 @@ internal class TribeGame(
     fun needsSquad(row: Int) = planning && canSail && row == lane && hp(row) > 0 &&
         formation[row].size < SQUADS && !covered(row)
 
+    val canReplace get() = planning && canSail && formation[lane].isNotEmpty() && !covered(lane) &&
+        support(lane) + power(lane, 0, requireNotNull(enemy(lane)).counter) >= hp(lane)
+
+    val orderAdvice: String get() = when {
+        !canSail -> "回家园建箭塔"
+        hearts == HEARTS && unavoidable > voyage.thrifty -> "最多二星"
+        hearts == HEARTS && minimumFlags > voyage.thrifty -> "超标·可撤"
+        canReplace -> "撤回换${requireNotNull(enemy(lane)).counter.title}"
+        hearts == HEARTS && nextExceedsBudget(lane) -> "再派超标"
+        needsSquad(lane) && flags == 0 -> "先答题拿旗"
+        formation[lane].isEmpty() -> "点兵种派兵"
+        else -> "点兵撤回"
+    }
+
     fun add(row: Int, unit: TribeUnit) {
         if (!needsSquad(row) || flags == 0) return
         flags--
@@ -237,17 +263,21 @@ internal class TribeGame(
         }
     }
 
-    fun power(row: Int, index: Int, unit: TribeUnit): Int {
-        val counter = enemy(row)?.counter == unit
+    private fun basePower(
+        unit: TribeUnit, rank: Int, counter: Boolean, defending: Boolean, index: Int, previous: TribeUnit?
+    ): Int {
         val talent = when (unit) {
             TribeUnit.SHIELD -> index == 0
-            TribeUnit.ARCHER -> index > 0 && formation[row].getOrNull(index - 1) == TribeUnit.SHIELD
-            TribeUnit.RAM -> !wave.defending
-            TribeUnit.RIDER -> wave.defending
+            TribeUnit.ARCHER -> index > 0 && previous == TribeUnit.SHIELD
+            TribeUnit.RAM -> !defending
+            TribeUnit.RIDER -> defending
         }
-        return 2 + island.rank(unit) + (if (counter) 4 else 0) + (if (talent) 2 else 0) +
-            combo(row, index, unit)
+        return 2 + rank + (if (counter) 4 else 0) + (if (talent) 2 else 0)
     }
+
+    fun power(row: Int, index: Int, unit: TribeUnit) =
+        basePower(unit, island.rank(unit), enemy(row)?.counter == unit, wave.defending,
+            index, formation[row].getOrNull(index - 1)) + combo(row, index, unit)
 
     fun support(row: Int) = enemy(row)?.let { island.support(row, it, wave.defending) } ?: 0
     fun strength(row: Int, count: Int = SQUADS): Int {

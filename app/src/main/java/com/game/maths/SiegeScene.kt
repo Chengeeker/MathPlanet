@@ -1,6 +1,7 @@
 package com.game.maths
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import com.game.maths.SiegeCard.*
 import kotlin.math.abs
@@ -22,6 +23,23 @@ internal class RoadLayout(val size: Size) {
     fun point(value: Int, lane: Int) = Offset(x(value), roadY(lane))
     fun x(value: Float) = margin + tile * value / 200f
     fun endpoint(foe: Boolean) = if (foe) SiegeBattle.LENGTH else 0
+
+    /** The card radius is horizontal distance along one lane, independent of sprite scale. */
+    fun area(event: SiegeSpark): Rect? {
+        val radius = when (event.effect) {
+            SiegeEffect.BLAST -> when (event.card) {
+                MORTAR, FLAGSHIP -> SiegeBattle.BLAST_RADIUS
+                METEOR -> METEOR.reach
+                else -> return null // A restored, already-resolved flash has no card identity.
+            }
+            SiegeEffect.GUST -> GUST.reach
+            SiegeEffect.WARD -> WARD.reach
+            else -> return null
+        }
+        val cy = roadY(event.lane)
+        return Rect(x(maxOf(0, event.x - radius)), cy - road * .41f,
+            x(minOf(SiegeBattle.LENGTH, event.x + radius)), cy + road * .41f)
+    }
 }
 
 internal class SiegeFrame(
@@ -249,7 +267,10 @@ internal class SiegeScene(val frame: SiegeFrame, val g: RoadLayout) {
                 launch + Offset(0f, shot.launchRow * g.diameter) + offset
             }
         }
-        val end = figure(shot.target)?.contactFrom(start) ?: g.point(shot.end, shot.lane)
+        // A departing body is kept for its dust animation only. Once the target
+        // is gone, area attacks resolve at the original landing point.
+        val end = figures.firstOrNull { it.actor.id == shot.target }?.contactFrom(start)
+            ?: g.point(shot.end, shot.lane)
         val f = (frame.tick - shot.born + progress) / (shot.due - shot.born)
         return siegeArc(start, end, f, lift(shot.card, start, end))
     }

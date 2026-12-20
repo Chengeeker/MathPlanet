@@ -186,6 +186,38 @@ class ChessGameTest {
         assertEquals(2, game.coins)
     }
 
+    @Test fun fullArmyDistinguishesAMissingSlotFromCoinsAndShowsTheOfferedRank() {
+        val game = ChessGame(1, 17)
+        repeat(2) { game.earn() }
+        for ((slot, shelf) in listOf(0, 0, 1).withIndex()) {
+            game.select(shelf)
+            game.tap(slot)
+        }
+        assertEquals(game.capacity, game.deployed)
+        assertEquals(0, game.coins)
+        game.select(1)
+        assertEquals(SQUIRREL, game.selected)
+        assertFalse(game.hint.contains("答题"))
+        assertTrue(game.hint.contains("满员"))
+        assertTrue(game.hint.contains(BEAR.label))
+        val party = game.party
+        repeat(4) { game.tap(3) }
+        val restored = copy(game)
+        assertEquals(party, restored.party)
+        assertEquals(game.hint, restored.hint)
+        assertEquals(0, restored.coins)
+        restored.select(0)
+        val offer = restored.offer(BEAR)
+        assertEquals(ChessPiece(BEAR, 2), offer)
+        assertTrue(restored.hint.contains("答题"))
+        restored.earn()
+        assertEquals(listOf(0, 1), restored.party.indices.filter(restored::canPlace))
+        restored.tap(1)
+        assertEquals(offer, restored.party[1])
+        assertEquals(1, restored.coins)
+        assertEquals(2, restored.deployed)
+    }
+
     @Test fun promotionWorksAtCapacityOnlyOnTheChosenCopy() {
         val game = ChessGame(1, 35)
         repeat(7) { game.earn() }
@@ -300,6 +332,10 @@ class ChessGameTest {
         rescued.deploy()
         rescued.finishWave()
         assertEquals(OrbitResult.LOST, rescued.result)
+        assertEquals(1, rescued.wave)
+        assertEquals("本局结束", rescued.idleLabel)
+        assertFalse(rescued.choosing)
+        assertNull(rescued.reward)
         val settled = rescued.bytes()
         rescued.earn()
         rescued.deploy()
@@ -372,6 +408,7 @@ class ChessGameTest {
         assertTrue(replay.choosing)
         assertFalse(replay.ready)
         assertEquals(2, replay.wave)
+        assertTrue(replay.hint.contains("守住第 1 轮"))
         val next = copy(replay)
         val picked = next.prizes.first()
         next.equip(picked)
@@ -404,6 +441,19 @@ class ChessGameTest {
         val mirror = arena(mapOf(3 to CRAB), mapOf(3 to CRAB))
         assertEquals(4, mirror.rounds.first().strikes.size)
         assertEquals(40, mirror.rounds.first().after[3])
+    }
+
+    @Test fun fullHealthAndOverlappingHealsCannotShieldTheNextHit() {
+        val fight = arena(mapOf(0 to DEER, 1 to BEAR, 2 to DEER), mapOf(1 to SQUIRREL),
+            ChessGround.BROOK, setOf(ChessCharm.DEW))
+        val first = fight.rounds.first()
+        assertTrue(first.strikes.none { it.healing })
+        assertEquals(fight.health[1] - 8, first.after[1])
+        // Two healers, the brook and the flask all see the same 8 HP deficit.
+        // The squirrel's two new hits (12-4 and 6-4) must still land.
+        val second = fight.rounds[1]
+        assertEquals(8, second.strikes.filter { it.healing && it.to == 1 }.sumOf { it.amount })
+        assertEquals(fight.health[1] - 10, second.after[1])
     }
 
     @Test fun bondsEquipmentHealingAndSpecialFieldsAffectActualDamage() {
@@ -487,6 +537,13 @@ class ChessGameTest {
         for (stage in 1..ChessWorld.stages.size) {
             val outcomes = (1L..16L).map { seed -> play(stage, seed) }
             val wins = outcomes.count { it.first.result == OrbitResult.WON }
+            for ((game, _) in outcomes) {
+                assertTrue(game.wave in 1..game.route.waves.size)
+                if (game.result == OrbitResult.WON) assertEquals(game.route.waves.size, game.wave)
+                assertEquals("本局结束", game.idleLabel)
+                assertFalse(game.choosing)
+                assertNull(game.reward)
+            }
             println("chess stage $stage: $wins/16 clear, " +
                 "${outcomes.count { it.first.rescued }} used shield, answers=${outcomes.sumOf { it.second } / 16.0}")
             assertTrue("No public path for stage $stage", wins > 0)

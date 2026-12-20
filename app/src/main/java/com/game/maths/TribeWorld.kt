@@ -332,7 +332,7 @@ private fun TribePanel(s: TribeSession, modifier: Modifier, roomy: Boolean = fal
                     else -> TribeOrders(s)
                 }
             }
-            if (roomy) {
+            if (roomy && g.result == OrbitResult.PLAYING) {
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                     if (maxWidth >= 264.dp && maxHeight >= 116.dp) {
                         val tall = maxHeight >= 165.dp
@@ -590,7 +590,7 @@ private fun TribeLots(s: TribeSession) {
 /** Derive the suggested action from the actual island. A replay can have
  * timber, stone and buildings in stock but no flags for this voyage. */
 internal enum class TribeHomeStep(val button: String, val hint: String) {
-    GATHER("答题采集", "答对 1 题，备好建塔的木石。"),
+    GATHER("答题采集", "答对 1 题，攒够木石。"),
     NORTH("在北岸建箭塔", "选好位置，再点「建造」。"),
     FLAG("答题拿旗", "派盾卫需要 1 面旗。"),
     PLAN("去布阵", "选盾卫守北岸。")
@@ -663,7 +663,7 @@ private fun TribeBuildActions(s: TribeSession) {
                     }
                 }
             }
-            TribeText("点加号选建筑，点建筑可升级。\n造好的建筑会一直保留。")
+            TribeText("点加号建造，点建筑升级。\n造好的建筑会一直保留。")
             TribeBuildMeter(island)
             OrbitFit("上限 · 木石各${TribeIsland.STORE}，令旗和小队共${TribeGame.FLAGS}",
                 color = SpaceInk, max = 13, min = 11, weight = FontWeight.Medium)
@@ -680,7 +680,7 @@ private fun TribeBuildActions(s: TribeSession) {
                         val price = structure.price
                         TribeTile(Modifier.weight(1f), structure.title, if (found) "去查看" else "木${price.wood} 石${price.stone}",
                             icon = { tribeBuilding(TribeSite(structure, 1), center, size.minDimension) }) {
-                            s.change { if (found) locate(structure) else preview(structure) }
+                            s.change { if (cell == index) { if (found) locate(structure) else preview(structure) } }
                         }
                     }
                 }
@@ -690,7 +690,7 @@ private fun TribeBuildActions(s: TribeSession) {
         site == null && type != null -> {
             TribeText("$coast · 待建${type.title}", true)
             TribeText(type.effect(1, g.harvest))
-            TribePurchase(s, "建造", type.price) { construct(type) }
+            TribePurchase(s, "建造", type.price) { construct(type, index) }
             TribeCommand("重选建筑", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }
             TribeText(g.incomeLine)
         }
@@ -704,7 +704,9 @@ private fun TribeBuildActions(s: TribeSession) {
             TribeText("回收${site.type.title}吗？", true)
             TribeText("返还 ${refund.label}。" + if (refund != site.refund) "超出仓库容量的部分会丢失。" else "")
             TribeCommand("保留建筑", Modifier.fillMaxWidth()) { s.change { cancel() } }
-            TribeCommand("确认回收", Modifier.fillMaxWidth(), primary = false) { s.change { confirmRecycle() } }
+            TribeCommand("确认回收", Modifier.fillMaxWidth(), primary = false) {
+                s.change { if (cell == index) confirmRecycle() }
+            }
         }
         site != null -> {
             val reason = island.upgradeReason(index)
@@ -714,7 +716,7 @@ private fun TribeBuildActions(s: TribeSession) {
             when {
                 reason == null -> {
                     TribeText("升级后 · ${site.type.effect(site.level + 1, g.harvest)}")
-                    TribePurchase(s, "升到 ${site.level + 1} 级", site.cost, primary = step == null) { improve(site) }
+                    TribePurchase(s, "升到 ${site.level + 1} 级", site.cost, primary = step == null) { improve(site, index) }
                 }
                 site.type != TribeBuilding.HALL && site.level < 3 ->
                     TribeCommand("前往大本营", Modifier.fillMaxWidth(), primary = step == null, subtitle = reason) {
@@ -732,8 +734,8 @@ private fun TribeBuildActions(s: TribeSession) {
             }
             if (site.type != TribeBuilding.HALL) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    TribeCommand("移动", Modifier.weight(1f), primary = false) { s.change { rearrange(false) } }
-                    TribeCommand("回收", Modifier.weight(1f), primary = false) { s.change { rearrange(true) } }
+                    TribeCommand("移动", Modifier.weight(1f), primary = false) { s.change { if (cell == index) rearrange(false) } }
+                    TribeCommand("回收", Modifier.weight(1f), primary = false) { s.change { if (cell == index) rearrange(true) } }
                 }
             }
             TribeCommand("收起详情", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }

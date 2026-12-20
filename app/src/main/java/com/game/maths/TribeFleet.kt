@@ -294,6 +294,9 @@ internal fun TribeOrders(s: TribeSession) {
                 g.firing == 0 -> "建筑支援"
                 else -> "第 ${g.firing} 队出击"
             })
+            if (g.result != OrbitResult.PLAYING) {
+                TribeText("耐久 ${g.hearts}/${TribeGame.HEARTS} · 共用 ${g.used} 旗")
+            }
             for (row in TribeCoast.entries.indices) {
                 if (g.hp(row) == 0) continue
                 val remaining = g.visibleHp(row)
@@ -326,11 +329,10 @@ private fun TribePlanOrders(s: TribeSession) {
     val gap = (g.hp(row) - g.strength(row)).coerceAtLeast(0)
     val next = g.nextRow
     val navigate = ready && next != null
-    val over = g.overBudget
     val budget = g.voyage.thrifty
     val short = g.minimumFlags > budget
     val tooMany = g.nextExceedsBudget(row)
-    val replace = open && enrolled > 0 && g.support(row) + g.power(row, 0, foe.counter) >= g.hp(row)
+    val replace = g.canReplace
     val risk = g.atRisk.isNotEmpty()
     val boost = g.combo(row, enrolled, foe.counter)
     val headline = when {
@@ -342,18 +344,9 @@ private fun TribePlanOrders(s: TribeSession) {
     }
     TribeFieldScale {
         OrbitFit("${coast.title}·${foe.title} $headline", color = SpaceInk, max = 16, min = 11)
-        val warning = when {
-            !g.canSail -> "回家园建箭塔"
-            g.hearts < TribeGame.HEARTS -> "耐久 ${g.hearts}/3 · 点兵撤回"
-            over -> if (g.used > budget) "已超标" else "超标·可撤"
-            short -> "三星用旗超额"
-            tooMany -> "再派超标"
-            enrolled == 0 && g.flags == 0 -> "先答题拿旗"
-            enrolled == 0 -> "点兵种派兵"
-            else -> "点兵撤回"
-        }
-        val limit = if (g.hearts == TribeGame.HEARTS) "三星 ${g.committed}/$budget 旗 · " else ""
-        OrbitFit(limit + warning, color = if (g.hearts == TribeGame.HEARTS && (short || tooMany))
+        val limit = if (g.hearts == TribeGame.HEARTS) "三星 ${g.committed}/$budget 旗 · "
+            else "耐久 ${g.hearts}/${TribeGame.HEARTS} · "
+        OrbitFit(limit + g.orderAdvice, color = if (g.hearts == TribeGame.HEARTS && (short || tooMany))
             Color(0xFF9B3024) else SpaceInk, max = 13, min = 10)
         if (g.canSail) {
             // Keep the launch button below the card grid even when the final squad
@@ -419,14 +412,14 @@ private fun TribePlanOrders(s: TribeSession) {
     if (open) {
         TribeText(when {
             replace -> "撤回本路小队，只派${foe.counter.title}就够了。"
-            boost > 0 -> "${foe.counter.title}接力克制，再加 3 战力。"
             g.flags == 0 -> "先答题得旗，再点兵种。"
+            boost > 0 -> "${foe.counter.title}接力克制，再加 3 战力。"
             else -> "每队用 1 旗，${foe.counter.title}克制${foe.title}。"
         })
     }
     TribeText("${g.phase} · 耐久 ${g.hearts}/${TribeGame.HEARTS}")
-    if (short && !over && g.hearts == TribeGame.HEARTS) {
-        TribeText("给每条未布阵的海岸留 1 旗后，至少要 ${g.minimumFlags} 旗。可先撤回换兵。")
+    if (short && g.hearts == TribeGame.HEARTS) {
+        TribeText("按当前布阵，算上后面的对手，全程至少要 ${g.minimumFlags} 旗。")
     }
     TribeText("本路建筑支援 ${g.support(row)}/${TribeIsland.SUPPORT}。点已派小队收回令旗，出发后不能撤回。")
     if (!ready && g.island.rank(foe.counter) < TribeIsland.MAX_RANK) {

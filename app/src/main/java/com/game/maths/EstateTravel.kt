@@ -31,11 +31,12 @@ internal class EstateTravel(
 
     fun movesShop(index: Int) = walking && (index == from || index == to)
 
-    /** When a single customer stops at a shop, leave room for the awning and sign. */
+    /** The left-hand shop remains identifiable when the owner and a visitor
+     * stop together. Both the storefront and the customers move to make room. */
     fun shopShift(index: Int, t: Float): Float {
-        val a = if (positions.count { it == index } == 1) 1f else 0f
+        val a = shiftFor(positions.count { it == index })
         if (!movesShop(index)) return a
-        val b = if (next.count { it == index } == 1) 1f else 0f
+        val b = shiftFor(next.count { it == index })
         return a + (b - a) * estateEase(t, 0f, 1f)
     }
 
@@ -74,6 +75,12 @@ internal class EstateTravel(
     }
 
     companion object {
+        private fun shiftFor(count: Int) = when (count) {
+            0 -> 0f
+            1 -> 1f
+            else -> 1.5f
+        }
+
         fun center(index: Int, dx: Float, dy: Float) =
             estateRing[index].let { Offset((it.x + .50f) * dx, (it.y + .37f) * dy) }
 
@@ -91,9 +98,13 @@ internal class EstateTravel(
                 if (j < i) slot++
             }
             if (count == 1) return EstatePlace(Offset(.178f, 0f), .295f)
-            val x = if (slot % 2 == 0) -.214f else .214f
-            val y = if (count <= 2) 0f else if (slot < 2) -.157f else .157f
-            return EstatePlace(Offset(x, y), if (count == 2) .236f else .179f)
+            val x = when {
+                count == 3 && slot == 2 -> .163f
+                slot % 2 == 0 -> .012f
+                else -> .314f
+            }
+            val y = if (count == 2) 0f else if (slot < 2) -.154f else .154f
+            return EstatePlace(Offset(x, y), .15f)
         }
     }
 }

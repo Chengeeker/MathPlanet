@@ -69,11 +69,14 @@ private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
     val order = game.next
     val wait = siegeSeconds(order.at - game.battle.ticks)
     val forecast = when {
+        game.result == OrbitResult.WON -> "攻城胜利"
+        game.result == OrbitResult.LOST -> "防守失利"
+        game.result == OrbitResult.DRAW -> "双方平局"
         order.at >= game.route.seconds * 20 -> "最后一波 · 不再增援"
         !game.started -> "来敌 · ${siegeRoad(order.lane)}${order.card.title}"
         else -> "${siegeRoad(order.lane)}来敌 · ${wait}秒后${order.card.title}"
     }
-    val imminent = game.started && wait <= 3
+    val imminent = game.running && order.at < game.route.seconds * 20 && wait <= 3
     val info = game.hint
     val supply = game.supply
     val home = game.battle.home
@@ -155,7 +158,7 @@ private fun SiegeHp(
 
 @Composable
 private fun SiegeBrief(game: SiegeGame, selected: SiegeCard?, ticks: Int, modifier: Modifier) {
-    val order = game.next.takeIf { it.at in ticks until game.route.seconds * 20 }
+    val order = game.next.takeIf { game.result == OrbitResult.PLAYING && it.at in ticks until game.route.seconds * 20 }
     val card = selected ?: order?.card
     val title = when {
         selected != null -> "我方 · ${selected.title} · ${selected.summary}"
@@ -243,7 +246,7 @@ private fun SiegeCost(card: SiegeCard, modifier: Modifier, large: Boolean, compa
 private fun DrawScope.drawSiegeFrame(active: Boolean, ready: Boolean) {
     val metal = when { active -> siegeCream; ready -> Color(0xFFF6C069); else -> Color(0xFF94A5C2) }
     val paper = when {
-        active -> listOf(Color(0xFFFFF6BB), StarGold, Color(0xFFEBA93F))
+        active && ready -> listOf(Color(0xFFFFF6BB), StarGold, Color(0xFFEBA93F))
         ready -> listOf(Color(0xFFFFF7D9), Color(0xFFFFEDBE), Color(0xFFE7BB7A))
         else -> listOf(Color(0xFF47557A), Color(0xFF344467), Color(0xFF243358))
     }
@@ -251,7 +254,7 @@ private fun DrawScope.drawSiegeFrame(active: Boolean, ready: Boolean) {
     val rim = minOf(2.5f * density, size.minDimension * .028f)
     val corner = CornerRadius(10f * density)
     val offset = Offset(rim * 1.45f, rim * 1.45f)
-    drawRoundRect(if (ready || active) Color(0xFF925428) else shieldEdge, offset,
+    drawRoundRect(if (ready) Color(0xFF925428) else shieldEdge, offset,
         Size(size.width - 2 * offset.x, size.height - 2 * offset.y), corner, style = Stroke(rim))
     for (y in listOf(rim * 2.7f, size.height - rim * 2.7f)) {
         val point = Offset(size.width - rim * 3.5f, y)
@@ -265,7 +268,7 @@ private fun SiegeHandCard(
     card: SiegeCard, remaining: Int, active: Boolean, ready: Boolean,
     modifier: Modifier, action: () -> Unit
 ) {
-    val fg = if (active || ready) shieldEdge else Color(0xFFECF1FF)
+    val fg = if (ready) shieldEdge else Color(0xFFECF1FF)
     val rim = when { active -> siegeCream; ready -> StarGold; else -> Color(0xFF8FA2C9) }
     BoxWithConstraints(modifier.clip(siegeTile).drawBehind { drawSiegeFrame(active, ready) }
         .border(if (active) 2.dp else 1.dp, rim, siegeTile)
@@ -284,7 +287,7 @@ private fun SiegeHandCard(
                         else -> Color(0xFF649BD4)
                     }
                     drawCircle(shieldEdge, u * .47f)
-                    drawCircle(if (active || ready) glass else Color(0xFF5D7094), u * .43f)
+                    drawCircle(if (ready) glass else Color(0xFF5D7094), u * .43f)
                     drawCircle(Color.White.copy(.25f), u * .33f, center - Offset(.045f, .04f) * u)
                     drawSiegeCard(card, center, u * .94f,
                         action = if (active && card != SiegeCard.BOW) .72f else 0f,

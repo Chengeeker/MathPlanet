@@ -61,6 +61,31 @@ class ChessMotionTest {
         }
     }
 
+    @Test fun aRearHitDoesNotSteerACrabsOwnChargeOrLaunchItsReflectionsEarly() {
+        val fight = ChessFight(List(12) {
+            when (it) {
+                2 -> ChessPiece(SQUIRREL)
+                3 -> ChessPiece(BEAR)
+                9 -> ChessPiece(CRAB)
+                else -> null
+            }
+        }, ChessGround.MEADOW, emptySet())
+        for ((index, beat) in fight.rounds.take(2).withIndex()) {
+            val exchange = ChessExchange(fight, beat)
+            val crab = beat.strikes.filter { it.from == 9 }
+            assertTrue(crab.first().reflected)
+            assertEquals(2 + index, crab.count { it.reflected }) // two nuts on the second beat
+            assertTrue(crab.filter { it.reflected }.all { it.amount == 5 && !it.attack })
+            assertEquals(3, crab.single { it.attack }.to)
+            assertTrue(exchange.touches(9, 3))
+            assertTrue(exchange.touches(3, 9))
+            assertFalse(exchange.touches(9, 2))
+            assertTrue(exchange.reflected[2] && exchange.reflected[3])
+            assertEquals(5 * (index + 1), beat.before[2] - beat.after[2])
+            assertEquals(11, beat.before[3] - beat.after[3]) // reflected 5 plus 10 minus bear armour 4
+        }
+    }
+
     @Test fun acornLeavesThePaintedHandOnBothSidesAndReloadsAfterContact() {
         val fight = duel(SQUIRREL, SQUIRREL)
         val exchange = ChessExchange(fight, fight.rounds[1])

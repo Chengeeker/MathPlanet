@@ -110,7 +110,7 @@ internal fun OrbitScreen(
                             fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.Center))
                     }
                     book == null -> RecoveryPanel(model, kind, audio, back)
-                    run == null -> OrbitMap(book, model, audio, onSettings, back)
+                    run == null -> OrbitMap(book, model, settings, audio, onSettings, back)
                     else -> key(run) {
                         OrbitPlay(run, kind, settings, model, audio, finishing, finish) { finalHit = true }
                     }
@@ -126,7 +126,7 @@ internal fun OrbitScreen(
                 if (model.sheet == OrbitSheet.QUESTION && run != null) {
                     OrbitQuestion(model, run, settings, audio, back, taps)
                 } else {
-                    OrbitDialog(model, book, run, audio, onSettings, back, taps)
+                    OrbitDialog(model, book, run, settings, audio, onSettings, back, taps)
                 }
             }
         }
@@ -167,7 +167,7 @@ private fun OrbitPlay(
     val game = run.game
     val status = game.status
     val label = game.reward
-    val waiting = run.pending != null && label != null
+    val pending = remember(run.pending, settings) { run.pendingLabel(settings) }
     val paused = !finishing && (model.sheet != OrbitSheet.NONE || !model.foreground || model.saving)
     val quiet = paused || game.holdingFrame
     DisposableEffect(run, audio, quiet) {
@@ -228,7 +228,7 @@ private fun OrbitPlay(
                 BoardButton("暂停", barButton, primary = false) { audio.tap(); model.pause() }
                 BoxWithConstraints(Modifier.weight(1f)) {
                     val stage = kind.world.stages[game.stage - 1]
-                    val name = if (waiting) "有题待答 · ${stage.name}" else stage.name
+                    val name = if (pending != null && label != null) "$pending · ${stage.name}" else stage.name
                     val large = LocalDensity.current.fontScale > 1.5f
                     if (roomy && maxWidth >= (if (large) 660.dp else 520.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -268,7 +268,7 @@ private fun OrbitPlay(
 
 @Composable
 private fun OrbitDialog(
-    model: OrbitController, book: OrbitBook, run: OrbitSession?, audio: AudioDirector,
+    model: OrbitController, book: OrbitBook, run: OrbitSession?, settings: GameSettings, audio: AudioDirector,
     onSettings: () -> Unit, back: () -> Unit, taps: OrbitTapGuard
 ) {
     val stage = book.stages[model.stage - 1]
@@ -333,7 +333,7 @@ private fun OrbitDialog(
                     }
                     OrbitSheet.PAUSE -> {
                         Hint(stage.goal)
-                        if (run != null) RoundStats(run)
+                        if (run != null) RoundStats(run, settings)
                     }
                     OrbitSheet.RESTART, OrbitSheet.SWITCH, OrbitSheet.BAD_SAVE -> {
                         val previous = book.displacedBy(model.stage)?.let { book.stages[it - 1].name } ?: stage.name
@@ -346,7 +346,7 @@ private fun OrbitDialog(
                     }
                     OrbitSheet.RESULT -> if (game != null && run != null) {
                         Hint(game.summary)
-                        RoundStats(run)
+                        RoundStats(run, settings)
                     }
                     OrbitSheet.NO_MATH -> Hint("当前范围内没有生成合适的算式。试试扩大数字范围或减少数字个数，回来接着玩。")
                     OrbitSheet.WRITE_FAILED -> Hint("这局仍在内存中。请检查设备剩余空间后重试，关闭应用可能丢失最近的进度。")
@@ -440,7 +440,7 @@ private fun Hint(text: String) {
 }
 
 @Composable
-private fun RoundStats(run: OrbitSession) {
+private fun RoundStats(run: OrbitSession, settings: GameSettings) {
     val game = run.game
     FlowRow(Modifier.fillMaxWidth().background(boardLook.base, boardLook.cut).padding(10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
@@ -452,8 +452,8 @@ private fun RoundStats(run: OrbitSession) {
         }
         if (title.isNotBlank()) Text(title, color = boardLook.accent, fontSize = 14.sp, fontWeight = FontWeight.Black)
         Text("答对 ${run.answered} 题 · 一次答对 ${run.firstTry} 题", color = Color.White, fontSize = 14.sp)
-        if (game.result == OrbitResult.PLAYING && run.pending != null) {
-            Text("有题待答", color = boardLook.detail, fontSize = 14.sp)
+        if (game.result == OrbitResult.PLAYING) {
+            run.pendingLabel(settings)?.let { Text(it, color = boardLook.detail, fontSize = 14.sp) }
         }
     }
 }

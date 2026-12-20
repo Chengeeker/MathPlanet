@@ -138,7 +138,7 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
     var details by remember(game) { mutableStateOf<ChessPiece?>(null) }
     var sellSlot by remember(game) { mutableIntStateOf(-1) }
     fun open(piece: ChessPiece?) {
-        if (!game.running && !controls.paused) {
+        if (game.result == OrbitResult.PLAYING && !game.running && !controls.paused) {
             controls.audio.tap()
             details = piece
             showBook = true
@@ -234,7 +234,7 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GardenButton("保留", Modifier.weight(1f)) { controls.audio.tap(); sellSlot = -1 }
                 GardenButton("确认送回", Modifier.weight(1f), primary = false, enabled = game.canSell) {
-                    controls.change { game.sell(expected) }
+                    if (sellSlot == expected && game.focused === sale) controls.change { game.sell(expected) }
                     sellSlot = -1
                 }
             }
@@ -267,10 +267,13 @@ private fun ChessBar(
             }
             friend != null || purchase != null -> {
                 BoardButton("能力", primary = false) {
-                    inspect(friend ?: purchase?.let { ChessPiece(it) })
+                    inspect(friend ?: purchase?.let(game::offer))
                 }
                 if (friend != null && game.canSell) {
-                    BoardButton("送回 +${friend.resale} 金币", Modifier.weight(1f), primary = false, onClick = onSale)
+                    val slot = game.origin
+                    BoardButton("送回 +${friend.resale} 金币", Modifier.weight(1f), primary = false) {
+                        if (game.origin == slot && game.focused === friend && game.canSell) onSale()
+                    }
                 } else {
                     ChessLabel(if (friend != null) "保留最后一只" else "余额 ${game.coins} 金币",
                         StarGold, Modifier.weight(1f), lines = 2, centered = true)
@@ -318,13 +321,17 @@ private fun ChessShop(game: ChessGame, controls: OrbitControls, button: ChessBut
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         shelves.forEachIndexed { index, beast ->
             val active = game.stock == index
-            val canPay = game.coins >= beast.cost
-            val rank = game.promotion(beast)
+            val piece = game.offer(beast)
+            val rank = piece.stars
+            val full = rank == 1 && game.deployed >= game.capacity
+            val canPay = !full && game.coins >= beast.cost
             val tone = if (canPay || active) cocoa else Color(0xFF675044)
             val muted = beast.healingBlocked(game.ground)
             val subtitle = when {
+                full -> if (active) "✓ 已满员" else "本轮已满"
+                rank > 1 && muted -> "$rank 星 · 禁疗"
+                rank > 1 -> (if (active) "✓ " else "") + "升到 $rank 星"
                 active -> if (muted) "✓ 只攻击" else "✓ 已选 · ${beast.trick}"
-                rank > 1 -> "升到 $rank 星"
                 muted -> "${beast.clan.label}族 · 禁疗"
                 else -> "${beast.clan.label}族 · ${beast.trick}"
             }
@@ -353,7 +360,6 @@ private fun ChessShop(game: ChessGame, controls: OrbitControls, button: ChessBut
                                 Modifier.fillMaxWidth().weight(1f, fill = false), if (stats) 15 else 13,
                                 compact = if (stats) 15 else 12, secondary = !active && rank == 1)
                             if (stats) {
-                                val piece = ChessPiece(beast, rank)
                                 ChessLabel("生命 ${piece.health} · 攻击 ${piece.power}", tone,
                                     Modifier.fillMaxWidth().weight(1f, fill = false), 13)
                             }
@@ -367,9 +373,12 @@ private fun ChessShop(game: ChessGame, controls: OrbitControls, button: ChessBut
                 }
             }
         }
-        BoardButton(if (game.rollCost == 0) "免费刷新" else "刷新 −1 金币",
-            Modifier.fillMaxWidth(), primary = false, enabled = game.canRefresh) {
-            if (button.allow()) controls.change { game.refresh() }
+        val cost = game.rollCost
+        key(shelves, cost) {
+            BoardButton(if (cost == 0) "免费刷新" else "刷新 −1 金币",
+                Modifier.fillMaxWidth(), primary = false, enabled = game.canRefresh) {
+                if (game.shelves === shelves && game.rollCost == cost && button.allow()) controls.change { game.refresh() }
+            }
         }
     }
 }
@@ -409,9 +418,11 @@ private fun ChessRewards(game: ChessGame, controls: OrbitControls, button: Chess
                 }
             }
         }
-        BoardButton("确认装备", Modifier.fillMaxWidth(), enabled = selectedItem != null) {
-            selectedItem?.let { charm ->
-                if (button.allow()) controls.change { game.equip(charm) }
+        val item = selectedItem
+        key(item) {
+            BoardButton("确认装备", Modifier.fillMaxWidth(), enabled = item != null) {
+                if (item != null && selectedItem == item && game.prizes === choices && button.allow())
+                    controls.change { game.equip(item) }
             }
         }
     }
@@ -432,7 +443,8 @@ private fun ChessReport(game: ChessGame, controls: OrbitControls, modifier: Modi
     val chief = (6..11).firstOrNull { beat.before[it] > 0 && fight.pieces[it]?.beast?.royal == true }
     Column(modifier.fillMaxWidth().shelf(dark = true).padding(9.dp),
         verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
-        ChessLabel("${game.ground.label} · 自动战斗", StarGold, Modifier.fillMaxWidth(), 14, centered = true)
+        ChessLabel("${game.ground.label} · ${if (closing) "对战结束" else "自动战斗"}",
+            StarGold, Modifier.fillMaxWidth(), 14, centered = true)
         if (chief != null) {
             val boss = checkNotNull(fight.pieces[chief]).beast
             Canvas(Modifier.weight(1f).fillMaxWidth()) {
@@ -444,7 +456,8 @@ private fun ChessReport(game: ChessGame, controls: OrbitControls, modifier: Modi
             // total the whole team, including multiple attacks and counters.
             val action = remember(beat) {
                 val moves = beat.strikes.filter { it.from < 6 }
-                moves.firstOrNull { it.healing && it.from != it.to } ?: moves.maxBy { it.amount }
+                moves.firstOrNull { it.healing && it.from != it.to } ?:
+                    moves.filter { it.attack }.maxBy { it.amount }
             }
             val actor = checkNotNull(fight.pieces[action.from]).beast
             val target = checkNotNull(fight.pieces[action.to]).beast.label

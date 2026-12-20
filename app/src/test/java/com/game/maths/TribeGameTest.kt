@@ -77,6 +77,9 @@ class TribeGameTest {
             }
         }
         assertEquals(OrbitResult.WON, result)
+        assertEquals(voyage.waves.lastIndex, waveIndex)
+        assertEquals("已结算", idleLabel)
+        assertEquals(used, minimumFlags)
         assertEquals(used + flags, earned)
         assertTrue(score in 2..3)
         assertTrue(used in voyage.waves.sumOf { it.busiest }..27)
@@ -176,6 +179,83 @@ class TribeGameTest {
         assertEquals(21, allShields.used)
         assertEquals(2, allShields.score)
         println("TRIBE 20/20 three-star voyages with trained squads: " + counts.joinToString(" "))
+    }
+
+    @Test fun aNewVoyageCannotSailOnBuildingSupportOrFlagsFromThePreviousSave() {
+        val home = developedHome()
+        for (stage in 1..TribeVoyage.SURPRISE) {
+            val g = TribeGame(stage, 20L, home).resume()
+            g.show(TribePage.PLAN)
+            assertTrue(g.canSail)
+            for (row in TribeCoast.entries.indices) {
+                g.mark(row)
+                g.enemy(row)?.let { g.add(row, it.counter) }
+            }
+            g.launch()
+            g.confirmRisk()
+            repeat(TribeGame.FRAMES) { g.advance() }
+            assertEquals(TribePage.PLAN, g.page)
+            assertEquals(OrbitResult.PLAYING, g.result)
+            assertEquals(0, g.assigned)
+            assertEquals(0, g.flags)
+            assertEquals("先答题拿旗", g.orderAdvice)
+            assertNotNull(g.reward)
+        }
+    }
+
+    @Test fun evenTheBestIslandNeedsMoreThanOneFlagAgainstTheFinalBosses() {
+        val g = TribeGame(20, 9L, "")
+        g.show(TribePage.PLAN)
+        // 19 HP turtle on defence and 20 HP gull on attack need two
+        // squads each. All three 21 HP bosses require two as well.
+        assertEquals(4 + 4 + 6, g.minimumFlags)
+        repeat(5) { g.earn() }
+        g.add(0, TribeUnit.RAM)
+        g.add(0, TribeUnit.RAM)
+        assertEquals(14, g.minimumFlags)
+        g.add(0, TribeUnit.RAM)
+        assertEquals(15, g.minimumFlags)
+        for (r in 1..2) {
+            g.mark(r)
+            repeat(3) { g.add(r, checkNotNull(g.enemy(r)).counter) }
+        }
+        assertEquals(19, g.minimumFlags)
+        assertEquals("超标·可撤", g.orderAdvice)
+        g.launch()
+        g.runBattle()
+        g.continueVoyage()
+        assertEquals(19, g.minimumFlags)
+        assertEquals("最多二星", g.orderAdvice)
+        assertEquals(0, g.assigned)
+    }
+
+    @Test fun oldBuildAndUpgradeButtonsNeverSpendOnAnIdenticalNeighbor() {
+        val g = TribeGame(1, 7L, "")
+        repeat(9) { g.earn() }
+        val tower = TribeBuilding.TOWER
+        g.pick(0)
+        g.preview(tower)
+        g.pick(1)
+        g.preview(tower)
+        val before = g.bytes()
+        g.construct(tower, 0)
+        assertArrayEquals(before, g.bytes())
+        g.construct(tower, 1)
+        g.pick(0)
+        g.preview(tower)
+        g.construct(tower, 0)
+        g.locate(TribeBuilding.HALL)
+        g.improve(checkNotNull(g.island.site(g.cell)))
+        g.pick(0)
+        val first = checkNotNull(g.island.site(0))
+        g.pick(1)
+        assertEquals(first, g.island.site(1))
+        val ready = g.bytes()
+        g.improve(first, 0)
+        assertArrayEquals(ready, g.bytes())
+        g.improve(checkNotNull(g.island.site(1)), 1)
+        assertEquals(2, g.island.site(1)?.level)
+        assertEquals(1, g.island.site(0)?.level)
     }
 
     @Test fun repeatedRecycleAndRebuildNeverMintsExtraWoodOrStone() {
@@ -319,6 +399,7 @@ class TribeGameTest {
         assertEquals(0, g.assigned)
         g.add(1, TribeUnit.SHIELD)
         assertTrue(g.nextExceedsBudget(1))
+        assertEquals("撤回换弓手", g.orderAdvice)
         assertEquals(2, g.minimumFlags)
         g.add(1, TribeUnit.ARCHER)
         assertEquals(3, g.minimumFlags)
@@ -522,7 +603,9 @@ class TribeGameTest {
         g.continueVoyage()
         g.mark(2)
         assertEquals(1, g.lane)
+        assertEquals("点兵种派兵", g.orderAdvice)
         g.add(1, TribeUnit.ARCHER)
+        assertEquals("点兵撤回", g.orderAdvice)
         g.launch()
         g.runBattle()
         assertEquals(OrbitResult.WON, g.result)
@@ -550,6 +633,14 @@ class TribeGameTest {
         g.runBattle()
         assertEquals(OrbitResult.LOST, g.result)
         assertEquals(0, g.hearts)
+        assertEquals("已结算", g.idleLabel)
+        assertEquals(0, g.waveIndex)
+        val ended = g.resume().bytes()
+        g.advance()
+        g.continueVoyage()
+        g.earn()
+        g.launch()
+        assertArrayEquals(ended, g.bytes())
         assertEquals(profile, g.profile())
         assertNull(g.reward)
     }

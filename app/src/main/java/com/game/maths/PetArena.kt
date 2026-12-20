@@ -154,7 +154,7 @@ internal fun PetArena(s: PetSession) {
         }
         Column(Modifier.fillMaxWidth().background(skyPanel, RoundedCornerShape(13.dp, 6.dp, 13.dp, 6.dp))
             .padding(horizontal = 6.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (enlarged) line.replace(" ", "") else line, color = if (g.intent == PetIntent.CRASH && !won && action == null)
+            Text(if (enlarged) line.replace(" ", "") else line, color = if (choosing && g.intent == PetIntent.CRASH)
                 Color(0xFFFFB5B6) else teamColor, fontSize = 14.sp, lineHeight = 18.sp,
                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             if (!won) {
@@ -213,7 +213,7 @@ internal fun PetDuelActions(s: PetSession) {
         PetLabel(when {
             g.running -> "宠物正在出招…"
             primary == null -> "出招会输，换宠或撤回"
-            g.energy < primary.cost -> "点红色按钮答题攒能量"
+            g.energy < primary.cost -> "点上方答题攒能量"
             invite -> "可以收服宠物了"
             g.rally -> "同心舞 · 下招多打 8"
             primary == PetAction.PARRY && g.intent == PetIntent.CRASH -> "重击来了！反击挡 10"
@@ -253,22 +253,28 @@ internal fun PetDuelActions(s: PetSession) {
     PetLabel("反击遇重击打 6 挡 10，平时打 2 挡 2。换宠不花能量。")
 }
 
+internal fun PetGame.skillHint(action: PetAction, enlarged: Boolean): String {
+    if (running) return "出招中"
+    if (action == PetAction.GIFT && cooling) return "休息 1 回合"
+    val f = forecast(action)
+    return when {
+        f.taken >= hp + f.heal -> "这招会输"
+        energy < action.cost -> "答题·打${f.hit}"
+        f.hit >= targetHp -> if (enlarged) "打${f.hit}制胜" else "打 ${f.hit} · 制胜"
+        // Recovery is capped at missing HP, then the opponent's reply lands.
+        f.heal > 0 -> "打${f.hit}回${f.heal}受${f.taken}"
+        enlarged -> "打${f.hit}受${f.taken}"
+        else -> "打${f.hit}  受${f.taken}"
+    }
+}
+
 @Composable
 private fun PetSkill(
     s: PetSession, action: PetAction, name: String, primary: PetAction?, modifier: Modifier
 ) {
     val g = s.game
-    val f = g.forecast(action)
     val enlarged = LocalDensity.current.fontScale >= 1.25f
-    val hint = when {
-        g.running -> "出招中"
-        action == PetAction.GIFT && g.cooling -> "休息 1 回合"
-        f.taken >= g.hp + f.heal -> "这招会输"
-        g.energy < action.cost -> "答题·打${f.hit}"
-        f.hit >= g.targetHp -> if (enlarged) "打${f.hit}制胜" else "打 ${f.hit} · 制胜"
-        enlarged -> "打${f.hit}受${f.taken}"
-        else -> "打${f.hit}  受${f.taken}"
-    }
+    val hint = g.skillHint(action, enlarged)
     // The cost and name share a line so invitations stay in reach on short screens.
     val best = action == primary
     val enabled = g.available(action)

@@ -44,7 +44,12 @@ internal class BeaconGame(
         else -> "本波已领完"
     }
     override val status get() = with(battle) {
-        "${if (live) "第" else "备战 "}$wave/${map.waves.size} 波 · ${lives} 心"
+        val label = when (result) {
+            OrbitResult.WON -> "守住 "
+            OrbitResult.LOST -> "失守 "
+            else -> if (live) "第" else "备战 "
+        }
+        "$label$wave/${map.waves.size} 波 · ${lives} 心"
     }
     override val score get() = with(battle) { lives * 100 + kills * 10 + cleared * 25 + crystals }
     override val summary get() = with(battle) {
@@ -120,8 +125,11 @@ internal class BeaconGame(
         battle.markedCell = null
     }
 
-    fun tap(index: Int) {
-        if (!editable || index !in 0 until BEACON_SIZE) return
+    /** A tile can be held while a chest breaks or a kill pays out. Recheck both
+     * the selected tower and whether the original gesture could spend crystals. */
+    fun tap(index: Int, expected: BeaconKind? = card, allowBuild: Boolean = true) {
+        if (!editable || index !in 0 until BEACON_SIZE || card != expected) return
+        if (!allowBuild && expected != null && battle.crystals >= expected.price && canPlace(expected, index)) return
         battle.notice = ""
         val pick = card
         if (pick != null) {
@@ -261,6 +269,8 @@ internal class BeaconGame(
 
     /** Focus and resource hints are recomputed from the current board, even when dimmed by a dialog. */
     val hint: String get() {
+        if (result == OrbitResult.WON) return "守住了全部 ${map.waves.size} 波！"
+        if (result == OrbitResult.LOST) return "${battle.breach?.title ?: "敌人"}碰到了灯笼"
         val selected = card
         val ore = battle.markedCell?.let(battle.blocks::get)
         val target = battle.enemies.firstOrNull { it.id == battle.markedId }

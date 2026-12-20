@@ -68,6 +68,12 @@ internal class SiegeGame(
     }
 
     val hint: String get() {
+        if (result != OrbitResult.PLAYING) return when {
+            battle.home == 0 && battle.rival == 0 -> "两塔同时倒下"
+            battle.home == 0 -> "我方防御塔被攻破"
+            battle.rival == 0 -> "攻破对方防御塔！"
+            else -> "时间到 · 我方 ${battle.home} 点，对方 ${battle.rival} 点"
+        }
         val card = active
         // A moving target can arrive, die or leave a spell's range during the feedback window.
         if (note.isNotEmpty() && battle.ticks < noticeUntil &&
@@ -107,6 +113,7 @@ internal class SiegeGame(
         else "即将自动补 4 圣水"
 
     val supply: String get() {
+        if (result != OrbitResult.PLAYING) return "击退 ${battle.downed} 名对手"
         val stock = "补给 $charges/3" + if (started && charges < 3) " ${remaining}秒+1" else ""
         return when {
             !assisted -> "手动$stock"

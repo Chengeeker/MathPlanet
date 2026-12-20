@@ -96,9 +96,10 @@ internal class OrbitController(
         if (session == null && id in 1..selected.stages.size && sheet == OrbitSheet.NONE) stage = id
     }
 
-    fun play() {
+    fun play(expectedStage: Int = stage) {
         val selected = book ?: return
-        if (session != null || saving || sheet != OrbitSheet.NONE || !selected.canStart(stage, developer)) return
+        if (stage != expectedStage || session != null || saving || sheet != OrbitSheet.NONE ||
+            !selected.canStart(stage, developer)) return
         when {
             stage in selected.saves -> {
                 val saved = runCatching { selected.resume(stage) }.getOrNull()
@@ -123,7 +124,8 @@ internal class OrbitController(
         pendingWrite = null
         resultSaved = false
         session = run
-        sheet = OrbitSheet.NONE
+        // A result save retry can finish after the player has left the app.
+        sheet = if (foreground) OrbitSheet.NONE else OrbitSheet.PAUSE
         lastWrite = now()
         revision++
     }
@@ -157,6 +159,7 @@ internal class OrbitController(
     }
 
     fun afterResult(again: Boolean) = leaveResult {
+        if (!again && session?.game?.result != OrbitResult.WON) return@leaveResult
         val next = if (again) stage else book?.next(stage, developer)
         if (next == null) toMap()
         else if (!again && book?.saves?.containsKey(next) == true) {

@@ -4,6 +4,9 @@ import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+internal const val BEACON_BLAST_RADIUS = 1f
+internal const val BEACON_HEAL_RADIUS = 1.5f
+
 internal enum class BeaconAim(val label: String) { FRONT("离灯最近"), STRONG("生命最高"), FAST("速度最快") }
 
 internal class BeaconTower(val cell: Int, val kind: BeaconKind) {
@@ -149,7 +152,7 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
             if (enemy.kind == BeaconFoe.MENDER && enemy.age % 40 == 0) {
                 for (other in enemies) {
                     if (other !== enemy && other.hp < other.maxHp && other.hp > 0 &&
-                        other.point.distance2(enemy.point) <= 2.25f) {
+                        other.point.distance2(enemy.point) <= BEACON_HEAL_RADIUS * BEACON_HEAL_RADIUS) {
                         other.hp = minOf(other.hp + 12, other.maxHp)
                         other.healed = 8
                     }
@@ -227,7 +230,10 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
                 enemy.pushed = 56
             }
             BeaconKind.BOMB -> for (other in enemies) {
-                if (other !== enemy && other.hp > 0 && other.point.distance2(enemy.point) <= 1f) damage(other, enemy.point)
+                if (other !== enemy && other.hp > 0 &&
+                    other.point.distance2(enemy.point) <= BEACON_BLAST_RADIUS * BEACON_BLAST_RADIUS) {
+                    damage(other, enemy.point)
+                }
             }
             BeaconKind.FORK -> {
                 val seen = mutableSetOf(enemy.id)

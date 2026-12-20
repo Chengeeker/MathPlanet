@@ -37,7 +37,7 @@ internal class ChessPose(
 
 internal class ChessExchange(private val fight: ChessFight, val beat: ChessBeat) {
     private val primary = IntArray(12) { slot ->
-        beat.strikes.firstOrNull { it.from == slot && !it.healing }?.to ?: -1
+        beat.strikes.firstOrNull { it.from == slot && it.attack }?.to ?: -1
     }
     private val contact = BooleanArray(12) { slot ->
         val to = primary[slot]
@@ -51,6 +51,7 @@ internal class ChessExchange(private val fight: ChessFight, val beat: ChessBeat)
         beat.before[slot] > beat.after[slot] || beat.strikes.any { !it.healing && it.to == slot }
     }
     val healed = BooleanArray(12) { slot -> beat.strikes.any { it.healing && it.to == slot } }
+    val reflected = BooleanArray(12) { slot -> beat.strikes.any { it.reflected && it.to == slot } }
     val dying = BooleanArray(12) { beat.before[it] > 0 && beat.after[it] == 0 }
     private val reach = FloatArray(12) { slot ->
         when (fight.pieces[slot]?.beast) {

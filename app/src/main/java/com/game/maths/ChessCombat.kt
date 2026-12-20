@@ -9,7 +9,14 @@ internal fun chessBonds(line: List<ChessPiece?>, ground: ChessGround = ChessGrou
     .map { it.beast }.distinct().filterNot { it.royal || ground == ChessGround.ECLIPSE && it.clan == ChessClan.TIDE }
     .groupingBy { it.clan }.eachCount().filterValues { it >= 2 }.keys
 
-internal data class ChessStrike(val from: Int, val to: Int, val amount: Int, val healing: Boolean = false)
+internal data class ChessStrike(
+    val from: Int, val to: Int, val amount: Int, val healing: Boolean = false,
+    // A crab can reflect several hits before its own attack is appended. The
+    // recoil counts in damage totals but cannot aim a charge or launch a shot.
+    val reflected: Boolean = false
+) {
+    val attack get() = !healing && !reflected
+}
 
 internal class ChessBeat(
     val before: IntArray, val after: IntArray,
@@ -120,7 +127,7 @@ internal class ChessFight(
                 strikes.add(ChessStrike(i, to, impact))
                 if (defender.beast == CRAB) {
                     after[i] -= 5
-                    strikes.add(ChessStrike(to, i, 5))
+                    strikes.add(ChessStrike(to, i, 5, reflected = true))
                 }
             }
 

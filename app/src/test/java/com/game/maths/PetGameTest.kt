@@ -82,6 +82,9 @@ class PetGameTest {
         }
         assertEquals(OrbitResult.WON, result)
         assertEquals(path.size - 2, score)
+        assertEquals("已通关", idleLabel)
+        assertTrue(status.endsWith("第 $turns 回合"))
+        assertNull(reward)
         return answers
     }
 
@@ -347,12 +350,116 @@ class PetGameTest {
         assertNull(g.reward)
         assertEquals(0, g.score)
         assertEquals(0, g.hp)
+        assertEquals(4, g.turns)
+        assertTrue(g.status.endsWith("第 4 回合"))
+        assertEquals("体力耗尽", g.idleLabel)
+        val settled = g.bytes()
+        g.earn()
+        g.move(PetAction.GIFT)
+        g.leave()
+        g.advance()
+        assertArrayEquals(settled, g.bytes())
     }
 
     @Test fun damagedJournalCannotReplaceTheStarterOrResurrectUnknownPets() {
         val p = PetJournal.read("").encode()
         assertTrue(runCatching { PetJournal.read(p.dropLast(5)) }.isFailure)
         assertTrue(runCatching { PetJournal.read("!not-a-journal!") }.isFailure)
+    }
+
+    @Test fun adviceOnlyNamesAnAvailableCompanionWhoImprovesTheMatchup() {
+        val game = PetGame(1, 0L, "")
+        game.inspect(2)
+        game.choose(2)
+        game.enter(PetStop.SWORD)
+        assertEquals(PetType.BREEZE, game.target.type)
+        assertEquals(-1, game.strength)
+        val neutral = checkNotNull(game.alternative)
+        assertTrue(game.journal.knows(neutral.id))
+        assertEquals(0, neutral.type.against(game.target.type))
+        game.inspect(neutral.id)
+        game.choose(neutral.id)
+        assertNull(game.alternative)
+
+        val journal = PetJournal.read(game.profile())
+        journal.befriend(5)
+        journal.befriend(8)
+        repeat(3) { journal.train(8) }
+        val richer = PetGame(1, 0L, journal.encode())
+        richer.enter(PetStop.SWORD)
+        assertEquals(8, richer.alternative?.id)
+        richer.inspect(8)
+        richer.choose(8)
+        assertEquals(1, richer.strength)
+        assertNull(richer.resume().alternative)
+    }
+
+    @Test fun aCrystalAndAnArmouredOpeningOnlyBlockFiveAndCanBeBrokenOnce() {
+        val journal = PetJournal.read("").apply { befriend(4) }
+        val g = PetGame(13, 5L, journal.encode())
+        g.focus(PetStop.GUARD)
+        g.enter(PetStop.GUARD)
+        assertEquals(PetIntent.SHELL, g.intent)
+        assertEquals(1, Regex("挡 5").findAll("${g.weatherText} ${g.intentText}").count())
+        assertEquals(3, g.forecast(PetAction.POKE).hit)
+        g.inspect(4)
+        g.choose(4)
+        g.charge(4)
+        assertEquals(22, g.forecast(PetAction.GIFT).hit) // 12 + strength 3 + armour break 7
+        g.turn(PetAction.GIFT)
+        assertEquals(2, g.targetHp)
+    }
+
+    @Test fun displayedHealingIsLimitedByMissingHealthBeforeTheReturnHit() {
+        val full = PetGame(1, 0L, "")
+        full.enter(PetStop.SWORD)
+        full.charge(4)
+        assertEquals(0, full.forecast(PetAction.GIFT).heal)
+        assertFalse(full.skillHint(PetAction.GIFT, false).contains("回"))
+        full.turn(PetAction.GIFT)
+        assertEquals(28, full.hp)
+        assertFalse(full.feedback.contains("恢复"))
+
+        val g = PetGame(16, 0L, "")
+        g.enter(PetStop.SWORD)
+        g.charge(6)
+        g.turn(PetAction.POKE)
+        assertEquals(27, g.hp)
+        assertEquals(21, g.targetHp)
+        assertEquals("打10回3受3", g.skillHint(PetAction.GIFT, false))
+        assertEquals(g.skillHint(PetAction.GIFT, false), g.resume().skillHint(PetAction.GIFT, true))
+        g.turn(PetAction.GIFT)
+        assertEquals(27, g.hp)
+        assertEquals(11, g.targetHp)
+        assertEquals("休息 1 回合", g.skillHint(PetAction.GIFT, false))
+    }
+
+    @Test fun invitingAfterSwitchingOnlyEvolvesThePetThatActuallyBattled() {
+        val journal = PetJournal.read("").apply { repeat(2) { train(0) } }
+        var g = PetGame(1, 7L, journal.encode())
+        g.enter(PetStop.SWORD)
+        g.charge(9)
+        g.turn(PetAction.GIFT)
+        assertEquals(8, g.targetHp)
+        g.inspect(2)
+        g.choose(2)
+        g.move(PetAction.INVITE)
+        repeat(5) { g.advance() }
+        g = g.resume()
+        repeat(PetGame.FRAMES - 5) { g.advance() }
+        assertEquals(PetScene.REWARD, g.scene)
+        assertTrue(g.feedback.contains("苔枝鹿"))
+        assertTrue(g.captured)
+        assertEquals(2, g.active.id)
+        assertEquals(3, g.journal.xp(0))
+        assertEquals(0, g.journal.xp(2))
+        assertEquals(0, g.journal.xp(3))
+        assertEquals(2, g.energy)
+        val snapshot = g.bytes()
+        g.invite()
+        g.move(PetAction.INVITE)
+        g.advance()
+        assertArrayEquals(snapshot, g.bytes())
     }
 
     @Test fun changingLeaderNeverRefreshesSkillOrHealsAndOnlyParticipantsEvolve() {
