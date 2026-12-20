@@ -28,7 +28,7 @@ internal class PetPainter(scope: DrawScope, private val rig: PetRig) : GardenArt
     private val dy = pose.dip
     private val front = rig.foreleg
     private val wave = 21f * pose.reach - 14f * pose.load - 19f * pose.rebound +
-        15f * pose.recoil + 12f * pose.cheer
+        15f * pose.recoil + 12f * pose.cheer + 8f * pose.flick
     private val outline = Path()
 
     fun paint() {
@@ -207,7 +207,7 @@ internal class PetPainter(scope: DrawScope, private val rig: PetRig) : GardenArt
         head {
             for (s in -1..1 step 2) {
                 val ear = s * (if (rock) 25f else 27f + age)
-                val tilt = (if (rock) 6f else if (fire) -18f else -12f) + .21f * wave
+                val tilt = (if (rock) 6f else if (fire) -18f else -12f) + .21f * wave + s * 4f * pose.flick
                 leaf(fur, 8f * s, -5f, ear, tilt, 13f)
                 leaf(cream, 10f * s, -6f, ear * .83f, tilt * .84f, 6f, 0f)
                 val tip = rig.horn
@@ -694,7 +694,7 @@ internal class PetPainter(scope: DrawScope, private val rig: PetRig) : GardenArt
         val pin = body + Offset(4f, -3f)
         val open = if (chime) 26f * first + 16f * last else if (fire) -18f * first else 9f * first
         val raised = open + (64f - open * .72f) * pose.reach - 20f * pose.load -
-            33f * pose.rebound + 27f * pose.cheer
+            33f * pose.rebound + 27f * pose.cheer + 9f * pose.flick
         scope.withTransform({
             translate(pin.x, pin.y)
             rotate(raised, Offset.Zero)
@@ -849,7 +849,8 @@ internal class PetPainter(scope: DrawScope, private val rig: PetRig) : GardenArt
         for (s in -1..1 step 2) {
             scope.withTransform({
                 translate(joint.x, joint.y)
-                scale(s * (1f - .35f * pose.load - .21f * pose.recoil - .115f * pose.reach), 1f, Offset.Zero)
+                scale(s * (1f - .35f * pose.load - .21f * pose.recoil - .115f * pose.reach -
+                    .13f * kotlin.math.abs(pose.flick)), 1f, Offset.Zero)
                 rotate(.46f * wave - 8f * pose.cheer, Offset.Zero)
             }) {
                 when {
@@ -1341,6 +1342,23 @@ internal class PetPainter(scope: DrawScope, private val rig: PetRig) : GardenArt
                         }
                         leaf(cream, root.x, root.y, x, y - 4f, 6f, 0f)
                         if (first > .02f) arc(glow, x, y - 1f, 8f, 6f, -41f, 306f * first, 3.5f)
+                    }
+                    rain && s < 0 -> scope.rotate(wave * .54f, root) {
+                        // A hanging drop balances the upright ear. As the rainbow
+                        // grows it lifts this ear into a second, smaller arch.
+                        val drop = 1f - first
+                        val brim = -18f - 9f * first
+                        fill(fur) {
+                            moveTo(-4f, -11f)
+                            cubicTo(-13f, brim - 13f, -36f, brim - 8f, -38f, -7f - 10f * first)
+                            cubicTo(-41f, 12f * drop, -23f, 14f * drop, -23f, -5f - 5f * first)
+                            quadraticTo(-24f, brim, -12f, -5f)
+                        }
+                        leaf(glow, -32f, -2f - 10f * first, -27f, brim + 1f, 8f, 0f)
+                        if (last > .01f) {
+                            line(ink, -31f, -10f, -31f, -10f + 11f * last, 2.5f)
+                            crystal(-31f, -10f + 12f * last, 7f * last, gold)
+                        }
                     }
                     rain -> scope.rotate(-wave * .84f + s * (4f + first * 9f), root) {
                         val x = root.x

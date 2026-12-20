@@ -7,6 +7,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PetMotionTest {
+    @Test fun restingPetsSettleWithoutSimulatingAnAttackOrLiftingTheirFeet() {
+        for (pet in PetRoster.all) {
+            val neutral = PetPose()
+            var playerBlink = false
+            var enemyBlink = false
+            var first = false
+            var tail = false
+            for (enemy in listOf(false, true)) {
+                assertEquals(neutral, petRestPose(pet, 0f, enemy))
+                assertEquals(neutral, petRestPose(pet, PET_REST_SECONDS, enemy))
+            }
+            for (i in 0..140) {
+                val t = i / 30f
+                val player = petRestPose(pet, t, false)
+                val opponent = petRestPose(pet, t, true)
+                playerBlink = playerBlink || player.blink
+                enemyBlink = enemyBlink || opponent.blink
+                assertFalse(player.blink && opponent.blink)
+                for (pose in listOf(player, opponent)) {
+                    first = first || pose.breath > .6f
+                    tail = tail || kotlin.math.abs(pose.flick) > .55f
+                    assertTrue(pose.breath in 0f..1.2f)
+                    assertTrue(kotlin.math.abs(pose.look) <= 5.01f)
+                    assertEquals(0f, PetRig(pet, 1, pose).lift, 0f)
+                    assertEquals(neutral.foot, pose.foot)
+                    assertEquals(0f, pose.reach + pose.brace + pose.recoil + pose.cheer, 0f)
+                    assertFalse(pose.hurt)
+                }
+            }
+            assertTrue(playerBlink && enemyBlink && first && tail)
+        }
+    }
+
     private fun PetGame.snapshot(): PetGame {
         val bytes = ByteArrayOutputStream().also { save(BattleWriter(it)) }
         return PetGame.load(stage, BattleReader(ByteArrayInputStream(bytes.toByteArray())))

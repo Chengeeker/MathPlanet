@@ -33,10 +33,13 @@ internal data class PetPose(
     val cheer: Float = 0f,
     val lift: Float = 0f,
     val blink: Boolean = false,
-    val growth: Float = 1f
+    val growth: Float = 1f,
+    val breath: Float = 0f,
+    val look: Float = 0f,
+    val flick: Float = 0f
 ) {
     val shift get() = -4.5f * load + reach * 6f - 7.5f * recoil - 2f * brace - rebound * 2.8f
-    val dip get() = load * 5f + brace * 3f + recoil * 2.5f - 2f * reach - 2f * cheer
+    val dip get() = load * 5f + brace * 3f + recoil * 2.5f - 2f * reach - 2f * cheer - breath
     val wrist get() = Offset(
         shift + 23f + 15f * reach - load * 2f + 7f * brace + 7f * cheer,
         21f + dip * .8f - 11f * reach - 7f * brace - 26f * cheer - 4f * recoil
@@ -83,7 +86,7 @@ internal class PetRig(val species: PetSpecies, val form: Int, val pose: PetPose)
         PetFigure.CRAB -> 4f
         else -> 9f
     } * pose.reach - pose.cheer * 6f + pose.brace * 4f - pose.load * 8f -
-        pose.recoil * 16f + pose.rebound * 4f
+        pose.recoil * 16f + pose.rebound * 4f + pose.look
     val foreleg = when (species.shape) {
         PetFigure.PUP -> Offset(15f + 28f * pose.reach + pose.brace * 14f, 35f - 20f * pose.reach -
             14f * pose.brace - pose.load * 5f - pose.cheer * 24f)
@@ -169,6 +172,31 @@ internal fun petTurnPose(
         brace = if (guarding && !enemy) petEase(frame, 4.1f, 7.7f) - petEase(frame, 12.6f, 14f) else 0f,
         cheer = if (invite && enemy) petBeat(frame, 5.7f, 10f, 14f) else 0f,
         blink = sleepy || !enemy && blocked && hit >= 0f && hit < .9f
+    )
+}
+
+internal const val PET_REST_SECONDS = 4.65f
+
+/** Two quiet breaths and a glance after a turn. Feet remain planted. Stagger
+ * the two animals even if a player challenges a pet of the same species.
+ * When the child stops to think the scene settles, with no perpetual redraw. */
+internal fun petRestPose(pet: PetSpecies, elapsed: Float, opponent: Boolean): PetPose {
+    val t = elapsed - (if (opponent) .62f else 0f) - (pet.id % 5) * .045f
+    if (t <= 0f || t >= 3.84f) return PetPose()
+    val quick = when (pet.shape) {
+        PetFigure.FINCH, PetFigure.OWL, PetFigure.HARE, PetFigure.CAT, PetFigure.MOTH -> true
+        else -> false
+    }
+    val air = if (quick) 1.18f else .85f
+    val raise = petBeat(t, 0f, .65f / air, 1.48f / air)
+    val settle = petBeat(t, 1.85f, 2.65f, 3.84f)
+    val glance = petBeat(t, .51f, .72f, 1.54f) - .42f * petBeat(t, 1.11f, 1.63f, 2.5f)
+    val flick = petBeat(t, 1.53f, 1.82f, 2.31f) - .74f * petBeat(t, 1.89f, 2.27f, 2.76f)
+    return PetPose(
+        blink = t in 0.31f..0.445f || t in 3.08f..3.20f,
+        breath = (.98f * raise + .72f * settle) * air,
+        look = (if (quick) 5f else -3.8f) * glance,
+        flick = if (quick) flick else -.85f * flick
     )
 }
 

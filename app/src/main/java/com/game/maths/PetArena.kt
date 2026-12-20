@@ -58,7 +58,13 @@ internal fun PetArena(s: PetSession) {
     val player = if (promoted == null) leader else PetRoster.all[promoted]
     val form = g.journal.form(player.id)
     val evolving = promoted != null
-    val gesture = if (won || action == null && g.turns == 0) petCue(player.id to won, waiting) else null
+    val choosing = !won && action == null && result == OrbitResult.PLAYING
+    val entry = if (g.turns == 0) 1f else 0f
+    val gesture = when {
+        won -> petCue(player.id, waiting)
+        choosing -> petCue(player.id, waiting, entry + PET_REST_SECONDS)
+        else -> null
+    }
     val arrival = if (joining) petCue(target.id, waiting) else null
     val forecast = action?.let(g::forecast)
     val turn = if (action != null && forecast != null)
@@ -73,9 +79,9 @@ internal fun PetArena(s: PetSession) {
     Column(Modifier.fillMaxSize().padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (!won) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PetHealth("${g.journal.name(player.id)} · ${player.type.title}",
+                PetHealth("我方", "${g.journal.name(player.id)} · ${player.type.title}",
                     turn?.playerHealth(g.hp, frame) ?: g.hp, PetGame.HEALTH, teamColor, Modifier.weight(1f))
-                PetHealth("${g.targetName} · ${target.type.title}",
+                PetHealth("对手", "${g.targetName} · ${target.type.title}",
                     turn?.targetHealth(frame) ?: g.targetHp, g.maxTargetHp, foeColor, Modifier.weight(1f))
             }
         } else {
@@ -102,6 +108,7 @@ internal fun PetArena(s: PetSession) {
             } else {
                 val t = gesture?.floatValue ?: 1f
                 val greeting = arrival?.floatValue ?: 1f
+                val resting = choosing && t >= entry
                 val hero = when (result) {
                     OrbitResult.LOST -> {
                         val end = s.controls.finishTicks()
@@ -111,6 +118,8 @@ internal fun PetArena(s: PetSession) {
                     OrbitResult.WON -> petRewardPose(s.controls.finishTicks() / 6f, true, false)
                     else -> if (won) {
                         petRewardPose(t, evolving || !joining, evolving)
+                    } else if (resting) {
+                        petRestPose(player, t - entry, false)
                     } else {
                         PetPose(load = .32f * petBeat(t, 0f, .16f, .4f),
                             reach = .52f * petBeat(t, .16f, .36f, .89f), blink = t in 0.16f..0.24f)
@@ -119,6 +128,8 @@ internal fun PetArena(s: PetSession) {
                 val opponent = when {
                     joining -> petRewardPose(greeting, true, false)
                     won -> petRewardPose(t, false, false)
+                    resting -> petRestPose(target, t - entry, true)
+                    result != OrbitResult.PLAYING -> PetPose()
                     else -> PetPose(load = .4f * petBeat(t, .42f, .71f, .96f), blink = t in 0.67f..0.75f)
                 }
                 if (evolving) petBloom(left, d, t, StarGold)
@@ -163,13 +174,22 @@ internal fun PetArena(s: PetSession) {
 }
 
 @Composable
-private fun PetHealth(name: String, now: Int, maximum: Int, tint: Color, modifier: Modifier) {
-    val heading = if (LocalDensity.current.fontScale > 1.05f) name.replace(" · ", "·") else name
+private fun PetHealth(side: String, name: String, now: Int, maximum: Int, tint: Color, modifier: Modifier) {
     val shape = RoundedCornerShape(13.dp, 5.dp, 13.dp, 5.dp)
     Column(modifier.clip(shape).background(skyPanel).drawBehind {
         drawLine(tint, Offset(2.dp.toPx(), 0f), Offset(2.dp.toPx(), size.height), 4.dp.toPx())
     }.padding(horizontal = 8.dp, vertical = 5.dp)) {
-        OrbitFit("$heading  $now/$maximum", color = Color.White, max = 14, min = 10)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Keep HP and element intact on the narrowest split screen.
+            val em = with(LocalDensity.current) { 10.sp.toDp() }
+            val compact = name.replace(" · ", "·")
+            val title = when {
+                maxWidth >= em * 15f -> "$side  $name"
+                maxWidth >= em * (compact.length + 6.8f) -> "$side $compact"
+                else -> compact
+            }
+            OrbitFit("$title  $now/$maximum", color = Color.White, max = 14, min = 10)
+        }
         Spacer(Modifier.height(3.dp))
         Canvas(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF35656A))) {
             val width = size.width * (now.toFloat() / maximum).coerceIn(0f, 1f)

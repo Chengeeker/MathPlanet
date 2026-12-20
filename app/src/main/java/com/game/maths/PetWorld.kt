@@ -121,15 +121,18 @@ internal class PetSession(val game: PetGame, val controls: OrbitControls) {
 /** A short gesture on entering a location, selecting a partner, or collecting a pet.
  * Read the phase in Canvas only. Frame work stops after the gesture and while paused. */
 @Composable
-internal fun petCue(event: Any, paused: Boolean): FloatState {
-    val phase = remember(event) { mutableFloatStateOf(0f) }
+internal fun petCue(event: Any, paused: Boolean, durationSeconds: Float = 1f): FloatState {
+    val phase = remember(event, durationSeconds) { mutableFloatStateOf(0f) }
     LaunchedEffect(phase, paused) {
-        if (paused || phase.floatValue >= 1f) return@LaunchedEffect
+        if (paused || phase.floatValue >= durationSeconds) return@LaunchedEffect
         var last = withFrameNanos { it }
-        while (phase.floatValue < 1f) {
+        while (phase.floatValue < durationSeconds) {
             val now = withFrameNanos { it }
+            // Keep the initial gesture smooth. The small, slow movements while
+            // considering a move only need about 24 fresh poses a second.
+            if (phase.floatValue > 1f && now - last < 40_000_000L) continue
             phase.floatValue = (phase.floatValue + (now - last).coerceIn(0L, 80_000_000L) / 1_000_000_000f)
-                .coerceAtMost(1f)
+                .coerceAtMost(durationSeconds)
             last = now
         }
     }
