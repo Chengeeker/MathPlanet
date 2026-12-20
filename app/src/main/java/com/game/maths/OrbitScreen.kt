@@ -112,7 +112,7 @@ internal fun OrbitScreen(
                     book == null -> RecoveryPanel(model, kind, audio, back)
                     run == null -> OrbitMap(book, model, settings, audio, onSettings, back)
                     else -> key(run) {
-                        OrbitPlay(run, kind, settings, model, audio, finishing, finish) { finalHit = true }
+                        OrbitPlay(run, kind, settings, model, audio, taps, finishing, finish) { finalHit = true }
                     }
                 }
             }
@@ -161,7 +161,7 @@ private fun BoxScope.RecoveryPanel(
 @Composable
 private fun OrbitPlay(
     run: OrbitSession, kind: OrbitKind, settings: GameSettings, model: OrbitController, audio: AudioDirector,
-    finishing: Boolean, finish: FloatState, onFinish: () -> Unit
+    taps: OrbitTapGuard, finishing: Boolean, finish: FloatState, onFinish: () -> Unit
 ) {
     @Suppress("UNUSED_VARIABLE") val revision = model.revision
     val game = run.game
@@ -215,7 +215,7 @@ private fun OrbitPlay(
                 audio.gameAction(cue, byTouch = true)
             }
         }
-    }, ask = { model.ask(run, settings) }, paused = paused,
+    }, ask = { model.ask(run, settings) }, paused = paused, taps = taps,
         frameFraction = { phase.floatValue }, finishTicks = { finish.floatValue })
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val roomy = orbitRoomy(maxWidth.value.toInt(), maxHeight.value.toInt())

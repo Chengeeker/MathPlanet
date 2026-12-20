@@ -230,7 +230,13 @@ private fun EstateTable(g: EstateGame, controls: OrbitControls, motion: EstateMo
         val h = maxOf(maxHeight, 48.dp * ESTATE_ROWS)
         val dx = w / ESTATE_COLS
         val dy = h / ESTATE_ROWS
-        val amount = if (g.phase == WALK) g.remaining else if (g.phase == CHOOSE || g.phase == THINK) g.move.steps else 0
+        val claim = g.canClaim
+        val amount = when {
+            claim -> 0
+            g.phase == WALK -> g.remaining
+            g.phase == CHOOSE || g.phase == THINK -> g.move.steps
+            else -> 0
+        }
         val positions = g.players.map { it.position }
         val remaining = if (g.phase == WALK) g.remaining else 0
         val completed = if (remaining > 0) g.move.steps - remaining else 0
@@ -249,15 +255,18 @@ private fun EstateTable(g: EstateGame, controls: OrbitControls, motion: EstateMo
                 // stop. Only the receipt counts down the remaining steps.
                 val step = if (distance in 1..amount) completed + distance else 0
                 val target = step > 0 && distance == amount
-                val quote = g.quote(index)
+                val quote = if (target && g.phase == CHOOSE) g.preview() else g.quote(index)
                 val shortName = when {
                     quote.owner >= 0 -> "${g.name(quote.owner).replace(" ", "")}·${quote.level}星"
+                    claim || g.phase == FINISH || quote.settles -> quote.tile.title
                     quote.tile.shop -> "${quote.tile.title}${quote.price}"
                     else -> quote.tile.title
                 }
                 val detail = when {
+                    g.phase == FINISH -> "本局结束"
+                    claim -> g.details(index)
                     g.phase == REVIEW && index == g.current.position -> g.details(index)
-                    g.phase == CHOOSE && target -> g.preview().preview
+                    g.phase == CHOOSE && target -> quote.preview
                     quote.owner >= 0 -> "${g.name(quote.owner)}的 ${quote.level} 星店，租金 ${quote.rent} 元"
                     g.phase == WAIT || g.phase == CHOOSE -> g.details(index)
                     else -> quote.message.removePrefix(quote.tile.title).trimStart(' ', '·')
@@ -546,11 +555,12 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, motion: EstateMo
                         Canvas(Modifier.size(if (wide) 26.dp else 19.dp)) {
                             estateSprite(center, size.minDimension * .42f) { coin(0f, 0f, 1f) }
                         }
-                        EstateLine("${g.name(g.active)} · 现金 ${person.cash} 元", estateNames[g.active], true)
+                        EstateFit("${g.name(g.active)} · 现金 ${person.cash} 元", estateNames[g.active],
+                            Modifier.weight(1f), if (wide) 21 else 15, TextAlign.Start)
                     }
                     when (phase) {
                         WAIT -> {
-                            if (g.family) EstateLine("轮到 ${g.name(g.active)}，把设备交给这位玩家。", estateAccent)
+                            if (g.family) EstateLine("请把设备交给 ${g.name(g.active)}。", estateAccent)
                             EstateLine("点右上角「答题领卡」", estateAccent)
                             EstateLine("答对得 3 张卡和 $ESTATE_HAND_CASH 元", estateMint)
                             EstateLine(g.trip.title)
@@ -629,8 +639,9 @@ private fun EstateGame.upcomingShops(): List<EstateNearbyShop> = buildList {
     for (steps in 1 until ESTATE_STOPS) {
         val index = (current.position + steps) % ESTATE_STOPS
         if (!tiles[index].shop) continue
-        val q = quote(index)
+        val q = quote(index, crossed = index < current.position)
         val price = when {
+            q.settles -> "达标结算"
             q.owner < 0 -> "买店 ${q.price} 元"
             q.owner != active -> if (current.pass) "用券免租" else "租金 ${q.rent} 元"
             q.hasOffer -> "升级 ${q.price} 元"

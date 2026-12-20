@@ -43,6 +43,41 @@ class BeaconGameTest {
         assertEquals("保护这盏星灯", resumed.battle.notice)
     }
 
+    @Test fun theGuideAndTowerCardsOnlyRecommendAvailableCountersIncludingOldOpeningSaves() {
+        for (map in BeaconStages.all + BeaconStages.originalOpening) {
+            val tips = BeaconFoe.entries.map(map::enemyTip) + BeaconKind.entries.map(map::towerTip)
+            for (tip in tips) {
+                for (locked in BeaconKind.entries - map.towers.toSet()) {
+                    assertFalse("${map.name} · $tip", locked.title in tip)
+                }
+                if (BOMB !in map.towers) assertFalse("${map.name} · $tip", "群攻" in tip)
+            }
+            if (WIND !in map.towers) assertTrue("快箭" in map.enemyTip(FROST))
+            else assertTrue("风轮" in map.enemyTip(FROST))
+            if (BOMB in map.towers && RAY !in map.towers) assertTrue("焰果" in map.enemyTip(SHELL))
+            if (RAY in map.towers) assertTrue("棱镜" in map.enemyTip(SHELL))
+        }
+    }
+
+    @Test fun theLastBreachUsesTheSamePlayableAdviceAsTheGuide() {
+        for ((stage, foe) in listOf(4 to SHELL, 7 to FROST, 8 to FROST, 9 to FROST)) {
+            val game = BeaconGame(stage, 2L)
+            game.earn()
+            val end = beaconPoints[game.map.end]
+            game.build(ARROW, (0 until BEACON_SIZE).first { game.canPlace(ARROW, it) && !BeaconTower(it, ARROW).covers(end) })
+            game.launch()
+            val b = game.battle
+            b.spawned = b.script.size
+            b.lives = 1
+            b.enemies += b.make(foe, 0).apply { distance = road.length - .001f }
+            game.advance()
+            assertEquals(OrbitResult.LOST, game.result)
+            assertEquals(foe, b.breach)
+            assertTrue(game.summary.contains(game.map.enemyTip(foe)))
+            assertEquals(game.summary, game.resume().summary)
+        }
+    }
+
     @Test fun everyRouteIsContinuousAndEveryObjectCanBeReachedFromABuildableCell() {
         assertEquals(20, BeaconWorld.stages.count { !it.bonus })
         assertEquals(2, BeaconWorld.stages.count { it.bonus })

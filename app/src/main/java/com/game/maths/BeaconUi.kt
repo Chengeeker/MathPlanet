@@ -195,7 +195,7 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
                     for (row in g.map.towers.chunked(columns)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (kind in row) {
-                                BeaconCard(kind, g.card == kind, battle.crystals >= kind.price, Modifier.weight(1f)) {
+                                BeaconCard(kind, g.map.towerTip(kind), g.card == kind, battle.crystals >= kind.price, Modifier.weight(1f)) {
                                     controls.change { g.choose(kind) }
                                 }
                             }
@@ -204,7 +204,7 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
                     }
                     val selected = g.card
                     when {
-                        selected != null -> BeaconText("${selected.title} · ${selected.feature}", beaconPale)
+                        selected != null -> BeaconText("${selected.title} · ${g.map.towerTip(selected)}", beaconPale)
                         battle.live -> BeaconText("本波还可答 ${g.maxAnswers - g.answers} 题", beaconPale)
                         g.reinforce && g.answers == 0 -> BeaconText("答对后点塔升级，或再建一座。", StarGold)
                         BeaconFoe.CHIEF in battle.script -> BeaconText("棱镜打夜枭王，旁边放群攻塔。", StarGold)
@@ -216,10 +216,10 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
                         BeaconButton(if (battle.markedCell != null) "停止清理" else "取消集火",
                             Modifier.fillMaxWidth(), primary = false) { controls.change { g.clearFocus() } }
                     }
-                    if (!battle.live) BeaconPreview(battle.script)
+                    if (!battle.live) BeaconPreview(g.map, battle.script)
                     if (wide) {
                         val next = g.map.waves.getOrNull(battle.wave)
-                        if (next != null) BeaconPreview(next, "下一波")
+                        if (next != null) BeaconPreview(g.map, next, "下一波")
                         BeaconText("击退 ${battle.kills} 只 · 清除障碍 ${battle.cleared}/${g.map.blocks.size}", beaconMint)
                         BeaconText(if (battle.towers.isEmpty()) "先选炮塔，再点亮格。白圈表示射程。"
                             else "点塔可升级、换目标或拆除。点障碍可清理，获得晶石。", beaconPale)
@@ -262,7 +262,9 @@ private fun BeaconPanel(g: BeaconGame, controls: OrbitControls, modifier: Modifi
 }
 
 @Composable
-private fun BeaconCard(kind: BeaconKind, chosen: Boolean, affordable: Boolean, modifier: Modifier, onTap: () -> Unit) {
+private fun BeaconCard(
+    kind: BeaconKind, tip: String, chosen: Boolean, affordable: Boolean, modifier: Modifier, onTap: () -> Unit
+) {
     val shape = CutCornerShape(8.dp)
     val wide = LocalBeaconWide.current
     val edge = if (chosen) beaconCream else if (affordable) kind.tint else Color(0xFF9B88B7)
@@ -274,7 +276,7 @@ private fun BeaconCard(kind: BeaconKind, chosen: Boolean, affordable: Boolean, m
     Column(modifier.clip(shape).background(Brush.verticalGradient(face)).border(if (chosen) 2.dp else 1.dp, edge, shape)
         .semantics {
             selected = chosen
-            contentDescription = "${kind.title}塔，${kind.price} 晶石，${kind.feature}" +
+            contentDescription = "${kind.title}塔，${kind.price} 晶石，$tip" +
                 if (!affordable) "，晶石不足" else ""
         }
         .clickable(role = Role.Button, onClick = onTap).height(if (wide) 79.dp else 48.dp),
@@ -357,7 +359,7 @@ private fun BeaconTowerMenu(
                 }
             }
             if (!canSell) BeaconText("拆后晶石不足 4，先保留最后一座塔。", beaconWarning)
-            BeaconText(t.kind.feature, beaconPale)
+            BeaconText(g.map.towerTip(t.kind), beaconPale)
             if (level < 3) {
                 val next = remember(t.kind, level) { BeaconTower(t.cell, t.kind).apply { this.level = t.level + 1 }.power }
                 BeaconText("升级后每击 $next，射程多 0.2 格，间隔少 0.05 秒。", beaconMint)
@@ -367,7 +369,7 @@ private fun BeaconTowerMenu(
 }
 
 @Composable
-private fun BeaconPreview(wave: List<BeaconFoe>, title: String = "本波来敌") {
+private fun BeaconPreview(map: BeaconStage, wave: List<BeaconFoe>, title: String = "本波来敌") {
     val counts = remember(wave) { wave.groupingBy { it }.eachCount().entries.toList() }
     Column(Modifier.fillMaxWidth().padding(top = 5.dp).clip(CutCornerShape(10.dp)).background(beaconInk)
         .border(1.dp, Color(0xFF896587), CutCornerShape(10.dp)).padding(8.dp),
@@ -379,7 +381,7 @@ private fun BeaconPreview(wave: List<BeaconFoe>, title: String = "本波来敌")
                     BeaconFace(enemy, Modifier.size(if (LocalBeaconWide.current) 58.dp else 40.dp))
                     Column(Modifier.weight(1f)) {
                         BeaconText("${enemy.title} × $count", StarGold)
-                        BeaconText(enemy.tip, beaconPale)
+                        BeaconText(map.enemyTip(enemy), beaconPale)
                     }
                 }
             }
@@ -435,7 +437,7 @@ private fun BeaconGuide(g: BeaconGame, controls: OrbitControls) {
                     Column(Modifier.weight(1f)) {
                         val unlocked = if (kind in g.map.towers) "" else " · 本关未开放"
                         BeaconText("${kind.title} · ${kind.price} 晶石 · 每击 ${kind.power} · 间隔 ${kind.interval / 20f} 秒 · 射程 ${kind.reach} 格$unlocked", StarGold)
-                        BeaconText(kind.feature)
+                        BeaconText(g.map.towerTip(kind))
                     }
                 }
             }
@@ -447,7 +449,7 @@ private fun BeaconGuide(g: BeaconGame, controls: OrbitControls) {
                     Column(Modifier.weight(1f)) {
                         val seen = if (kind in b.discovered) "已发现" else "未遇见"
                         BeaconText("${kind.title} · $seen" + if (kind in script) " · 即将入场" else "", beaconMint)
-                        BeaconText(kind.tip)
+                        BeaconText(g.map.enemyTip(kind))
                     }
                 }
             }

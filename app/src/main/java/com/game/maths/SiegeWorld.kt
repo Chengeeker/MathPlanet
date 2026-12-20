@@ -330,6 +330,8 @@ private fun SiegeHandCard(
     }
 }
 
+internal fun SiegeGame.albumTouchPage(slot: Int, candidate: SiegeCard) = Triple(deck, slot, candidate)
+
 @Composable
 private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
     var slot by rememberSaveable(game.stage) { mutableIntStateOf(game.pick.coerceAtLeast(0)) }
@@ -347,7 +349,10 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
     }
 
     BoardDialog(onDismissRequest = ::close) {
-        BoxWithConstraints(Modifier.widthIn(max = 860.dp).fillMaxWidth(.96f).heightIn(max = wideHeight)
+        // A dialog is a separate window. Share the board's guard, including
+        // the slot and candidate whose changed details can move the buttons.
+        BoxWithConstraints(Modifier.orbitTapBoundary(controls.taps) { game.albumTouchPage(slot, candidate) }
+            .widthIn(max = 860.dp).fillMaxWidth(.96f).heightIn(max = wideHeight)
             .gardenSurface().padding(horizontal = 13.dp, vertical = 8.dp)) {
             val dual = maxWidth >= 486.dp
             val minimum = with(LocalDensity.current) { 11.sp.toDp() }
@@ -455,9 +460,12 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
                             reason != null -> reason
                             else -> "换入${selectedCard.title}"
                         }
-                        GardenButton(actionText, Modifier.fillMaxWidth(), enabled = available && activeIndex < 0 && reason == null) {
-                            controls.change {
-                                if (game.applyDeck(proposed)) receipt = "${selectedCard.title}已放入卡组"
+                        key(gameDeck, slot, selectedCard) {
+                            GardenButton(actionText, Modifier.fillMaxWidth(),
+                                enabled = available && activeIndex < 0 && reason == null) {
+                                controls.change {
+                                    if (game.applyDeck(proposed, gameDeck)) receipt = "${selectedCard.title}已放入卡组"
+                                }
                             }
                         }
                         if (receipt.isNotBlank()) Text(receipt, color = SpaceInk, fontSize = 14.sp,
@@ -465,16 +473,18 @@ private fun SiegeAlbum(game: SiegeGame, controls: OrbitControls) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             GardenButton("推荐阵容", Modifier.weight(1f), primary = false,
                                 enabled = gameDeck != suggested) {
-                                controls.change { if (game.applyDeck(suggested)) receipt = "已换回本关推荐阵容" }
+                                controls.change { if (game.applyDeck(suggested, gameDeck)) receipt = "已换回本关推荐阵容" }
                             }
                             GardenButton(if (game.usingFavourite) "已收藏" else "收藏卡组",
                                 Modifier.weight(1f), primary = false, enabled = !game.usingFavourite) {
-                                controls.change { game.rememberDeck(); receipt = "已收藏，可在开放这些牌的关卡使用" }
+                                controls.change {
+                                    if (game.rememberDeck(gameDeck)) receipt = "已收藏，可在开放这些牌的关卡使用"
+                                }
                             }
                         }
                         if (game.favouriteReady && !game.usingFavourite) {
                             GardenButton("使用收藏卡组", Modifier.fillMaxWidth(), primary = false) {
-                                controls.change { if (game.useFavourite()) receipt = "已使用收藏卡组" }
+                                controls.change { if (game.useFavourite(gameDeck)) receipt = "已使用收藏卡组" }
                             }
                         }
                     }

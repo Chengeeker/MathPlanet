@@ -27,10 +27,10 @@ internal enum class EstateTile(val title: String, val price: Int = 0, val rent: 
 }
 
 internal enum class EstateRegion(val title: String, val specialty: String) {
-    COAST("珊瑚湾", "路过车站领 25 元，每颗店星再加 5 元"),
-    GROVE("松果镇", "同类两店连锁，每家收租加 10 元"),
-    ALPINE("雪绒峰", "雪季优惠，折扣券可省 15 元"),
-    SKY("云上城", "每轮换一种热门店，买店或升级省 10 元")
+    COAST("珊瑚湾", "过站领25元，每颗星加5元"),
+    GROVE("松果镇", "同类店连锁，每家多收10元"),
+    ALPINE("雪绒峰", "折扣券能省15元"),
+    SKY("云上城", "每轮热门店会变，买店或升级省10元")
 }
 
 internal enum class EstateGoal {

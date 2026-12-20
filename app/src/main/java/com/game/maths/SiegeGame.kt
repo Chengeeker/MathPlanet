@@ -227,19 +227,21 @@ internal class SiegeGame(
         else -> null
     }
 
-    fun applyDeck(cards: List<SiegeCard>): Boolean {
-        if (started || !album || result != OrbitResult.PLAYING || deckError(cards) != null) return false
+    fun applyDeck(cards: List<SiegeCard>, expectedDeck: List<SiegeCard> = deck): Boolean {
+        if (started || !album || result != OrbitResult.PLAYING || deck != expectedDeck || deckError(cards) != null) return false
         deck = cards.toList()
         pick = -1
         note = ""
         return true
     }
 
-    fun rememberDeck() {
-        if (album && !started) favourite = deck.toList()
+    fun rememberDeck(expectedDeck: List<SiegeCard> = deck): Boolean {
+        if (!album || started || deck != expectedDeck) return false
+        favourite = deck.toList()
+        return true
     }
 
-    fun useFavourite() = applyDeck(favourite)
+    fun useFavourite(expectedDeck: List<SiegeCard> = deck) = applyDeck(favourite, expectedDeck)
 
     override fun advance() {
         if (!running) return

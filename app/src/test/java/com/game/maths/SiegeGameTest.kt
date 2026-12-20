@@ -366,6 +366,33 @@ class SiegeGameTest {
         }
     }
 
+    @Test fun albumReflowAndStaleEditsCannotReplaceAnotherSlotOrOverwriteTheFavourite() {
+        val game = SiegeGame(3, 9L)
+        val guard = OrbitTapGuard()
+        game.openAlbum()
+        val original = game.deck
+        assertEquals(listOf(HOUND, GUARD, BOW, MORTAR, METEOR), original)
+        assertTrue(game.rememberDeck(original))
+        val firstSlot = game.albumTouchPage(0, PACK)
+        assertFalse(guard.block(firstSlot, 100L, 100f, 100f))
+        assertTrue(guard.block(game.albumTouchPage(1, PACK), 140L, 100f, 100f))
+        assertTrue(guard.block(game.albumTouchPage(0, GUARD), 150L, 100f, 100f))
+        val replaceHound = original.toMutableList().apply { this[0] = PACK }
+        val replaceGuard = original.toMutableList().apply { this[1] = PACK }
+        assertNull(game.deckError(replaceGuard))
+        assertTrue(game.applyDeck(replaceHound, original))
+        assertTrue(guard.block(game.albumTouchPage(0, PACK), 160L, 100f, 100f))
+        val saved = game.bytes()
+        assertFalse(game.applyDeck(replaceGuard, original))
+        assertFalse(game.rememberDeck(original))
+        assertFalse(game.useFavourite(original))
+        assertArrayEquals(saved, game.bytes())
+        val restored = copy(game)
+        assertEquals(replaceHound, restored.deck)
+        assertTrue(restored.useFavourite(replaceHound))
+        assertEquals(original, restored.deck)
+    }
+
     @Test fun lineupRulesProtectAntiAirAndCurrentBattleAndFavouriteSurvivesOlderSaves() {
         val early = SiegeGame(1, 4)
         early.openAlbum()

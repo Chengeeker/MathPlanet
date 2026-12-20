@@ -66,6 +66,8 @@ internal class OrbitControls(
     val change: (() -> Unit) -> Unit,
     val ask: () -> Unit,
     val paused: Boolean,
+    // Separate dialog windows share the board's last screen-space touch.
+    val taps: OrbitTapGuard,
     // Read these in the drawing pass. They never advance a rule or enter a checkpoint.
     val frameFraction: () -> Float = { 0f },
     val finishTicks: () -> Float = { 0f }

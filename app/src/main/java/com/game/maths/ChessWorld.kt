@@ -223,12 +223,12 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
     }
 
     if (showBook && !controls.paused && !game.running) {
-        ChessJournal(game, details) { controls.audio.tap(); showBook = false }
+        ChessJournal(game, details, controls.taps) { controls.audio.tap(); showBook = false }
     }
     val sale = game.party.getOrNull(sellSlot)
     if (sale != null && sellSlot == game.origin && !controls.paused) {
         val expected = sellSlot
-        ChessModal("送回${sale.beast.label}？", { sellSlot = -1 }) {
+        ChessModal("送回${sale.beast.label}？", controls.taps, { sellSlot = -1 }) {
             Text("${sale.name}将离开本局，返还 ${sale.resale} 金币。送回后剩 ${game.coins + sale.resale} 金币。",
                 color = SpaceInk, fontSize = 16.sp, lineHeight = 23.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -482,10 +482,13 @@ private fun ChessReport(game: ChessGame, controls: OrbitControls, modifier: Modi
 }
 
 @Composable
-private fun ChessModal(title: String, close: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
+private fun ChessModal(title: String, taps: OrbitTapGuard, close: () -> Unit,
+                       body: @Composable ColumnScope.() -> Unit) {
     val height = (LocalConfiguration.current.screenHeightDp.dp - 24.dp).coerceAtLeast(162.dp)
+    val page = remember(title) { Any() }
     BoardDialog(onDismissRequest = close) {
-        Column(Modifier.widthIn(max = 590.dp).fillMaxWidth(.94f).heightIn(max = height)
+        Column(Modifier.orbitTapBoundary(taps) { page }
+            .widthIn(max = 590.dp).fillMaxWidth(.94f).heightIn(max = height)
             .gardenSurface()
             .padding(horizontal = 16.dp, vertical = 9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -500,9 +503,9 @@ private fun ChessModal(title: String, close: () -> Unit, body: @Composable Colum
 }
 
 @Composable
-private fun ChessJournal(game: ChessGame, detail: ChessPiece?, close: () -> Unit) {
+private fun ChessJournal(game: ChessGame, detail: ChessPiece?, taps: OrbitTapGuard, close: () -> Unit) {
     val discovered = ChessBeast.entries.count { game.rank(it) > 0 }
-    ChessModal(detail?.name ?: "动物图鉴 · $discovered/${ChessBeast.entries.size}", close) {
+    ChessModal(detail?.name ?: "动物图鉴 · $discovered/${ChessBeast.entries.size}", taps, close) {
         OrbitReadingText { ChessJournalBody(game, detail) }
     }
 }

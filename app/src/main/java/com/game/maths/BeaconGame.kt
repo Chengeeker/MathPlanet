@@ -55,7 +55,7 @@ internal class BeaconGame(
     override val summary get() = with(battle) {
         val first = if (lives > 0) "守住 $wave 波 · 剩 ${lives} 颗心" else
             "第 $wave 波 · ${breach?.title ?: "敌人"}碰到了灯笼"
-        val end = if (lives > 0) "剩余 $crystals 晶石" else breach?.tip.orEmpty()
+        val end = if (lives > 0) "剩余 $crystals 晶石" else breach?.let(map::enemyTip).orEmpty()
         "$first\n击退 $kills 只 · 清除障碍 $cleared/${map.blocks.size} 处\n$end"
     }
 

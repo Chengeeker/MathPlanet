@@ -95,6 +95,27 @@ internal class BeaconStage(
     val blocks = objects.split(' ').associate { key -> cell(key) to BeaconBlock.entries.single { it.code == key.last() } }
     val waves = script.split(' ').map { wave -> wave.map { code -> BeaconFoe.entries.single { it.symbol == code } } }
     val towers = BeaconKind.entries.take(available)
+    // The guide lists every discovery, even when replaying an early map.
+    // The preview and the loss screen must recommend towers from this map.
+    fun enemyTip(foe: BeaconFoe): String = when {
+        foe == BeaconFoe.FROST && BeaconKind.WIND !in towers ->
+            "不怕冰铃减速。在弯道放快箭，多打几次。"
+        foe == BeaconFoe.SHELL && BeaconKind.RAY !in towers ->
+            "快箭只打三分之一，其他攻击挡 8 点，至少受 1 点伤害。" +
+                if (BeaconKind.BOMB in towers) "用焰果群攻。" else "用冰铃拖慢它。"
+        foe == BeaconFoe.CHIEF && BeaconKind.RAY !in towers ->
+            "快箭只打三分之一，其他攻击挡 2 点。半血加速，碰到灯笼就输，用冰铃拖慢它。"
+        foe == BeaconFoe.TWIN && BeaconKind.BOMB !in towers ->
+            "被打散会变成两个小墨点，在后段放快箭拦住它们。"
+        else -> foe.tip
+    }
+
+    fun towerTip(kind: BeaconKind) = when {
+        kind == BeaconKind.ICE && BeaconKind.BOMB !in towers -> "减速 1.6 秒，让快箭多打几次"
+        kind == BeaconKind.RAY && BeaconKind.BOMB !in towers -> "远射穿甲，发射慢"
+        else -> kind.feature
+    }
+
     val boss = waves.last().contains(BeaconFoe.CHIEF)
     val goal = buildString {
         if (roads.size > 1) append("双路合流，")

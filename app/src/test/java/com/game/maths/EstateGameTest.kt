@@ -485,9 +485,67 @@ class EstateGameTest {
         for (i in listOf(1, 2)) old.lots[i].apply { owner = 0; level = 1 }
         val resumed = old.resume()
         assertTrue(resumed.canClaim)
+        assertTrue(resumed.tiles.indices.all { resumed.details(it).contains("可以结算") })
         assertNull(resumed.reward)
         resumed.finishTurn(WAIT)
         assertEquals(OrbitResult.WON, resumed.result)
+    }
+
+    @Test fun finishingALapNeverAdvertisesAnUnavailablePurchaseButStillPaysLandingEvents() {
+        for (stage in listOf(4, 11)) for ((seller, stars) in listOf(-1 to 0, 0 to 1, 0 to 3, 1 to 1)) {
+            var g = EstateGame(stage, 0)
+            g.earn()
+            val step = g.plans().maxBy { it.steps }
+            val stop = 1
+            g.current.position = ESTATE_STOPS + stop - step.steps
+            g.current.laps = g.trip.target - 1
+            g.lots[stop].apply { owner = seller; level = stars }
+            g.tiles.indices.filter { it != stop && g.tiles[it].shop }.take(2).forEach {
+                g.lots[it].apply { this.owner = 0; this.level = 1 }
+            }
+            val bonus = g.passing(0)
+            val preview = g.preview(step)
+            val offerSkipped = seller != 1 && stars < 3
+            assertEquals(offerSkipped, preview.settles)
+            assertFalse(preview.hasOffer)
+            assertTrue(g.details(stop).endsWith(preview.preview))
+            val change = when {
+                seller == 1 -> -g.rent(stop)
+                stars == 3 -> 15
+                else -> 0
+            }
+            val expected = g.current.cash + bonus + change
+            g.roll(step)
+            assertTrue(g.canClaim)
+            assertEquals(if (offerSkipped) OFFER else REVIEW, g.phase)
+            g.inspect(stop)
+            g = g.resume()
+            val detail = g.details(stop)
+            assertTrue(detail.contains("过站 +$bonus"))
+            assertFalse(detail.contains("升级") || detail.contains("买店"))
+            assertTrue(g.details(0).contains("可以结算"))
+            assertTrue(g.cancel())
+            g.invest()
+            assertEquals(expected, g.current.cash)
+            g.finishTurn(g.phase)
+            assertEquals(OrbitResult.WON, g.result)
+        }
+    }
+
+    @Test fun crossingTheFinishWithOneShopCanStillOfferTheRequiredSecondOne() {
+        val g = EstateGame(4, 0)
+        g.earn()
+        val step = g.plans().maxBy { it.steps }
+        g.current.position = ESTATE_STOPS + 1 - step.steps
+        g.current.laps = g.trip.target - 1
+        g.lots[2].apply { owner = 0; level = 1 }
+        assertTrue(g.preview(step).affordable)
+        g.roll(step)
+        assertFalse(g.canClaim)
+        assertTrue(g.details(1).contains("买店"))
+        g.invest()
+        assertTrue(g.canClaim)
+        assertEquals("本次 · ${g.receipt}", g.details(1))
     }
 
     @Test fun currentStopDetailsDescribeTheActualReceiptAndNotTheNextVisit() {

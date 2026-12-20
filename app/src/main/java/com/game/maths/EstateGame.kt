@@ -52,7 +52,8 @@ internal data class EstateQuote(
     val affordable: Boolean,
     val rent: Int,
     val buyout: Boolean,
-    val message: String
+    val message: String,
+    val settles: Boolean = false
 ) {
     val hasOffer get() = price >= 0
     val action get() = when {
@@ -210,9 +211,16 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
      * a purchase at the player's current cash balance. No draw is consumed. */
     fun details(index: Int): String {
         if (phase == REVIEW && current.position == index) return "本次 · $receipt"
+        // A race can be won by passing the station, before the stop offers
+        // an empty shop or an upgrade. Show the actual bonus, never a purchase
+        // the settlement screen no longer allows.
+        if (canClaim) {
+            val event = if (current.position == index) receipt else ""
+            return "${event}目标达成，可以结算"
+        }
         if (phase == OFFER && current.position == index) return quote(index, paidRent = true).message
         if (current.position == index) return "${name(active)}在这里"
-        if ((phase != CHOOSE && phase != WAIT) || canClaim) return "本轮已走完"
+        if (phase != CHOOSE && phase != WAIT) return "本轮已走完"
         val steps = (index - current.position + ESTATE_STOPS) % ESTATE_STOPS
         val known = if (hand.isEmpty() && stage == 1 && round == 1) estateFirstHand else hand
         // Distinct cards, so the longest possible move is 6 + 5. Inspecting a
@@ -308,6 +316,13 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
         val rent = rent(index)
         val payment = if (lot.owner == active || current.pass || paidRent) 0 else minOf(rent, funds)
         val canInvest = tile.shop && (lot.owner == -1 || lot.owner == active && lot.level < 3)
+        // Only a prospective move has crossed=true. A real landing may still
+        // need to pay rent, collect a full-shop bonus, or buy its second shop.
+        if (crossed && canInvest && active == 0 && trip.goal == LAPS &&
+            current.laps + 1 >= trip.target && shops(0) >= 2) {
+            return EstateQuote(index, tile, lot.owner, lot.level, passIncome, -1,
+                false, rent, false, "${tile.title} · 目标达成，可以结算", settles = true)
+        }
         val price = when {
             buyout -> storeValue(index) + 10
             canInvest -> (tile.price - (if (current.coupon) discount else 0) - (if (hot == tile) 10 else 0)).coerceAtLeast(0)
