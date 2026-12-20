@@ -94,7 +94,8 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, settings: GameSet
         .padding(horizontal = 10.dp, vertical = 5.dp)) {
         val short = maxHeight < 410.dp
         val roomy = orbitRoomy(maxWidth.value.toInt(), maxHeight.value.toInt())
-        val side = maxWidth >= 490.dp || (short && maxWidth >= 410.dp)
+        val minSideWidth = orbitSidePanelMinWidth(maxWidth.value.toInt(), maxHeight.value.toInt())
+        val side = minSideWidth > 0
         val compactButtons = maxWidth / scale < 485.dp
         val showEmblem = side && !compactButtons
         val detailFraction = when {
@@ -176,7 +177,7 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, settings: GameSet
                 }
                 if (side) {
                     val detailWidth = (this@BoxWithConstraints.maxWidth * detailFraction)
-                        .coerceIn(162.dp, if (roomy || scale > 1.2f) 490.dp else 350.dp)
+                        .coerceIn(minSideWidth.dp, if (roomy || scale > 1.2f) 490.dp else 350.dp)
                     val available = this@BoxWithConstraints.maxHeight
                     val cover = when {
                         scale > 1.35f || short && (available < 332.dp || detailWidth < 225.dp) -> null
@@ -193,8 +194,11 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, settings: GameSet
                 }
             }
             if (!side) {
+                val available = this@BoxWithConstraints.maxHeight
+                // Allow the header, tabs, play action and one whole 54 dp tile.
+                val remaining = available - 48.dp * 3 - gap * 4 - 54.dp
                 StagePanel(book, stage, settings, open, model, audio, Modifier.fillMaxWidth(),
-                    gap, maxDetailHeight = this@BoxWithConstraints.maxHeight * .38f)
+                    gap, maxDetailHeight = minOf(available * .38f, remaining.coerceAtLeast(42.dp)))
             }
         }
     }

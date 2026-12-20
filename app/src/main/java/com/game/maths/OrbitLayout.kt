@@ -44,6 +44,15 @@ internal fun orbitGridPlan(
     return OrbitGridPlan(columns, cell, gap, expanded && cell >= 90 * scale)
 }
 
+// Dimensions exclude map padding. Stacking the detail panel in a short split
+// window can leave less than one full level tile between the tabs and the goal.
+// Reserve one 144 dp column plus the 10 dp gutter before sizing the side panel.
+internal fun orbitSidePanelMinWidth(width: Int, height: Int): Int = when {
+    width >= 490 -> 162
+    height < 410 && width >= 300 -> minOf(162, width - 144 - 10)
+    else -> 0
+}
+
 internal fun orbitRoomy(width: Int, height: Int) = width >= 840 && height >= 510
 
 // Keep the physical board, its touch targets and all pixel hit tests unchanged.

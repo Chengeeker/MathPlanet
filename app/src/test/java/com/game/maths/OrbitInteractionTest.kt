@@ -95,6 +95,23 @@ class OrbitInteractionTest {
         assertEquals(second, game.touchPage())
     }
 
+    @Test fun aShortSplitWindowFitsWholeLevelsAlongsideTheScrollableGoal() {
+        // 790 x 640 px at 2x, minus 10 dp padding on both sides and 5 dp at each edge.
+        assertEquals(162, orbitSidePanelMinWidth(375, 310))
+        for (width in listOf(300, 314, 346, 375, 406)) {
+            val panel = orbitSidePanelMinWidth(width, 310)
+            assertTrue(panel in 146..162)
+            val gridWidth = width - panel - 10
+            val gridHeight = 310 - 2 * (48 + 5)
+            val plan = orbitGridPlan(24, gridWidth, gridHeight, 1.18f, expanded = false, bonus = false)
+            assertTrue(gridWidth >= 144)
+            assertTrue(plan.heightDp >= 48)
+            assertTrue(3 * plan.heightDp + 2 * plan.gapDp <= gridHeight)
+        }
+        assertEquals(0, orbitSidePanelMinWidth(375, 640))
+        assertEquals(0, orbitSidePanelMinWidth(280, 310))
+    }
+
     @Test fun gridUsesLargeScreensAndPreservesPhoneTargets() {
         for (count in listOf(16, 18, 20, 24)) {
             val grid = orbitGridPlan(count, 808, 644, 1f, expanded = true, bonus = false)
