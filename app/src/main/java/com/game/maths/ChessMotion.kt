@@ -72,7 +72,10 @@ internal class ChessExchange(private val fight: ChessFight, val beat: ChessBeat)
             (1f - chessEase(tick, 4f, if (melee) 7.3f else RELEASE))
         val action = if (melee) chessEase(tick, if (heavy) 5.7f else 6.9f, hit - .3f) *
             (1f - chessEase(tick, hit + .25f, hit + 3.2f))
-        else chessEase(tick, 4f, RELEASE) * (1f - chessEase(tick, RELEASE + .5f, hit + .7f))
+        // A projectile user's follow-through has to plant by contact. The
+        // attacking paw targets the shoulder of this planted figure, not
+        // a shoulder still travelling forward with the throw.
+        else chessEase(tick, 4f, RELEASE) * (1f - chessEase(tick, RELEASE + .5f, hit))
         val recoil = if (!hurt[slot]) 0f else chessEase(tick, hit, hit + 1.35f) *
             (1f - chessEase(tick, hit + 1.65f, hit + 5f))
         val fall = if (dying[slot]) chessEase(tick, hit + .65f, ChessFight.FALL + .6f) else 0f
@@ -95,11 +98,12 @@ internal class ChessExchange(private val fight: ChessFight, val beat: ChessBeat)
             val gap = abs(grid.x(slot) - grid.x(to))
             val distance = if (shared) gap * .5f - u * reach[slot]
             else gap - u * (reach[slot] + shoulder(to))
-            val step = chessEase(tick, 4.7f, 9.85f) * (1f - chessEase(tick, 10.3f, 16.6f))
+            val step = chessEase(tick, 4.7f, ChessFight.IMPACT.toFloat()) *
+                (1f - chessEase(tick, ChessFight.IMPACT + .3f, 16.6f))
             distance.coerceAtLeast(0f) * step
         } else u * pose.action * .085f
         val lift = when {
-            contact[slot] -> .092f * sin(3.141593f * chessEase(tick, 4.8f, 10.3f)) +
+            contact[slot] -> .092f * sin(3.141593f * chessEase(tick, 4.8f, ChessFight.IMPACT.toFloat())) +
                 .046f * sin(3.141593f * chessEase(tick, 10.4f, 16.3f))
             piece.beast == KITE || piece.beast == BAT -> .113f * pose.action
             else -> .05f * pose.action

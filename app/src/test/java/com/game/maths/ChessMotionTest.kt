@@ -41,6 +41,26 @@ class ChessMotionTest {
         }
     }
 
+    @Test fun everyRangedDefenderPlantsAtImpactOnEitherSideIncludingFlyingAndRoyalPieces() {
+        val melee = setOf(BEAR, BOAR, RAM, GOLEM, CRAB)
+        val tick = ChessFight.IMPACT.toFloat()
+        for (defender in ChessBeast.entries.filterNot { it in melee }) for (i in listOf(3, 9)) {
+            val attacker = 12 - i
+            val side = if (i == 9) 1f else -1f
+            val fight = if (i == 9) duel(BEAR, defender) else duel(defender, BEAR)
+            val exchange = ChessExchange(fight, fight.rounds.first())
+            assertTrue(exchange.touches(attacker, i))
+            for (grid in boards) {
+                val p = exchange.center(grid, i, tick, exchange.pose(i, tick))
+                assertEquals(defender.name, grid.x(i), p.x, .002f)
+                val bear = exchange.center(grid, attacker, tick, exchange.pose(attacker, tick))
+                val contact = exchange.impact(grid, i)
+                assertEquals(defender.name, bear.x + side * .49f * .78f * grid.unit, contact.x, .002f)
+                assertEquals(defender.name, bear.y + .03f * grid.unit, contact.y, .002f)
+            }
+        }
+    }
+
     @Test fun acornLeavesThePaintedHandOnBothSidesAndReloadsAfterContact() {
         val fight = duel(SQUIRREL, SQUIRREL)
         val exchange = ChessExchange(fight, fight.rounds[1])
