@@ -267,7 +267,7 @@ private class AdventurePainter(scope: DrawScope) : GardenArt(scope) {
             line(plank, x, 69f, x + 4f, 73f, 2.6f)
             line(plank, x, 77f, x + 4f, 73f, 2.6f)
         }
-        scope.beaconSprite(Offset(15f, 26f), 15f) { gate() }
+        scope.beaconSprite(Offset(15f, 26f), 15f) { gate(Offset(1f, 0f)) }
         scope.beaconSprite(Offset(131f, 26f), 17f) { lamp() }
         scope.beaconSprite(Offset(128f, 71f), 14f) { obstacle(BeaconBlock.CHEST) }
         scope.beaconSprite(Offset(45f, 26f), 14f) {
