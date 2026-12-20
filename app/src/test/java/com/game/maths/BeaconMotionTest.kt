@@ -48,7 +48,8 @@ class BeaconMotionTest {
         val fast = runner.drawDistance(.8f)
         runner.slow = 18
         assertEquals(stance, runner.stride(0f).angle, 1e-5f)
-        assertTrue(fast > runner.drawDistance(.8f))
+        // Merely changing speed cannot move an actor without a committed tick.
+        assertEquals(fast, runner.drawDistance(.8f), 1e-5f)
         val origin = runner.distance
         battle.hit(BeaconTower(2, BeaconKind.WIND), runner)
         assertEquals(origin - .72f, runner.distance, 1e-5f)
@@ -57,7 +58,92 @@ class BeaconMotionTest {
         assertTrue(runner.drawDistance(2.5f) < origin - .15f)
         runner.pushed -= 5
         assertEquals(runner.distance, runner.drawDistance(0f), 1e-5f)
+        battle.start()
+        battle.spawned = battle.script.size
+        battle.enemies += runner
+        battle.tick()
+        assertEquals(stance, runner.stride(0f).angle, 1e-5f)
         assertTrue(runner.stride(.5f).angle > stance)
+        assertEquals(runner.speed * .05f, runner.drawDistance(1f) - runner.drawDistance(0f), .0001f)
+    }
+
+    @Test fun groundContactIsFixedVerticallyHorizontallyAndAroundCorners() {
+        val road = BeaconRoad("A1 B1 B4 F4")
+        for ((width, height) in listOf(60f to 60f, 108f to 67f, 70f to 99f)) {
+            for (footprint in listOf(.68f, 1f, 1.04f, 1.89f, 4f, 4.62f)) {
+                val want = road.pose(footprint)
+                val r = minOf(width, height) * BeaconFoe.RUNNER.radius
+                for (i in 0..52) {
+                    val lead = BeaconFoot(i * .01f).lead * .74f
+                    val distance = footprint - lead
+                    val pos = road.pose(distance)
+                    val boot = road.ankle(pos, distance, lead, width / r, height / r)
+                    assertEquals(want.x * width, pos.x * width + boot.x * r, .0001f)
+                    assertEquals(want.y * height, pos.y * height + boot.y * r, .0001f)
+                }
+            }
+        }
+    }
+
+    @Test fun tappingTheVisibleWindTargetKeepsItsIdOrCancelsWhenItDies() {
+        val game = BeaconGame(10, 42L)
+        repeat(2) { game.earn() }
+        game.choose(BeaconKind.WIND)
+        game.tap(5) // F1 is in range of the C1–D1 bend.
+        game.launch()
+        val b = game.battle
+        b.entrance = 1
+        repeat(19) { game.advance() }
+        val puff = b.enemies.first { it.lane == 1 }
+        assertEquals(2, puff.cell)
+        assertSame(puff, b.figureAt(3, .3f))
+        val held = checkNotNull(b.figureAt(3, .3f)).id
+        repeat(5) { game.advance() }
+        game.focus(held)
+        assertEquals(held, b.markedId)
+        game.focus(held)
+        assertNull(b.markedId)
+        val next = b.make(BeaconFoe.RUNNER, 1)
+        next.distance = 1f
+        b.enemies.remove(puff)
+        b.enemies.add(next)
+        assertSame(next, b.figureAt(3, .1f))
+        game.focus(held)
+        assertNull(b.markedId)
+    }
+
+    @Test fun fastMovementCannotExtrapolateBeyondAKillOrReverseAtASpeedSwitch() {
+        val b = BeaconCombat(BeaconStages.all.first(), 103L)
+        b.start()
+        b.spawned = b.script.size
+        val echo = b.make(BeaconFoe.ECHO, 0)
+        echo.age = 37
+        echo.distance = 1.75f
+        b.enemies.add(echo)
+        b.tick()
+        b.tick(continued = true)
+        assertEquals(2, b.frameSteps)
+        val end = echo.drawDistance(1f)
+        assertEquals(echo.distance, end, .0001f)
+        assertEquals(1.75f, echo.drawDistance(0f), .0001f)
+        val stance = echo.stride(1f).angle
+        echo.hp = 1
+        b.towers[2] = BeaconTower(2, BeaconKind.ARROW)
+        b.tick()
+        assertSame(echo, b.exits.single().unit)
+        assertEquals(end, echo.drawDistance(0f), .0001f)
+        assertEquals(stance, echo.stride(0f).angle, .0001f)
+        val game = BeaconGame(1, 77L)
+        game.earn()
+        game.choose(BeaconKind.ARROW)
+        game.tap(0)
+        game.launch()
+        game.speed()
+        game.advance()
+        game.speed()
+        assertEquals(2, game.battle.frameSteps)
+        game.advance()
+        assertEquals(1, game.battle.frameSteps)
     }
 
     @Test fun recoilAndContactAreOrderedAndTheBarrelTurnsByTheShortArc() {

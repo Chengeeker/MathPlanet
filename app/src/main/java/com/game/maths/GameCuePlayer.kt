@@ -16,8 +16,11 @@ internal class GameCuePlayer(context: Context, val kind: OrbitKind) {
     private val gate = GameCueGate()
     private val clips = IntArray(GameCue.entries.size)
     private val loaded = mutableSetOf<Int>()
-    private val playing = IntArray(2)
-    private var next = 0
+    private val playing = GameCueStreams(pool::stop) { stream ->
+        // Let the impact speak over just its precursor, without abruptly
+        // clipping that sound or changing music, narration or player settings.
+        pool.setVolume(stream, .12f, .12f)
+    }
     private var released = false
 
     init {
@@ -33,20 +36,17 @@ internal class GameCuePlayer(context: Context, val kind: OrbitKind) {
     fun play(cue: GameCue, enabled: Boolean, foreground: Boolean, speaking: Boolean): Boolean {
         val sample = clips[cue.ordinal]
         if (released || sample !in loaded) return false
-        if (!gate.accept(cue, SystemClock.elapsedRealtime(), enabled, foreground, speaking)) return false
-        val gain = cue.role.gain
-        val stream = pool.play(sample, gain, gain, 1, 0, gate.rate(cue))
-        if (stream == 0) return false
-        playing[next] = stream
-        next = (next + 1) % playing.size
-        return true
+        return gate.accept(cue, SystemClock.elapsedRealtime(), enabled, foreground, speaking) {
+            val gain = cue.role.gain
+            playing.started(cue, pool.play(sample, gain, gain, 1, 0, gate.rate(cue)))
+        }
     }
 
     // Never resume an old explosion or cash register after a pause.
     fun silence() {
         if (released) return
-        for (stream in playing) if (stream != 0) pool.stop(stream)
-        playing.fill(0)
+        playing.silence()
+        gate.silence()
     }
 
     fun close() {

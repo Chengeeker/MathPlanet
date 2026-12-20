@@ -86,6 +86,16 @@ internal fun OrbitScreen(
         finish.floatValue = OrbitFrameClock.FINISH_TICKS
         finalHit = false
     }
+    // Only the live game announces a result, even if a save retry recreates the dialog.
+    var announced by remember(run) { mutableStateOf(run?.game?.result != OrbitResult.PLAYING) }
+    if (run != null && model.sheet == OrbitSheet.RESULT && !finishing) {
+        LaunchedEffect(run) {
+            if (!announced) {
+                announced = true
+                if (model.foreground && model.session === run) audio.gameResult(run.game.result != OrbitResult.LOST)
+            }
+        }
+    }
     val back: () -> Unit = { if (!finishing) model.back(onBack) }
     BackHandler { back() }
     val taps = remember { OrbitTapGuard() }
@@ -159,10 +169,11 @@ private fun OrbitPlay(
     val label = game.reward
     val waiting = run.pending != null && label != null
     val paused = !finishing && (model.sheet != OrbitSheet.NONE || !model.foreground || model.saving)
-    DisposableEffect(run, audio, paused) {
-        if (paused) audio.silenceGame()
+    val quiet = paused || game.holdingFrame
+    DisposableEffect(run, audio, quiet) {
+        if (quiet) audio.silenceGame()
         onDispose {
-            if (!paused) audio.silenceGame()
+            if (!quiet) audio.silenceGame()
         }
     }
     val advancing = !paused && game.running && game.result == OrbitResult.PLAYING
@@ -171,10 +182,12 @@ private fun OrbitPlay(
     LaunchedEffect(run, advancing) {
         if (!advancing) return@LaunchedEffect
         var previous = withFrameNanos { it }
-        while (game.running && game.result == OrbitResult.PLAYING && model.foreground &&
-            model.sheet == OrbitSheet.NONE && model.session === run) {
+        fun canAdvance() = game.running && game.result == OrbitResult.PLAYING && model.foreground &&
+            model.sheet == OrbitSheet.NONE && model.session === run && !model.saving
+        while (canAdvance()) {
             val frame = withFrameNanos { it }
-            if (!model.foreground || model.sheet != OrbitSheet.NONE || model.session !== run) break
+            // A guide can open between the suspension and the next composition.
+            if (!canAdvance()) break
             val count = clock.advance(frame - previous)
             previous = frame
             if (count > 0) {
@@ -262,9 +275,6 @@ private fun OrbitDialog(
     val current = model.sheet
     val game = run?.game
     val saving = model.saving
-    if (current == OrbitSheet.RESULT && game != null) {
-        LaunchedEffect(game) { audio.practiceAnswer(game.result != OrbitResult.LOST) }
-    }
     val title = when (current) {
         OrbitSheet.HELP -> "${book.kind.title}怎么玩"
         OrbitSheet.PAUSE -> "已暂停 · ${stage.name}"

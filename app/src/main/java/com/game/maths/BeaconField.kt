@@ -5,6 +5,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -31,7 +34,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -308,7 +314,7 @@ private fun DrawScope.paintPieces(g: BeaconGame, assembly: BeaconAssembly, contr
     val u = grid.u
     val card = g.card
     val end = grid.cell(g.map.end)
-    val sub = controls.frameFraction() * (if (g.doubleSpeed) 2f else 1f)
+    val sub = controls.frameFraction() * b.frameSteps
     val now = b.clock + sub + controls.finishTicks()
     val shake = 1f - assembly.breach.value
     val danger = b.enemies.any { it.remaining < 1.18f } || shake > 0f || b.lives == 0
@@ -393,7 +399,9 @@ private fun DrawScope.paintFoe(
     val alive = deathAge < 0f
     val split = if (enemy.kind == BeaconFoe.DROP) beaconEase((enemy.age + sub - .6f) / 3.1f) else 1f
     val dying = if (alive) 0f else beaconEase((deathAge - 1.37f) / 3.52f)
-    val p = enemy.road.pose(enemy.drawDistance(if (alive) sub else deathAge))
+    val phase = if (alive) sub / battle.frameSteps else (deathAge / battle.frameSteps).coerceIn(0f, 1f)
+    val d = enemy.drawDistance(phase, if (alive) sub else deathAge)
+    val p = enemy.road.pose(d)
     val center = grid.position(p)
     val r = u * enemy.kind.radius
     val wound = enemy.contact
@@ -419,7 +427,10 @@ private fun DrawScope.paintFoe(
     if (cast > 0f) drawCircle(Color(0xFF66F8A6).copy(.57f * cast), u * (1.52f - cast * 1.22f), at,
         style = Stroke(.039f * u))
     beaconSprite(at, scale) {
-        monster(enemy.kind, enemy.stride(sub), Offset(p.dx, p.dy), dir, force, enemy.rushing, dying, cast)
+        val gait = enemy.stride(phase)
+        monster(enemy.kind, gait, Offset(p.dx, p.dy), dir, force, enemy.rushing, dying, cast) { foot ->
+            enemy.road.ankle(p, d, gait.stride * foot.lead, grid.w / r, grid.h / r)
+        }
         if (enemy.healed > 0) {
             val y = -.16f - .091f * (8 - enemy.healed + sub)
             val tint = Color(0xFFADFF94).copy(((enemy.healed - sub) * .38f).coerceIn(0f, 1f))
@@ -473,7 +484,7 @@ private fun DrawScope.paintShot(shot: BeaconBeam, grid: BeaconGrid, b: BeaconCom
     val hub = grid.point(shot.from) - Offset(0f, if (cannon) .103f * .443f else if (tower != null) .062f else 0f) * u
     val target = shot.victim
     val center = if (target == null) grid.point(shot.to) else {
-        val pose = target.road.pose(target.drawDistance(0f))
+        val pose = target.road.pose(target.drawDistance(age / b.frameSteps, age))
         val mix = 1f - beaconEase((age - BEACON_CONTACT) / 1.5f)
         grid.point(shot.to) * (1f - mix) + grid.position(pose) * mix
     }
@@ -585,10 +596,17 @@ internal fun BeaconField(g: BeaconGame, controls: OrbitControls, modifier: Modif
                 // A mutable board is updated in the ViewModel. Subscribe to its frame in the draw phase.
                 paintPieces(g, assembly, frame.value)
             }
+            val focusing = g.battle.live && card == null && !g.sale && !g.guide && !controls.paused
+            fun focus(id: Int): Boolean {
+                val current = frame.value
+                if (current.paused || !g.canFocus(id)) return false
+                current.change { g.focus(id) }
+                return true
+            }
             for (i in 0 until BEACON_SIZE) {
                 val tower = g.battle.towers[i]
                 val ore = g.battle.blocks[i]
-                val enemy = if (i in map.path) g.enemyOn(i) else null
+                val enemy = if (i in map.path) g.battle.figureAt(i, 0f) else null
                 val desc = when {
                     tower != null -> "${tower.kind.title}塔，${tower.level} 星"
                     ore != null -> "${ore.kind.title}，清除得 ${ore.kind.loot} 晶石"
@@ -606,9 +624,34 @@ internal fun BeaconField(g: BeaconGame, controls: OrbitControls, modifier: Modif
                         contentDescription = "${i / BEACON_W + 1} 行 ${i % BEACON_W + 1} 列，$desc"
                         this.selected = active
                     }
-                Box(if (interact) tile.clickable(role = Role.Button, enabled = !g.sale) {
-                    controls.change { g.tap(i) }
-                } else tile)
+                when {
+                    focusing && i in map.path -> Box(tile.pointerInput(g, i) {
+                        // Hold the ID at touch-down, including a wind-blown enemy still crossing
+                        // a cell boundary. A scroll, a dialog or the actor's death cancels the tap.
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val h = size.height.toFloat().coerceAtLeast(1f)
+                            val id = g.battle.figureAt(i, frame.value.frameFraction(), down.position.x / w,
+                                down.position.y / h, w, h)?.id ?: return@awaitEachGesture
+                            down.consume()
+                            val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                            if ((up.position - down.position).getDistance() > viewConfiguration.touchSlop)
+                                return@awaitEachGesture
+                            up.consume()
+                            focus(id)
+                        }
+                    }.semantics {
+                        if (enemy != null) {
+                            role = Role.Button
+                            onClick { focus(enemy.id) }
+                        }
+                    })
+                    interact -> Box(tile.clickable(role = Role.Button, enabled = !g.sale) {
+                        controls.change { g.tap(i) }
+                    })
+                    else -> Box(tile)
+                }
             }
         }
     }

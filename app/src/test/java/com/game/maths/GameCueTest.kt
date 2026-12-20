@@ -113,6 +113,169 @@ class GameCueTest {
         assertTrue(market.hear(GameCue.LAND, 300))
     }
 
+    @Test fun actualFastChessTicksResolveEvenWhenALateFrameDeliveredTheSwing() {
+        for (delay in listOf(100L, 150L, 200L)) {
+            val game = ChessGame(1, 8)
+            game.earn()
+            game.select(0)
+            game.tap(3)
+            game.cues.take()
+            game.deploy()
+            game.toggleSpeed()
+            val clock = OrbitFrameClock()
+            val gate = GameCueGate()
+            var now = 0L
+            fun frame(ms: Long, expected: GameCue) {
+                now += ms
+                repeat(clock.advance(ms * 1_000_000L)) { game.advance() }
+                assertEquals(expected, game.cues.take())
+                assertTrue(gate.accept(expected, now, true, true, false))
+            }
+            frame(delay, GameCue.SWING)
+            frame(250L - delay, GameCue.CLASH)
+            assertEquals(ChessFight.IMPACT, game.ticks)
+            assertFalse(gate.accept(GameCue.CLASH, 280, true, true, false))
+        }
+    }
+
+    @Test fun catchUpNeverReplacesAnImpactWithALaterLaunchOrABreachWithALesserKill() {
+        for ((winner, other) in listOf(
+            GameCue.STEEL to GameCue.CANNON, GameCue.STEEL to GameCue.BOW,
+            GameCue.CLASH to GameCue.SWING, GameCue.SPLASH to GameCue.VOLLEY,
+            GameCue.LAND to GameCue.STEP, GameCue.WALL to GameCue.ROUT,
+            GameCue.LAMP to GameCue.CLEAR, GameCue.KNOCKOUT to GameCue.CLASH,
+            GameCue.EVOLVE to GameCue.FRIEND
+        )) {
+            val q = GameCues()
+            q.emit(winner)
+            q.emit(other)
+            assertEquals(winner, q.take())
+            q.emit(other)
+            q.emit(winner)
+            assertEquals(winner, q.take())
+            assertNull(q.take())
+        }
+    }
+
+    @Test fun originalLaunchWindowsStillPreventRepeatsButAllowTheirRealContact() {
+        for ((launch, contact, gap) in listOf(
+            Triple(GameCue.BOW, GameCue.STEEL, 100L),
+            Triple(GameCue.CANNON, GameCue.STEEL, 50L),
+            Triple(GameCue.VOLLEY, GameCue.SPLASH, 150L),
+            Triple(GameCue.WAVE, GameCue.BOLT, 50L),
+            Triple(GameCue.WAVE, GameCue.CLEAR, 50L),
+            Triple(GameCue.PET_MAGIC, GameCue.PET_FIRE, 250L),
+            Triple(GameCue.STEP, GameCue.LAND, 70L)
+        )) {
+            val gate = GameCueGate()
+            assertTrue(gate.accept(launch, 0, true, true, false))
+            assertFalse(gate.accept(launch, 30, true, true, false))
+            assertTrue(gate.accept(contact, gap, true, true, false))
+            assertFalse(gate.accept(contact, gap + 10, true, true, false))
+        }
+        val siege = GameCueGate()
+        assertTrue(siege.accept(GameCue.ROUT, 0, true, true, false))
+        assertTrue(siege.accept(GameCue.WALL, 50, true, true, false))
+        assertFalse(siege.accept(GameCue.WALL, 150, true, true, false))
+        assertFalse(siege.accept(GameCue.STEEL, 160, true, true, false))
+        for (cue in listOf(GameCue.ROUT, GameCue.LAMP, GameCue.CLEAR, GameCue.KNOCKOUT)) {
+            val gate = GameCueGate()
+            assertTrue(gate.accept(cue, 0, true, true, false))
+            assertFalse(gate.accept(cue, 154, true, true, false))
+            assertTrue(gate.accept(cue, 155, true, true, false))
+        }
+    }
+
+    @Test fun theShopImmediatelyAfterTheStationStillHasALanding() {
+        val g = EstateGame(1, 14)
+        g.earn()
+        g.current.position = ESTATE_STOPS - 1
+        g.select(2)
+        g.depart()
+        val gate = GameCueGate()
+        assertEquals(GameCue.DEPART, g.cues.take())
+        assertTrue(gate.accept(GameCue.DEPART, 0, true, true, false))
+        repeat(g.travelTicks) { g.advance() }
+        assertEquals(GameCue.TILL, g.cues.take())
+        assertTrue(gate.accept(GameCue.TILL, 200, true, true, false))
+        repeat(g.travelTicks) { g.advance() }
+        assertEquals(EstatePhase.OFFER, g.phase)
+        assertEquals(GameCue.LAND, g.cues.take())
+        assertTrue(gate.accept(GameCue.LAND, 400, true, true, false))
+        assertFalse(gate.accept(GameCue.LAND, 450, true, true, false))
+
+        // The computer travels in three ticks. A four-tick catch-up frame
+        // can include a station at tick 1 and the actual arrival at tick 4.
+        for (arrival in listOf(GameCue.LAND, GameCue.STORE, GameCue.RENT)) {
+            val q = GameCues()
+            q.emit(GameCue.STEP)
+            q.emit(GameCue.TILL)
+            q.emit(arrival)
+            assertEquals(arrival, q.take())
+            assertNull(q.take())
+        }
+    }
+
+    @Test fun silenceReachesTheOldLongClipWhenTheShortMiddleClipAlreadyEnded() {
+        val live = mutableSetOf<Int>()
+        val muted = mutableListOf<Int>()
+        val streams = GameCueStreams({ live.remove(it) }, { muted.add(it) })
+        val gate = GameCueGate()
+        fun start(cue: GameCue, ms: Long, id: Int) {
+            assertTrue(gate.accept(cue, ms, true, true, false) {
+                live.add(id)
+                streams.started(cue, id)
+            })
+        }
+        start(GameCue.DEAL, 0, 11) // 273 ms
+        start(GameCue.CARD, 80, 12) // 103 ms
+        live.remove(12)
+        start(GameCue.DEPART, 205, 13)
+        assertEquals(setOf(11, 13), live)
+        streams.silence()
+        gate.silence()
+        assertTrue(live.isEmpty())
+        start(GameCue.TILL, 210, 14)
+        start(GameCue.LAND, 360, 15)
+        assertEquals(listOf(14), muted)
+        start(GameCue.LAND, 530, 16)
+        assertEquals(setOf(14, 16), live)
+        assertEquals(listOf(14), muted)
+        streams.silence()
+        assertTrue(live.isEmpty())
+    }
+
+    @Test fun aReusedStreamIdIsNeverMistakenForAnOldPrecursor() {
+        val stopped = mutableListOf<Int>()
+        val softened = mutableListOf<Int>()
+        val streams = GameCueStreams({ stopped.add(it) }, { softened.add(it) })
+        assertTrue(streams.started(GameCue.BOW, 15))
+        assertFalse(streams.started(GameCue.CANNON, 0))
+        assertTrue(streams.started(GameCue.STEEL, 15))
+        assertTrue(stopped.isEmpty())
+        assertTrue(softened.isEmpty())
+        streams.silence()
+        streams.silence()
+        assertEquals(listOf(15), stopped)
+    }
+
+    @Test fun neitherAnUnavailableSampleNorAnOldPausedWindowCanSwallowTheNextHit() {
+        val gate = GameCueGate()
+        var starts = 0
+        fun play(ms: Long, enabled: Boolean = true, foreground: Boolean = true, speaking: Boolean = false) =
+            gate.accept(GameCue.BOLT, ms, enabled, foreground, speaking) { ++starts > 1 }
+        assertFalse(play(0, enabled = false))
+        assertFalse(play(1, foreground = false))
+        assertFalse(play(2, speaking = true))
+        assertEquals(0, starts)
+        assertFalse(play(3)) // Sample could not start.
+        assertTrue(play(4))
+        assertFalse(play(5))
+        gate.silence()
+        assertTrue(play(6))
+        assertEquals(3, starts)
+    }
+
     @Test fun catchUpFramePlaysOnlyTheHighestPriorityEventOnce() {
         val q = GameCues()
         q.emit(GameCue.BOLT)

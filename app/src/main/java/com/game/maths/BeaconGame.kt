@@ -108,6 +108,18 @@ internal class BeaconGame(
     fun enemyOn(index: Int): BeaconUnit? = battle.enemies.filter { it.cell == index }
         .minByOrNull { it.remaining }
 
+    /** A press follows one live enemy. Never redirect a release to its replacement. */
+    fun canFocus(id: Int) = editable && battle.live && card == null && battle.enemies.any { it.id == id }
+
+    fun focus(id: Int) {
+        if (!canFocus(id)) return
+        towerCell = null
+        preview = null
+        battle.notice = ""
+        battle.markedId = id.takeIf { it != battle.markedId }
+        battle.markedCell = null
+    }
+
     fun tap(index: Int) {
         if (!editable || index !in 0 until BEACON_SIZE) return
         battle.notice = ""
@@ -146,10 +158,7 @@ internal class BeaconGame(
                 val unit = enemyOn(index)
                 if (unit == null) {
                     battle.note(if (index == map.end) "保护这盏灯笼" else "敌人沿这条路走")
-                } else {
-                    battle.markedId = unit.id.takeIf { it != battle.markedId }
-                    battle.markedCell = null
-                }
+                } else focus(unit.id)
             }
             else -> preview = index
         }
@@ -211,7 +220,7 @@ internal class BeaconGame(
             val lives = battle.lives
             val cleared = battle.cleared
             val hits = battle.impacts
-            battle.tick()
+            battle.tick(continued = it > 0)
             when {
                 battle.lives < lives -> cues.emit(GameCue.LAMP)
                 battle.cleared > cleared -> cues.emit(GameCue.CLEAR)

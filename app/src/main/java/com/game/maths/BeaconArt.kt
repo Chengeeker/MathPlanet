@@ -311,7 +311,7 @@ internal class BeaconArt(scope: DrawScope) : GardenArt(scope) {
     fun monster(
         kind: BeaconFoe, step: BeaconStride? = null, forward: Offset = Offset.Zero,
         hit: Offset = Offset.Zero, hurt: Float = 0f, rush: Boolean = false,
-        falling: Float = 0f, casting: Float = 0f
+        falling: Float = 0f, casting: Float = 0f, ankle: ((BeaconFoot) -> BeaconAnkle)? = null
     ) {
         val base = when (kind) {
             BeaconFoe.PUFF, BeaconFoe.DROP -> soot
@@ -354,9 +354,11 @@ internal class BeaconArt(scope: DrawScope) : GardenArt(scope) {
                 val side = leg.toFloat()
                 val reach = (foot?.lead ?: 0f) * (step?.stride ?: 0f) / kind.radius
                 val lift = (foot?.lift ?: 0f) * (if (run) .32f else .232f)
-                val spread = if (step == null) .32f else .135f + .185f * kotlin.math.abs(forward.y)
-                val ankleX = side * spread + forward.x * reach
-                val ankleY = .711f + .049f * side - lift + forward.y * reach * .36f
+                val anchor = if (foot == null) null else ankle?.invoke(foot)
+                val vertical = kotlin.math.abs(anchor?.directionY ?: forward.y)
+                val spread = if (step == null) .32f else .135f + .185f * vertical
+                val ankleX = side * spread + (anchor?.x ?: (forward.x * reach))
+                val ankleY = .711f + .049f * side - lift + (anchor?.y ?: (forward.y * reach))
                 val hipX = dx * .67f + side * .18f
                 val kneeX = (hipX + ankleX) * .50f + forward.x * (.078f + lift * .50f)
                 val kneeY = .225f + ankleY * .36f + dy * .58f - lift * .4f

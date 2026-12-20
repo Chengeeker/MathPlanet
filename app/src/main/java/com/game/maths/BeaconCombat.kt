@@ -35,6 +35,7 @@ internal class BeaconUnit(
     var contact: BeaconContact? = null
     var pushLength = 0f
     var strideOffset = 0f
+    var travelled = 0f
     var birthLead = 0f
     var age = 0
     var slow = 0
@@ -85,6 +86,9 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
         private set
     var escaped = 0
     var clock = 0
+    // Actual number of simulation steps committed to the current rendered frame.
+    var frameSteps = 1
+        private set
     var live = false
     var breach: BeaconFoe? = null
     var markedCell: Int? = null
@@ -125,7 +129,8 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
     }
 
     /** Advance exactly one 50 ms step. Includes prep-time salvage but never spawns in prep. */
-    fun tick() {
+    fun tick(continued: Boolean = false) {
+        frameSteps = if (continued) 2 else 1
         clock++
         beams.removeAll { --it.ticks <= 0 }
         exits.removeAll { clock - it.tick >= BEACON_SHOT_LIFE }
@@ -135,6 +140,7 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
             spawnDelay = map.interval + random.nextInt(-2, 3)
         }
         for (enemy in enemies) {
+            if (!continued) enemy.travelled = 0f
             enemy.age++
             if (enemy.slow > 0) enemy.slow--
             if (enemy.pushed > 0) enemy.pushed--
@@ -263,7 +269,7 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
                     repeat(2) { i ->
                         children += make(BeaconFoe.DROP, enemy.lane).also {
                             it.distance = (enemy.distance - i * .48f).coerceAtLeast(0f)
-                            it.birthLead = enemy.drawDistance(0f) - it.distance
+                            it.birthLead = enemy.drawDistance(1f, 0f) - it.distance
                         }
                     }
                 }
@@ -273,7 +279,9 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
                     note("击退 4 只 · 晶石 +1")
                 }
             } else {
-                enemy.distance += enemy.speed * .05f
+                val movement = enemy.speed * .05f
+                enemy.distance += movement
+                enemy.travelled += movement
                 if (enemy.remaining > 0f) continue
                 escaped++
                 if (lives > 0) {

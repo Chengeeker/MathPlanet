@@ -66,6 +66,32 @@ internal enum class GameCue(val kind: OrbitKind, val clip: Int, val role: CueRol
     LAMP(OrbitKind.BEACON, R.raw.cue_lamp, CueRole.ACCENT),
     CLEAR(OrbitKind.BEACON, R.raw.cue_clear, CueRole.ACCENT);
 
+    // The end of an exchange is more important than a later launch in a
+    // catch-up frame. A breached defence must not be replaced by a smaller kill.
+    val decisive get() = this == WALL || this == LAMP || this == KNOCKOUT || this == EVOLVE
+    val priority: Int get() = when (role) {
+        CueRole.RHYTHM -> when (this) {
+            SWING, VOLLEY, CANNON, BOW, STEP -> 0
+            else -> 1
+        }
+        CueRole.ACTION -> 2
+        CueRole.ACCENT -> if (decisive) 4 else 3
+        CueRole.REWARD -> 5
+    }
+
+    /** Only related actions may resolve through a launch's quiet window.
+     * One display frame can advance four ticks, or eight on a fast board. */
+    fun follows(previous: GameCue?): Boolean = when (previous) {
+        SWING -> this == CLASH || this == KNOCKOUT
+        VOLLEY -> this == SPLASH
+        BOW, CANNON -> this == STEEL || this == ROUT || this == WALL
+        DEPART, STEP -> this == LAND
+        TILL -> this == LAND || this == STORE || this == RENT
+        WAVE -> kind == OrbitKind.BEACON && (role == CueRole.RHYTHM || this == CLEAR || this == LAMP)
+        SWIPE, PARRY, PET_MAGIC -> kind == OrbitKind.PET && role == CueRole.RHYTHM
+        else -> false
+    }
+
     companion object {
         private val rewards = entries.filter { it.role == CueRole.REWARD }.associateBy { it.kind }
         fun reward(kind: OrbitKind) = rewards.getValue(kind)
@@ -86,7 +112,8 @@ internal class GameCues {
     private var pending: GameCue? = null
 
     fun emit(cue: GameCue) {
-        if (cue.role.ordinal >= (pending?.role?.ordinal ?: -1)) pending = cue
+        // A computer can pass the station and arrive at a shop in four ticks.
+        if (cue.priority >= (pending?.priority ?: -1) || cue.follows(pending)) pending = cue
     }
 
     fun take() = pending.also { pending = null }
@@ -112,11 +139,29 @@ internal class GameCueGate {
 
     private var nextBeat = 0L
     private var nextTap = 0L
+    private var previous: GameCue? = null
+    private val repeatAt = LongArray(GameCue.entries.size)
 
-    fun accept(cue: GameCue, now: Long, enabled: Boolean, foreground: Boolean, speaking: Boolean): Boolean {
-        if (!enabled || !foreground || speaking) return false
+    fun silence() {
+        previous = null
+        nextBeat = 0L
+        nextTap = 0L
+        repeatAt.fill(0L)
+    }
+
+    fun accept(
+        cue: GameCue, now: Long, enabled: Boolean, foreground: Boolean, speaking: Boolean,
+        start: () -> Boolean = { true }
+    ): Boolean {
+        if (!enabled || !foreground || speaking || now < repeatAt[cue.ordinal]) return false
         val cycle = cue.role == CueRole.RHYTHM
-        if (cycle && now < nextBeat || !cycle && cue.role != CueRole.REWARD && now < nextTap) return false
+        if (!cue.follows(previous)) {
+            if (cycle && now < nextBeat) return false
+            if (!cycle && cue.role != CueRole.REWARD && now < nextTap && !cue.decisive) return false
+        }
+        // A rejected SoundPool request must not reserve a future impact slot.
+        if (!start()) return false
+        previous = cue
         nextBeat = now + when {
             cue == GameCue.SWING -> 105L
             cue == GameCue.DEPART || cue == GameCue.STEP -> 120L
@@ -126,6 +171,39 @@ internal class GameCueGate {
             else -> 310L
         }
         if (!cycle) nextTap = now + 68L
+        // Do not let a companion cue turn into a loophole for rapid repeats.
+        if (cycle) repeatAt[cue.ordinal] = nextBeat
+        else if (cue.decisive || cue == GameCue.ROUT || cue == GameCue.CLEAR) repeatAt[cue.ordinal] = now + 155L
         return true
+    }
+}
+
+/** The pool caps concurrent playback, not the age of the active streams.
+ * A short second sound may have ended while the first is still playing.
+ * Keep a handle per sample, stopping any previous copy before forgetting it. */
+internal class GameCueStreams(private val stop: (Int) -> Unit, private val soften: (Int) -> Unit) {
+    private val ids = IntArray(GameCue.entries.size)
+    private var previous: GameCue? = null
+
+    fun started(cue: GameCue, stream: Int): Boolean {
+        if (stream == 0) return false
+        for (other in GameCue.entries) {
+            val id = ids[other.ordinal]
+            if (id == 0) continue
+            when {
+                id == stream -> ids[other.ordinal] = 0
+                other == cue -> stop(id)
+                other == previous && cue.follows(other) -> soften(id)
+            }
+        }
+        ids[cue.ordinal] = stream
+        previous = cue
+        return true
+    }
+
+    fun silence() {
+        for (id in ids) if (id != 0) stop(id)
+        ids.fill(0)
+        previous = null
     }
 }

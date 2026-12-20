@@ -65,6 +65,7 @@ class AudioDirector(private val context: Context) {
     private val plantHitSound = sounds.load(context, R.raw.plant_hit, 1)
     private val zombieBiteSound = sounds.load(context, R.raw.zombie_bite, 1)
     private var gameCues: GameCuePlayer? = null
+    private var gameResultStream = 0
     private val music = runCatching {
         MediaPlayer.create(context, R.raw.adventure_loop)?.apply {
             isLooping = true
@@ -186,9 +187,14 @@ class AudioDirector(private val context: Context) {
 
     internal fun silenceGame() {
         gameCues?.silence()
+        if (gameResultStream != 0) {
+            sounds.stop(gameResultStream)
+            gameResultStream = 0
+        }
     }
 
     internal fun releaseGame() {
+        silenceGame()
         gameCues?.close()
         gameCues = null
     }
@@ -208,7 +214,12 @@ class AudioDirector(private val context: Context) {
         if (disposed || !resumed) return
         val bank = gameCues
         if (correct && bank != null && playCue(GameCue.reward(bank.kind))) vibrateOnce(30)
-        else practiceAnswer(correct)
+        else gameResult(correct)
+    }
+
+    internal fun gameResult(correct: Boolean) {
+        if (!resumed || disposed || gameCues == null) return
+        playAnswer(correct, inGame = true)
     }
 
     fun tap() {
@@ -234,13 +245,17 @@ class AudioDirector(private val context: Context) {
      * suppressed by the classic voiceEnabled flag.
      * One tap -> one result-specific sound and one haptic (never tap()+success()).
      */
-    fun practiceAnswer(correct: Boolean) {
+    fun practiceAnswer(correct: Boolean) = playAnswer(correct, inGame = false)
+
+    private fun playAnswer(correct: Boolean, inGame: Boolean) {
         if (disposed) return
         if (PracticeFeedbackPolicy.shouldPlayResultSound(
                 settings.soundEnabled, narrating, externalNarration)) {
             val soundId = if (correct) successSound else retrySound
             val volume = if (correct) .70f else .55f
-            sounds.play(soundId, volume, volume, 1, 0, 1f)
+            if (inGame && gameResultStream != 0) sounds.stop(gameResultStream)
+            val stream = sounds.play(soundId, volume, volume, 1, 0, 1f)
+            if (inGame) gameResultStream = stream
         }
         vibrateOnce(if (correct) 30 else 38)
     }

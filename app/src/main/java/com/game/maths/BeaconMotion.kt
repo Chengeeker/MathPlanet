@@ -76,14 +76,50 @@ internal data class BeaconContact(val from: BeaconPoint, val health: Int, val ti
 internal data class BeaconExit(val unit: BeaconUnit, val tick: Int)
 
 /** Movement correction is visual only. A gust must not wind the walk cycle backwards. */
-internal fun BeaconUnit.drawDistance(sub: Float): Float {
-    val shove = pushLength * (1f - beaconEase((56 - pushed + sub - BEACON_CONTACT) / 3.5f))
-    val split = birthLead * (1f - beaconEase((age + sub) / 4f))
-    return distance + (if (hp > 0) speed * sub * .05f else 0f) + shove + split
+internal fun BeaconUnit.drawDistance(phase: Float, elapsed: Float = phase): Float {
+    val shove = pushLength * (1f - beaconEase((56 - pushed + elapsed - BEACON_CONTACT) / 3.5f))
+    val split = birthLead * (1f - beaconEase((age + elapsed) / 4f))
+    return travelledTo(phase) + shove + split
 }
 
-internal fun BeaconUnit.stride(sub: Float) = BeaconStride(kind,
-    distance + strideOffset + (if (hp > 0) speed * sub * .05f else 0f), id)
+// Interpolate only a move that already happened. An unexpected KO never snaps the
+// actor backwards from an extrapolated position, even when a fast step ran twice.
+private fun BeaconUnit.travelledTo(phase: Float) = distance - travelled * (1f - phase.coerceIn(0f, 1f))
+
+internal fun BeaconUnit.stride(phase: Float) = BeaconStride(kind, travelledTo(phase) + strideOffset, id)
+
+internal data class BeaconAnkle(val x: Float, val y: Float, val directionY: Float)
+
+/** Sample the supporting shoe on the same curve as the actor, in actual screen proportions. */
+internal fun BeaconRoad.ankle(
+    p: BeaconPathPose, d: Float, lead: Float, widthScale: Float, heightScale: Float
+): BeaconAnkle {
+    val planted = pose(d + lead)
+    return BeaconAnkle((planted.x - p.x) * widthScale, (planted.y - p.y) * heightScale, planted.dy)
+}
+
+/** Hit-test the visible path at pointer down. Retain a full cell tap target for small actors. */
+internal fun BeaconCombat.figureAt(
+    cell: Int, phase: Float, dx: Float = .5f, dy: Float = .5f, width: Float = 1f, height: Float = 1f
+): BeaconUnit? {
+    val square = beaconPoints[cell]
+    val unit = minOf(width, height)
+    var nearest: BeaconUnit? = null
+    var best = Float.POSITIVE_INFINITY
+    for (enemy in enemies) {
+        val p = enemy.road.pose(enemy.drawDistance(phase, phase * frameSteps))
+        val x = (p.x - square.x + .5f - dx) * width
+        val y = (p.y - square.y + .5f - dy) * height
+        val distance = x * x + y * y
+        val radius = (enemy.kind.radius * 1.1f + .04f) * unit
+        if (distance > radius * radius && (abs(p.x - square.x) > .5f || abs(p.y - square.y) > .5f)) continue
+        if (distance <= best) {
+            best = distance
+            nearest = enemy
+        }
+    }
+    return nearest
+}
 
 internal fun beaconFlinch(ticks: Float): Float {
     val t = ticks - BEACON_CONTACT
