@@ -162,7 +162,7 @@ private fun BeaconText(message: String, tint: Color = Color.White, large: Boolea
         else -> FontWeight.Medium
     }
     Text(message, modifier, color = tint, fontSize = font.sp, lineHeight = (if (wide) font + 7 else if (large) 20 else 17).sp,
-        fontWeight = weight)
+        fontWeight = weight, style = OrbitHintStyle)
 }
 
 @Composable
@@ -247,7 +247,9 @@ private fun BeaconChoices(g: BeaconGame, controls: OrbitControls, modifier: Modi
             when {
                 selected != null -> BeaconText("${selected.title} · ${g.map.towerTip(selected)}", beaconPale)
                 battle.live -> BeaconText("本波还可答 ${g.maxAnswers - g.answers} 题", beaconPale)
-                g.reinforce && g.answers == 0 -> BeaconText("答对后点塔升级，或再建一座。", StarGold)
+                g.reinforce && g.answers == 0 -> BeaconLabels(1.35f) {
+                    BeaconText("答对后点塔升级或建塔", StarGold)
+                }
                 BeaconFoe.CHIEF in battle.script -> BeaconText("棱镜打夜枭王，旁边放群攻塔。", StarGold)
                 BeaconFoe.SHELL in battle.script && BeaconKind.RAY !in g.map.towers ->
                     BeaconText("铁盔挡箭，用焰果群攻。", StarGold)

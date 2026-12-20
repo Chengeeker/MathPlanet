@@ -228,11 +228,11 @@ internal fun PetBattleScale(content: @Composable () -> Unit) {
 @Composable
 private fun PetSceneContent(s: PetSession, modifier: Modifier) {
     val g = s.game
-    Box(modifier.clip(RoundedCornerShape(17.dp)).background(TrailInk)) {
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(17.dp)).background(TrailInk)) {
         when {
             g.book != null -> PetBook(s)
             g.scene == PetScene.TRAIL -> PetMap(s)
-            else -> PetBattleScale { PetArena(s) }
+            else -> PetBattleScale { PetArena(s, narrow = maxWidth < 220.dp) }
         }
     }
 }
@@ -364,7 +364,7 @@ internal fun PetLabel(value: String, title: Boolean = false, modifier: Modifier 
     },
         lineHeight = if (title) 21.sp else 18.sp, color = if (title) TrailBerry else TrailInk,
         fontWeight = if (title) FontWeight.Black else FontWeight.Medium,
-        textAlign = TextAlign.Center)
+        textAlign = TextAlign.Center, style = OrbitHintStyle)
 }
 
 private val petStops = listOf(.15f to .255f, .15f to .755f, .54f to .255f, .54f to .755f, .855f to .50f)

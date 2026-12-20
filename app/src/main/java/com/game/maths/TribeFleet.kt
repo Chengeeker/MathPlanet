@@ -356,8 +356,8 @@ private fun TribePlanOrders(s: TribeSession) {
         enrolled == 0 && gap == 0 -> "需派1队"
         else -> "还差$gap"
     }
+    val narrow = LocalTribeNarrow.current
     TribeFieldScale {
-        val narrow = LocalTribeNarrow.current
         OrbitFit("${coast.title}·${foe.title} $headline", color = SpaceInk, max = 16, min = if (narrow) 10 else 11)
         val limit = if (g.hearts == TribeGame.HEARTS) "三星 ${g.committed}/$budget 旗 · "
             else "耐久 ${g.hearts}/${TribeGame.HEARTS} · "
@@ -425,7 +425,11 @@ private fun TribePlanOrders(s: TribeSession) {
         }
     }
     if (g.notice.isNotEmpty()) TribeText(g.notice)
-    if (open) {
+    if (open && narrow && !replace && g.flags > 0 && boost == 0) {
+        TribeFieldScale {
+            OrbitFit("1旗派1队·${foe.counter.title}克${foe.title}", color = TribeNight, max = 13, min = 10)
+        }
+    } else if (open) {
         TribeText(when {
             replace -> "撤回本路小队，只派${foe.counter.title}就够了。"
             g.flags == 0 -> "先答题得旗，再点兵种。"
@@ -433,7 +437,11 @@ private fun TribePlanOrders(s: TribeSession) {
             else -> "每队用 1 旗，${foe.counter.title}克制${foe.title}。"
         })
     }
-    TribeText("${g.phase} · 耐久 ${g.hearts}/${TribeGame.HEARTS}")
+    val progress = "${g.phase} · 耐久 ${g.hearts}/${TribeGame.HEARTS}"
+    // Boss waves add a second label. Keep durability visible by letting that line wrap.
+    if (narrow && !g.wave.chief) {
+        TribeFieldScale { OrbitFit(progress.replace(" ", ""), color = TribeNight, max = 13, min = 10) }
+    } else TribeText(progress)
     if (short && g.hearts == TribeGame.HEARTS) {
         TribeText("按当前布阵，算上后面的对手，全程至少要 ${g.minimumFlags} 旗。")
     }

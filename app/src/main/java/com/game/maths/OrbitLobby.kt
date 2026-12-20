@@ -231,13 +231,12 @@ private fun StageDetails(book: OrbitBook, stage: Int, settings: GameSettings, op
         min = 9, weight = FontWeight.Normal)
     Text(level.name, color = boardLook.accent, fontWeight = FontWeight.Black,
         fontSize = if (roomy) 25.sp else 16.sp, lineHeight = if (roomy) 32.sp else 22.sp)
-    val goalStyle = TextStyle(lineBreak = LineBreak.Heading)
     PinyinText(level.goal, color = Color.White, fontSize = if (roomy) 18.sp else 13.sp,
-        lineHeight = if (roomy) 26.sp else 20.sp, style = goalStyle)
+        lineHeight = if (roomy) 26.sp else 20.sp, style = OrbitHintStyle)
     if (!open) {
         val first = book.campaign.firstOrNull { it !in book.best }
         PinyinText(first?.let { "先通过「${book.stages[it - 1].name}」" } ?: "先通过前一关",
-            color = boardLook.accent, fontSize = 13.sp, style = goalStyle)
+            color = boardLook.accent, fontSize = 13.sp, style = OrbitHintStyle)
     }
     if (stage in book.saves) {
         OrbitFit(saved?.game?.status ?: "进度读取异常", color = boardLook.detail,
@@ -305,6 +304,9 @@ private fun StagePanel(
         }
     }
 }
+
+// Balance short instructions across lines so a final character or unit is not stranded.
+internal val OrbitHintStyle = TextStyle(lineBreak = LineBreak.Heading)
 
 @Composable
 internal fun OrbitFit(text: String, modifier: Modifier = Modifier, color: Color = Color.White,

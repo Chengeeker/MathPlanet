@@ -36,7 +36,7 @@ private val teamColor = Color(0xFF77F4C0)
 private val foeColor = Color(0xFFFF8E9B)
 
 @Composable
-internal fun PetArena(s: PetSession) {
+internal fun PetArena(s: PetSession, narrow: Boolean) {
     val g = s.game
     val enlarged = LocalDensity.current.fontScale >= 1.25f
     val target = g.target
@@ -154,10 +154,14 @@ internal fun PetArena(s: PetSession) {
             }
             else -> "${g.weatherText ?: relationship} · 对手${g.intentText}"
         }
+        // Reserve the two wrapped lines through wind-up and impact. A short move name
+        // must not enlarge the battlefield and shift both pets in mid-attack.
+        val hintLines = if (narrow && !won) 2 else 1
         Column(Modifier.fillMaxWidth().background(skyPanel, RoundedCornerShape(13.dp, 6.dp, 13.dp, 6.dp))
             .padding(horizontal = 6.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (enlarged) line.replace(" ", "") else line, color = if (choosing && g.intent == PetIntent.CRASH)
                 Color(0xFFFFB5B6) else teamColor, fontSize = 14.sp, lineHeight = 18.sp,
+                minLines = hintLines, style = OrbitHintStyle,
                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             if (!won) {
                 // Keep both lines throughout the turn so the sprites do not
@@ -169,6 +173,7 @@ internal fun PetArena(s: PetSession) {
                     else -> "反击遇重击挡10，平时挡2"
                 }
                 Text(if (enlarged) detail.replace(" ", "") else detail, color = skyText, fontSize = 12.sp, lineHeight = 16.sp,
+                    minLines = hintLines, style = OrbitHintStyle,
                     textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
         }

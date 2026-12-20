@@ -129,7 +129,7 @@ internal fun TribeText(
         else -> 16.sp
     },
         lineHeight = if (title) 21.sp else 18.sp, fontWeight = if (title) FontWeight.Black else FontWeight.Medium,
-        textAlign = TextAlign.Center)
+        textAlign = TextAlign.Center, style = OrbitHintStyle)
 }
 
 /** Local effects run only for a short interval after a visible action. Pausing
@@ -731,7 +731,7 @@ private fun TribeBuildActions(s: TribeSession) {
             TribeText(type.effect(1, g.harvest))
             TribePurchase(s, "建造", type.price) { construct(type, index) }
             TribeCommand("重选建筑", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }
-            TribeText(g.incomeLine)
+            TribeIncome(g)
         }
         site != null && g.decision == TribeDecision.MOVE -> {
             TribeText("移动${site.type.title}", true)
@@ -778,10 +778,17 @@ private fun TribeBuildActions(s: TribeSession) {
                 }
             }
             TribeCommand("收起详情", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }
-            TribeText(g.incomeLine)
+            TribeIncome(g)
             TribeBuildMeter(island)
         }
     }
+}
+
+@Composable
+private fun TribeIncome(g: TribeGame) {
+    if (LocalTribeNarrow.current) {
+        TribeFieldScale { OrbitFit(g.incomeLine.replace(" ", ""), color = TribeNight, max = 13, min = 10) }
+    } else TribeText(g.incomeLine)
 }
 
 // Occupied plots include the permanent hall. The first mission's building
