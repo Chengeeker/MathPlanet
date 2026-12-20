@@ -168,7 +168,8 @@ private fun DrawScope.paintGround(map: BeaconStage) {
     for (road in map.roads) {
         val point = grid.cell(road.cells.first())
         beaconGlow(point, .77f * u, Color(0x992C1945))
-        beaconSprite(point, .484f * u) { gate() }
+        val exit = grid.cell(road.cells[1]) - point
+        beaconSprite(point, .484f * u) { gate(exit / exit.getDistance()) }
     }
     val lamp = grid.cell(map.end)
     beaconGlow(lamp, u * 1.02f, Color(0xBBFFB142))

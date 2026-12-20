@@ -15,8 +15,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -101,6 +103,33 @@ private fun ChessLabel(
         autoSize = fit, maxLines = lines)
 }
 
+/** Point the two enamel pennants towards each other from the existing hint rail.
+ * They never cover a piece, an empty landing square, or its touch area. */
+@Composable
+private fun ChessSide(ally: Boolean, modifier: Modifier) {
+    val tint = if (ally) Color(0xFF176A60) else Color(0xFF9E382E)
+    ChessLabel(if (ally) "我方" else "对手", paper,
+        modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val nose = minOf(.19f * w, .38f * h)
+            fun x(v: Float) = if (ally) v else w - v
+            val flag = Path().apply {
+                moveTo(x(0f), 0f)
+                lineTo(x(w - nose), 0f)
+                lineTo(x(w), h * .5f)
+                lineTo(x(w - nose), h)
+                lineTo(x(0f), h)
+                close()
+            }
+            onDrawBehind {
+                drawPath(flag, tint)
+                drawLine(biscuit, Offset(x(0f), 0f), Offset(x(0f), h), 3.dp.toPx())
+            }
+        }.padding(start = if (ally) 3.dp else 8.dp, end = if (ally) 8.dp else 3.dp)
+            .wrapContentHeight(), large = 13, compact = 12, centered = true)
+}
+
 @Composable
 private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
     val timeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
@@ -135,12 +164,24 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
             else (maxWidth * .255f).coerceIn(152.dp, 260.dp),
             minOf(maxWidth * .36f, small * 8.9f + 13.dp))
         val outer = if (maxHeight < minPane || stacked) Modifier.verticalScroll(rememberScrollState()) else Modifier
+        val arenaWidth = if (stacked) maxWidth else maxWidth - shopWidth - 8.dp
         val arena: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val closing = game.result != OrbitResult.PLAYING
-                ChessLabel(if (closing) game.summary else game.hint, if (closing || game.running || game.choosing) StarGold else paper,
-                    Modifier.fillMaxWidth().height(message).wrapContentHeight(), 15, 2, true,
-                    compact = 14, secondary = !game.running && !game.choosing)
+                val hint = if (closing) game.summary else game.hint
+                val width = maxOf(message * 1.95f, small * 2f + 14.dp)
+                // Give a long hint the entire rail in narrow multi-window mode.
+                val teams = !closing && !game.running &&
+                    arenaWidth >= width * 2f + 8.dp + small * (hint.length + 1)
+                Row(Modifier.fillMaxWidth().height(message), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val flag = Modifier.fillMaxHeight().width(width)
+                    if (teams) ChessSide(true, flag)
+                    ChessLabel(hint, if (closing || game.running || game.choosing) StarGold else paper,
+                        Modifier.weight(1f).fillMaxHeight().wrapContentHeight(), 15, 2, true,
+                        compact = 14, secondary = !game.running && !game.choosing)
+                    if (teams) ChessSide(false, flag)
+                }
                 ChessArena(game, controls, Modifier.weight(1f).fillMaxWidth(), showBook || sellSlot >= 0) { open(it) }
                 ChessBar(game, controls, Modifier.fillMaxWidth().height(control),
                     inspect = { open(it) }, onSale = { controls.audio.tap(); sellSlot = game.origin })

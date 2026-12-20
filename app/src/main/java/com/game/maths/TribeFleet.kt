@@ -343,10 +343,12 @@ private fun TribePlanOrders(s: TribeSession) {
     TribeFieldScale {
         OrbitFit("${coast.title}·${foe.title} $headline", color = SpaceInk, max = 16, min = 11)
         val warning = when {
+            !g.canSail -> "回家园建箭塔"
             g.hearts < TribeGame.HEARTS -> "耐久 ${g.hearts}/3 · 点兵撤回"
             over -> if (g.used > budget) "已超标" else "超标·可撤"
             short -> "三星用旗超额"
             tooMany -> "再派超标"
+            enrolled == 0 && g.flags == 0 -> "先答题拿旗"
             enrolled == 0 -> "点兵种派兵"
             else -> "点兵撤回"
         }

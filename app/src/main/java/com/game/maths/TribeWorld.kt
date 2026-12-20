@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -51,7 +52,7 @@ internal object TribeWorld : OrbitWorld {
         OrbitStage(it.title, it.goal, it.region)
     } + OrbitStage("漂流瓶委托", "随机海域的三站攻守，最后一站有首领", "特别航线", true)
     override val instructions = listOf(
-        "第一次上岛，点「在北岸建箭塔」，再点「建造」。右上角答对一题拿旗。点「布阵」，选「盾卫」，再点「开始守岛」。",
+        "第一次上岛，点「答题采集」。答对后点「在北岸建箭塔」，再点「建造」。点「去布阵」，选「盾卫」，再点「开始守岛」。",
         "答对一题，起初得 2 木、2 石、1 面旗。第 5 关起和漂流瓶委托里，奖励翻倍。木材和石头各存 36，旗和待出发的小队合计最多 9。",
         "在「家园」点空地上的加号，选好建筑再点「建造」。点建筑能升级或移动。大本营不能移。回收前看好能拿回多少木材和石头。",
         "点「航线」看对手。点「布阵」，先选海岸，再点兵种。每面令旗派一队，每路最多三队。有敌人的海岸都要派兵。出发前点已派小队能收回令旗。",
@@ -515,14 +516,18 @@ private fun TribeLots(s: TribeSession) {
                                 val index = coast.ordinal * TribeIsland.COLUMNS + col
                                 val site = g.island.site(index)
                                 val selectedCell = g.cell == index
+                                val preview = if (selectedCell && site == null) g.recipe?.let { TribeSite(it, 1) } else null
                                 // One site owns its own progress. Loading a saved island does
                                 // not play twelve construction effects, or re-run a purchase.
                                 val previous = remember(g, index) { arrayOf(site) }
                                 val changed = remember(g, index, site) { previous[0] != site }
                                 SideEffect { previous[0] = site }
                                 val work = if (changed && site != null) tribeCue(site, s.controls.paused) else null
-                                val label = "${coast.title}第 ${col + 1} 格，" + if (site == null) "空地"
-                                    else "${site.type.title} ${site.level} 级"
+                                val label = "${coast.title}第 ${col + 1} 格，" + when {
+                                    site != null -> "${site.type.title} ${site.level} 级"
+                                    preview != null -> "待建${preview.type.title}"
+                                    else -> "空地"
+                                }
                                 val shape = RoundedCornerShape(10.dp)
                                 val focus = when {
                                     selectedCell -> Modifier.background(TribeSand.copy(.32f))
@@ -539,8 +544,12 @@ private fun TribeLots(s: TribeSession) {
                                         s.change { pick(index) }
                                     }.padding(2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Canvas(Modifier.weight(1f).fillMaxWidth()) {
-                                        if (site == null) tribeVacancy(index, selectedCell) else {
+                                    // A translucent blueprint has no foundation, level or
+                                    // completion check. Only a paid site gets those details.
+                                    val plot = Modifier.weight(1f).fillMaxWidth()
+                                    Canvas(if (preview == null) plot else plot.alpha(.60f)) {
+                                        if (preview != null) tribeBuilding(preview, center, size.minDimension * .87f)
+                                        else if (site == null) tribeVacancy(index, selectedCell) else {
                                             val progress = work?.floatValue ?: 1f
                                             val d = size.minDimension
                                             val movement = if (progress < 1f) progress
@@ -550,7 +559,7 @@ private fun TribeLots(s: TribeSession) {
                                             tribeBuilding(site, center, d * .96f, pulse)
                                             if (progress < 1f) tribeConstruction(center, d, progress)
                                         }
-                                        if (selectedCell) {
+                                        if (selectedCell && preview == null) {
                                             val p = Offset(9.dp.toPx(), 9.dp.toPx())
                                             drawCircle(TribeNight, 8.dp.toPx(), p)
                                             drawLine(StarGold, p - Offset(4.dp.toPx(), 0f), p + Offset(-1.dp.toPx(), 3.dp.toPx()),
@@ -559,7 +568,12 @@ private fun TribeLots(s: TribeSession) {
                                                 2.dp.toPx(), StrokeCap.Round)
                                         }
                                     }
-                                    if (name && site != null) Text(site.type.title + " " + site.level, color = TribeTeak, fontSize = 12.sp,
+                                    val caption = when {
+                                        site != null -> site.type.title + " " + site.level
+                                        preview != null -> "待建"
+                                        else -> null
+                                    }
+                                    if (name && caption != null) Text(caption, color = TribeTeak, fontSize = 12.sp,
                                         lineHeight = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier
                                             .background(TribeSand.copy(.92f), RoundedCornerShape(6.dp))
                                             .padding(horizontal = 3.dp))
@@ -573,6 +587,37 @@ private fun TribeLots(s: TribeSession) {
     }
 }
 
+/** Derive the suggested action from the actual island. A replay can have
+ * timber, stone and buildings in stock but no flags for this voyage. */
+internal enum class TribeHomeStep(val button: String, val hint: String) {
+    GATHER("答题采集", "答对 1 题，备好建塔的木石。"),
+    NORTH("在北岸建箭塔", "选好位置，再点「建造」。"),
+    FLAG("答题拿旗", "派盾卫需要 1 面旗。"),
+    PLAN("去布阵", "选盾卫守北岸。")
+}
+
+internal val TribeGame.homeStep: TribeHomeStep?
+    get() = when {
+        page != TribePage.HOME || decision != null || recipe != null -> null
+        cell >= 0 && (island.site(cell) == null || cell == TribeIsland.HALL) -> null
+        !canSail && !island.fits(TribeBuilding.TOWER.price) -> TribeHomeStep.GATHER
+        !canSail -> TribeHomeStep.NORTH
+        stage != 1 || assigned > 0 -> null
+        flags == 0 -> TribeHomeStep.FLAG
+        else -> TribeHomeStep.PLAN
+    }
+
+@Composable
+private fun TribeHomeAction(s: TribeSession, step: TribeHomeStep) {
+    TribeCommand(step.button, Modifier.fillMaxWidth(), subtitle = step.hint) {
+        if (s.game.homeStep == step) when (step) {
+            TribeHomeStep.GATHER, TribeHomeStep.FLAG -> s.ask()
+            TribeHomeStep.NORTH -> s.change { locate(TribeBuilding.TOWER) }
+            TribeHomeStep.PLAN -> s.change { show(TribePage.PLAN) }
+        }
+    }
+}
+
 @Composable
 private fun TribeBuildActions(s: TribeSession) {
     val g = s.game
@@ -580,6 +625,7 @@ private fun TribeBuildActions(s: TribeSession) {
     val island = g.island
     val site = island.site(index)
     val type = g.recipe
+    val step = g.homeStep
     val coast = if (index < 0) "" else TribeCoast.entries[index / TribeIsland.COLUMNS].title
     when {
         index < 0 -> {
@@ -589,14 +635,13 @@ private fun TribeBuildActions(s: TribeSession) {
             TribeFieldScale {
                 OrbitFit(if (large) g.incomeLine.replace(" ", "") else g.incomeLine, color = SpaceInk, max = 13, min = 10)
             }
-            if (!g.canSail) {
-                TribeText("先选箭塔，再点「建造」。")
-                TribeCommand("在北岸建箭塔", Modifier.fillMaxWidth()) { s.change { locate(TribeBuilding.TOWER) } }
+            if (step != null) {
+                TribeHomeAction(s, step)
             } else {
-                TribeText(if (g.stage == 1 && g.assigned == 0) {
-                    if (g.flags == 0) "右上角答题拿旗，再去布阵。" else "去布阵，派盾卫守北岸。"
-                } else g.phase)
+                TribeText(g.phase)
                 TribeCommand("去布阵", Modifier.fillMaxWidth()) { s.change { show(TribePage.PLAN) } }
+            }
+            if (g.canSail) {
                 val unit = g.enemy(g.lane)?.counter
                 val camp = island.level(TribeBuilding.CAMP)
                 if (unit != null && island.rank(unit) < TribeIsland.MAX_RANK) {
@@ -643,7 +688,7 @@ private fun TribeBuildActions(s: TribeSession) {
             TribeCommand("返回家园", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }
         }
         site == null && type != null -> {
-            TribeText("$coast · ${type.title}", true)
+            TribeText("$coast · 待建${type.title}", true)
             TribeText(type.effect(1, g.harvest))
             TribePurchase(s, "建造", type.price) { construct(type) }
             TribeCommand("重选建筑", Modifier.fillMaxWidth(), primary = false) { s.change { cancel() } }
@@ -665,17 +710,14 @@ private fun TribeBuildActions(s: TribeSession) {
             val reason = island.upgradeReason(index)
             TribeText("$coast · ${site.type.title} ${site.level} 级", true)
             TribeText(site.type.effect(site.level, g.harvest))
-            if (g.stage == 1 && g.canSail && site.type != TribeBuilding.HALL && g.assigned == 0) {
-                TribeText(if (g.flags == 0) "右上角答题拿旗，再点「布阵」。"
-                    else "点「布阵」，选盾卫守北岸。", color = Color(0xFF155D51))
-            }
+            if (step != null) TribeHomeAction(s, step)
             when {
                 reason == null -> {
                     TribeText("升级后 · ${site.type.effect(site.level + 1, g.harvest)}")
-                    TribePurchase(s, "升到 ${site.level + 1} 级", site.cost) { improve(site) }
+                    TribePurchase(s, "升到 ${site.level + 1} 级", site.cost, primary = step == null) { improve(site) }
                 }
                 site.type != TribeBuilding.HALL && site.level < 3 ->
-                    TribeCommand("前往大本营", Modifier.fillMaxWidth(), subtitle = reason) {
+                    TribeCommand("前往大本营", Modifier.fillMaxWidth(), primary = step == null, subtitle = reason) {
                         s.change { locate(TribeBuilding.HALL) }
                     }
                 else -> TribeText(reason)
@@ -718,9 +760,11 @@ private fun TribeBuildMeter(island: TribeIsland) {
 }
 
 @Composable
-private fun TribePurchase(s: TribeSession, action: String, price: TribeCost, buy: TribeGame.() -> Unit) {
+private fun TribePurchase(
+    s: TribeSession, action: String, price: TribeCost, primary: Boolean = true, buy: TribeGame.() -> Unit
+) {
     val enough = s.game.island.fits(price)
-    TribeCommand(if (enough) action else "答题采集", Modifier.fillMaxWidth(),
+    TribeCommand(if (enough) action else "答题采集", Modifier.fillMaxWidth(), primary = primary,
         subtitle = if (enough) price.label else "$action · ${price.label}") {
         if (enough) s.change(buy) else s.ask()
     }

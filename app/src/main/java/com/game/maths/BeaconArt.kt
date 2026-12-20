@@ -121,7 +121,7 @@ internal class BeaconArt(scope: DrawScope) : GardenArt(scope) {
         dot(gold, 0f, .734f, .143f, .058f)
     }
 
-    fun gate() {
+    fun gate(exit: Offset) {
         oval(ink.copy(.38f), 0f, .69f, .92f, .23f)
         oval(ink, 0f, .04f, .81f, .83f)
         oval(shade, 0f, .09f, .662f, .68f)
@@ -135,7 +135,17 @@ internal class BeaconArt(scope: DrawScope) : GardenArt(scope) {
         arc(violet, 0f, .08f, .60f, .65f, 224f, 92f, .076f)
         poly(soot, -.24f, -.84f, .24f, -.84f, .145f, -.477f, -.145f, -.477f, edge = .045f)
         poly(pink, 0f, -.811f, .128f, -.689f, 0f, -.513f, -.128f, -.689f, edge = .035f)
-        eyes(0f, .22f, .87f)
+        // A fixed arch and a sign pointing down the first stretch of road.
+        // Reserve blinking eyes for actual, targetable enemies.
+        val center = Offset(0f, .16f)
+        val across = Offset(-exit.y, exit.x)
+        val point = center + exit * .30f
+        val tail = center - exit * .29f
+        line(cream, tail.x, tail.y, point.x, point.y, .13f)
+        for (s in -1..1 step 2) {
+            val end = center + across * (.23f * s)
+            line(cream, end.x, end.y, point.x, point.y, .13f)
+        }
     }
 
     fun obstacle(kind: BeaconBlock, damage: Float = 0f) {

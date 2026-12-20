@@ -525,7 +525,6 @@ private fun DrawScope.drawSiegeLayer(frame: SiegeFrame, progress: Float) {
     val tick = frame.tick
     val clock = tick + progress
     val u = g.diameter
-    val white = Color.White
     if (frame.active != null) {
         for (lane in 0..1) for (col in 0..5) {
             val valid = lane * 6 + col in frame.valid
@@ -553,13 +552,13 @@ private fun DrawScope.drawSiegeLayer(frame: SiegeFrame, progress: Float) {
         }
     }
     for (gun in scene.guns) drawCastle(scene, gun, clock)
-    val preview = frame.preview
-    if (preview != null && preview.at - tick <= 50) {
+    val preview = frame.preview?.takeIf { !frame.finished && it.at - tick in 0..50 }
+    if (preview != null) {
+        // The footprint stays on the road. Do not cover a selected spell's crosshair.
         val p = g.point(preview.x, preview.lane)
-        drawCircle(SiegeCoral.copy(.52f), u * .40f, p)
-        drawCircle(SpaceInk.copy(.62f), u * .27f, p)
-        drawLine(white, p - Offset(0f, .15f) * u, p + Offset(0f, .04f) * u, u * .062f, StrokeCap.Round)
-        drawCircle(white, u * .037f, p + Offset(0f, .14f) * u)
+        drawCircle(SiegeCoral.copy(.24f), u * .42f, p)
+        drawCircle(SpaceInk.copy(.8f), u * .42f, p, style = Stroke(.081f * u))
+        drawCircle(SiegeCoral, u * .42f, p, style = Stroke(.047f * u))
     }
 
     for (f in scene.figures) {
@@ -640,6 +639,23 @@ private fun DrawScope.drawSiegeLayer(frame: SiegeFrame, progress: Float) {
             drawCircle(col.copy(alpha = .34f * (1f - f)), r * .7f, spot)
         }
     }
+    if (preview != null) {
+        // A fighter can cover the entire footprint for several seconds. Put the
+        // warning on the inner curb pointing at the lane, under the health bars.
+        val toward = if (preview.lane == 0) -1f else 1f
+        val center = Offset(g.x(preview.x), g.roadY(preview.lane) - toward * minOf(.24f * g.h, .97f * u))
+        val tip = center + Offset(0f, toward * .35f * u)
+        for (s in -1..1 step 2) {
+            val start = center + Offset(s * .09f * u, toward * .12f * u)
+            drawLine(SpaceInk, start, tip, u * .105f, StrokeCap.Round)
+            drawLine(SiegeCoral, start, tip, u * .05f, StrokeCap.Round)
+        }
+        drawCircle(SpaceInk, u * .208f, center)
+        drawCircle(SiegeCoral, u * .174f, center)
+        drawLine(Color.White, center - Offset(0f, .094f * u), center + Offset(0f, .018f * u),
+            u * .058f, StrokeCap.Round)
+        drawCircle(Color.White, u * .031f, center + Offset(0f, .102f * u))
+    }
     drawRoadBars(scene, clock)
 }
 
@@ -671,6 +687,10 @@ internal fun SiegeRoad(game: SiegeGame, controls: OrbitControls, modifier: Modif
                             append(if (column < 3) "我方" else "对方")
                             append(when (column) { 0, 5 -> "后方"; 1, 4 -> "中段"; else -> "前沿" })
                             if (names.isNotEmpty()) append("，$names")
+                            if (!frame.finished && order != null && lane == order.lane &&
+                                column == order.x / 200 && order.at - frame.tick in 0..50) {
+                                append("，即将出现${order.card.title}")
+                            }
                             if (lane * 6 + column in frame.valid) append("，可用${card?.title}")
                         }
                         // Cancel a held press if the selected spell changes or its tile ceases
