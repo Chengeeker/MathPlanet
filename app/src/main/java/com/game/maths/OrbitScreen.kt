@@ -177,7 +177,7 @@ private fun OrbitPlay(
         }
     }
     val advancing = !paused && game.running && game.result == OrbitResult.PLAYING
-    val clock = remember(run) { OrbitFrameClock() }
+    val clock = remember(run, kind) { OrbitFrameClock(kind) }
     val phase = remember(run) { mutableFloatStateOf(0f) }
     LaunchedEffect(run, advancing) {
         if (!advancing) return@LaunchedEffect

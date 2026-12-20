@@ -72,12 +72,20 @@ internal class OrbitControls(
 )
 
 /** A fixed 20 Hz simulation with a separate drawing phase. No wall clock during pause. */
-internal class OrbitFrameClock {
+internal class OrbitFrameClock(kind: OrbitKind) {
+    // The clock can see a long gap after a slow draw. Do not skip over a pet's
+    // two-tick recoil, a fast chess strike or an entire three-tick shop hop.
+    // These are short, non-interactive turns. Real-time battles keep catching up.
+    private val maxElapsed = STEP_NS * when (kind) {
+        OrbitKind.PET, OrbitKind.CHESS, OrbitKind.ESTATE -> 1
+        OrbitKind.TRIBE -> 2 // The shortest volley reaction lasts three ticks.
+        OrbitKind.SIEGE, OrbitKind.BEACON -> 4
+    }
     private var remainder = 0L
     val fraction: Float get() = (remainder.toFloat() / STEP_NS).coerceAtMost(Math.nextDown(1f))
 
     fun advance(elapsedNanos: Long): Int {
-        remainder += elapsedNanos.coerceIn(0L, 4 * STEP_NS)
+        remainder += elapsedNanos.coerceIn(0L, maxElapsed)
         val count = (remainder / STEP_NS).toInt()
         remainder %= STEP_NS
         return count

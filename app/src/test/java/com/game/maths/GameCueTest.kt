@@ -113,7 +113,7 @@ class GameCueTest {
         assertTrue(market.hear(GameCue.LAND, 300))
     }
 
-    @Test fun actualFastChessTicksResolveEvenWhenALateFrameDeliveredTheSwing() {
+    @Test fun fastChessKeepsTheSwingAndImpactEvenWhenTheAudioConsumerIsLate() {
         for (delay in listOf(100L, 150L, 200L)) {
             val game = ChessGame(1, 8)
             game.earn()
@@ -122,12 +122,16 @@ class GameCueTest {
             game.cues.take()
             game.deploy()
             game.toggleSpeed()
-            val clock = OrbitFrameClock()
+            val clock = OrbitFrameClock(OrbitKind.CHESS)
             val gate = GameCueGate()
             var now = 0L
             fun frame(ms: Long, expected: GameCue) {
                 now += ms
-                repeat(clock.advance(ms * 1_000_000L)) { game.advance() }
+                // Delay draining the cue while several simulation ticks pass.
+                repeat((ms / 50L).toInt()) {
+                    assertEquals(1, clock.advance(OrbitFrameClock.STEP_NS))
+                    game.advance()
+                }
                 assertEquals(expected, game.cues.take())
                 assertTrue(gate.accept(expected, now, true, true, false))
             }
