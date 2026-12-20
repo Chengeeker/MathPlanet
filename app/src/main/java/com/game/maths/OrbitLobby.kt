@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -223,12 +224,13 @@ private fun StageDetails(book: OrbitBook, stage: Int, settings: GameSettings, op
         min = 9, weight = FontWeight.Normal)
     Text(level.name, color = boardLook.accent, fontWeight = FontWeight.Black,
         fontSize = if (roomy) 25.sp else 16.sp, lineHeight = if (roomy) 32.sp else 22.sp)
+    val goalStyle = TextStyle(lineBreak = LineBreak.Heading)
     PinyinText(level.goal, color = Color.White, fontSize = if (roomy) 18.sp else 13.sp,
-        lineHeight = if (roomy) 26.sp else 20.sp)
+        lineHeight = if (roomy) 26.sp else 20.sp, style = goalStyle)
     if (!open) {
         val first = book.campaign.firstOrNull { it !in book.best }
         PinyinText(first?.let { "先通过「${book.stages[it - 1].name}」" } ?: "先通过前一关",
-            color = boardLook.accent, fontSize = 13.sp)
+            color = boardLook.accent, fontSize = 13.sp, style = goalStyle)
     }
     if (stage in book.saves) {
         Text(saved?.game?.status ?: "进度读取异常", color = boardLook.detail, fontSize = 13.sp, lineHeight = 18.sp)

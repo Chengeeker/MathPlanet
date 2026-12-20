@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -282,6 +283,10 @@ internal fun PinyinText(
             view.setTypeface(null,(if(bold)android.graphics.Typeface.BOLD else 0) or
                 (if(italic)android.graphics.Typeface.ITALIC else 0))
             view.setSingleLine(!softWrap)
+            // Honour balanced headings in the ruby view as well as the plain text branch.
+            if(softWrap && style.lineBreak==LineBreak.Heading) {
+                view.breakStrategy=android.text.Layout.BREAK_STRATEGY_BALANCED
+            }
             view.maxLines=maxLines.coerceAtLeast(1)
             view.minLines=minLines.coerceAtLeast(1)
             view.ellipsize=if(overflow==TextOverflow.Ellipsis)TextUtils.TruncateAt.END else null

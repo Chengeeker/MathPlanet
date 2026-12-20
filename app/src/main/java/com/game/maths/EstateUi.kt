@@ -269,7 +269,8 @@ private fun EstateTable(g: EstateGame, controls: OrbitControls, motion: EstateMo
                     g.phase == REVIEW && index == g.current.position -> g.details(index)
                     g.phase == CHOOSE && target -> quote.preview
                     quote.owner >= 0 -> "${g.name(quote.owner)}的 ${quote.level} 星店，租金 ${quote.rent} 元"
-                    g.phase == WAIT || g.phase == CHOOSE -> g.details(index)
+                    // The list of occupants below already names everyone at the active stop.
+                    g.phase == WAIT || g.phase == CHOOSE -> if (index == g.current.position) "" else g.details(index)
                     else -> quote.message.removePrefix(quote.tile.title).trimStart(' ', '·')
                 }
                 val present = g.players.indices.filter { g.players[it].position == index }.joinToString("、") { g.name(it) }
