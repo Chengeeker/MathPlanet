@@ -70,6 +70,17 @@ internal data class TribePose(
     val hammerAngle get() = 24f - 28f * load + 48f * thrust + 21f * spring
     val bowGrip get() = Offset(29f + lean + 6f * thrust, 11f - thrust * 5f)
     val nock get() = bowGrip + Offset(-12f - 16f * load + spring * 3f, 0f)
+    val oarGrip get() = (tribeOarGrip(row) - Offset(0f, TRIBE_SOLDIER_Y)) *
+        (1f / (TRIBE_SOLDIER_SIZE * TRIBE_WARRIOR_SCALE))
+    /** Only the string follows the arrow forward. The drawing hand stays
+     * under the cheek through release, then the elbow drops back to the oar. */
+    val drawingHand: Offset get() {
+        if (!afloat) return nock
+        val chin = Offset(-3f - 4f * row, 11f)
+        if (!fired) return chin + Offset(20f * (1f - load - thrust).coerceAtLeast(0f), 0f)
+        val idle = oarGrip
+        return idle + (chin - idle) * thrust - Offset(8f, 2f) * spring
+    }
     val claw get() = Offset(-33f + 10f * load - 10f * thrust + 8f * flinch, -5f - 9f * load + 5f * thrust)
     val towerAngle get() = -18f * thrust - 11f * load + 11f * spring
     val towerPivot get() = Offset(2f, -11f)

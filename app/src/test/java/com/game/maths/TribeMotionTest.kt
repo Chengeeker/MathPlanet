@@ -106,6 +106,19 @@ class TribeMotionTest {
         assertEquals(1, restored.impactCount)
     }
 
+    @Test fun archerFingersLetGoAtTheCheekWithoutFlyingForwardWithTheArrow() {
+        for (row in listOf(0f, .35f, .72f)) {
+            val loading = tribePose(1f, row = row)
+            assertEquals(0f, (loading.nock - loading.drawingHand).getDistance(), .001f)
+            val before = tribePose(TRIBE_RELEASE - .001f, row = row)
+            val after = tribePose(TRIBE_RELEASE.toFloat(), row = row)
+            assertTrue((after.drawingHand - before.drawingHand).getDistance() < .01f)
+            assertTrue(after.nock.x > after.drawingHand.x + 25f)
+            val rest = tribePose(8f, row = row)
+            assertEquals(rest.oarGrip, rest.drawingHand)
+        }
+    }
+
     @Test fun movingGunwalesNeverEnterTheTowerAndCarryTheMuzzleWithThem() {
         val w = 600f
         for (count in 1..3) for (n in 0..288) {

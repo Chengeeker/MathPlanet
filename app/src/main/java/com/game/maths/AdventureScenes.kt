@@ -270,8 +270,12 @@ private class AdventurePainter(scope: DrawScope) : GardenArt(scope) {
         scope.beaconSprite(Offset(15f, 26f), 15f) { gate() }
         scope.beaconSprite(Offset(131f, 26f), 17f) { lamp() }
         scope.beaconSprite(Offset(128f, 71f), 14f) { obstacle(BeaconBlock.CHEST) }
-        scope.beaconSprite(Offset(45f, 26f), 14f) { monster(BeaconFoe.PUFF, .6f, false, false) }
-        scope.beaconSprite(Offset(55f, 68f), 15f) { monster(BeaconFoe.RUNNER, -.8f, false, false) }
+        scope.beaconSprite(Offset(45f, 26f), 14f) {
+            monster(BeaconFoe.PUFF, BeaconStride(BeaconFoe.PUFF, .157f, 0), Offset(1f, 0f))
+        }
+        scope.beaconSprite(Offset(55f, 68f), 15f) {
+            monster(BeaconFoe.RUNNER, BeaconStride(BeaconFoe.RUNNER, .031f, 0), Offset(.82f, .18f))
+        }
         scope.beaconSprite(Offset(76f, 33f), 19f) { tower(BeaconKind.ICE, 1) }
         scope.beaconSprite(Offset(22f, 68f), 19f) { tower(BeaconKind.ARROW, 2, angle = -.04f) }
         line(foam, 64f, 43f, 60f, 50f, 3.5f)

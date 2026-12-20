@@ -665,10 +665,8 @@ private class TribePainter(scope: DrawScope, private val motion: Float = 0f) : G
         }) { soldierHead(unit, c, effort, pose) }
 
         val backHand = when {
-            unit == TribeUnit.ARCHER -> if (pose.fired) Offset(-16f - pose.spring * 8f, 13f - 4f * pose.spring)
-                else pose.nock
-            pose.afloat -> (tribeOarGrip(pose.row) - Offset(0f, TRIBE_SOLDIER_Y)) *
-                (1f / (TRIBE_SOLDIER_SIZE * TRIBE_WARRIOR_SCALE))
+            unit == TribeUnit.ARCHER -> pose.drawingHand
+            pose.afloat -> pose.oarGrip
             else -> Offset(x - 20f, 16f - 8f * pose.thrust)
         }
         arm(Offset(x - 15f, y + 13f), backHand, c)
