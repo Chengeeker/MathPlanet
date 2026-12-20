@@ -3,6 +3,13 @@ package com.game.maths
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.sin
 
+/** Keep a whole stop in the viewport. Leave a hand-scrolled map alone while it is already visible. */
+internal fun estateReveal(position: Int, first: Int, last: Int, viewport: Int): Int = when {
+    first < position -> first
+    last > position + viewport -> (last - viewport).coerceAtMost(first)
+    else -> position
+}
+
 internal fun estateEase(t: Float, start: Float, end: Float): Float {
     val q = ((t - start) / (end - start)).coerceIn(0f, 1f)
     return q * q * (3f - 2f * q)

@@ -13,7 +13,18 @@ internal data class OrbitStage(
     val bonus: Boolean = false
 )
 
-internal enum class OrbitResult { PLAYING, WON, LOST, DRAW }
+internal enum class OrbitResult {
+    PLAYING, WON, LOST, DRAW;
+
+    // A draw keeps the final impact, without celebrating or asking the player to retry.
+    fun announce(play: (won: Boolean) -> Unit) {
+        when (this) {
+            WON -> play(true)
+            LOST -> play(false)
+            DRAW, PLAYING -> Unit
+        }
+    }
+}
 
 internal interface OrbitGame {
     val stage: Int

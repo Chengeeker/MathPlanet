@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -381,11 +382,19 @@ private fun PetMap(s: PetSession) {
             maxHeight * .48f < 48.dp + labelHeight || maxWidth * .28f < labelMaxWidth
         Canvas(Modifier.fillMaxSize()) { petTrailMap(biome, petStops, cleared, rare, small) }
         if (small) {
-            LazyVerticalGrid(GridCells.Adaptive(85.dp), modifier = Modifier.fillMaxSize(),
+            // At 395 dp the map has 155 dp: two 71.5 dp targets after the
+            // side insets and gap. Leave the larger adaptive layouts intact.
+            val slot = (maxWidth - 12.dp) / 2
+            val paired = slot < 85.dp && slot >= maxOf(70.dp, labelMaxWidth)
+            val diameter = if (paired) ((maxHeight - 16.dp) / 3 - labelHeight)
+                .value.toInt().coerceIn(48, 56) else 48
+            LazyVerticalGrid(if (paired) GridCells.Fixed(2) else GridCells.Adaptive(85.dp),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(PetStop.entries, key = { it.ordinal }) { stop ->
-                    PetMarker(s, stop, Modifier.fillMaxWidth(), 48)
+                items(PetStop.entries, key = { it.ordinal },
+                    span = { GridItemSpan(if (paired && it == PetStop.PEAK) 2 else 1) }) { stop ->
+                    PetMarker(s, stop, Modifier.fillMaxWidth(), diameter, paired)
                 }
             }
         } else {
@@ -400,7 +409,7 @@ private fun PetMap(s: PetSession) {
 }
 
 @Composable
-private fun PetMarker(s: PetSession, stop: PetStop, modifier: Modifier, diameter: Int) {
+private fun PetMarker(s: PetSession, stop: PetStop, modifier: Modifier, diameter: Int, paired: Boolean = false) {
     val g = s.game
     val chosen = g.selected == stop
     val locked = g.lock(stop) != null
@@ -412,7 +421,8 @@ private fun PetMarker(s: PetSession, stop: PetStop, modifier: Modifier, diameter
         else -> 0
     }
     val hidden = g.hidden(stop)
-    val label = listOf(stop.title, if (hidden) "未显现" else pet.name(rank),
+    val markRare = paired && pet.rare && !hidden
+    val label = listOf(stop.title, if (hidden) "未显现" else if (markRare) "稀有${pet.name(rank)}" else pet.name(rank),
         when { passed -> "已通过"; locked -> "未解锁"; else -> "可挑战" }).joinToString("，")
     Column(modifier.clip(RoundedCornerShape(18.dp))
         .semantics(mergeDescendants = true) { contentDescription = label; selected = chosen }
@@ -482,6 +492,10 @@ private fun PetMarker(s: PetSession, stop: PetStop, modifier: Modifier, diameter
             }
             Text(marker + stop.title, color = Color.White, fontWeight = FontWeight.Bold,
                 fontSize = 12.sp, lineHeight = 16.sp)
+            if (markRare) {
+                Spacer(Modifier.width(1.dp))
+                Canvas(Modifier.size(10.dp)) { petSpark(center, size.minDimension * .47f, StarGold) }
+            }
         }
     }
 }

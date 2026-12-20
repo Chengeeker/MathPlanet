@@ -95,11 +95,25 @@ internal class BeaconGame(
         return true
     }
 
-    fun canPlace(kind: BeaconKind, index: Int): Boolean {
-        if (index !in 0 until BEACON_SIZE || index in map.path ||
-            index in battle.blocks || index in battle.towers || kind !in map.towers) return false
-        val center = beaconPoints[index]
-        return map.path.any { center.distance2(beaconPoints[it]) <= kind.reach * kind.reach }
+    fun towerChoices(index: Int): List<BeaconKind> =
+        if (index in battle.blocks || index in battle.towers) emptyList()
+        else map.reachesRoad.getOrNull(index).orEmpty()
+
+    fun canPlace(kind: BeaconKind, index: Int) = kind in towerChoices(index)
+
+    // Old checkpoints can contain a preview on any patch of grass. Keep it
+    // readable, but never draw a build ring or suggest buying out of range.
+    val visiblePreview: Int? get() = preview?.takeIf { index ->
+        val pick = card
+        if (pick == null) towerChoices(index).isNotEmpty() else canPlace(pick, index)
+    }
+
+    fun siteAdvice(index: Int): String {
+        val choices = towerChoices(index)
+        if (choices.isEmpty()) return "离路太远，这格不能建塔"
+        if (choices.size == map.towers.size) return "选好塔，再点亮格确认"
+        val names = choices.joinToString("、") { it.title }
+        return if (card == null) "这格只能建$names" else "射程不够，这格能建$names"
     }
 
     fun choose(kind: BeaconKind) {
@@ -138,7 +152,7 @@ internal class BeaconGame(
                 index in map.path -> battle.note("道路上不能建塔")
                 index in battle.blocks -> battle.note("先取消炮塔选择，再点障碍清理")
                 index in battle.towers -> battle.note("这里已经有塔")
-                !canPlace(pick, index) -> battle.note("离路太远，换个亮格")
+                !canPlace(pick, index) -> battle.note(siteAdvice(index))
                 battle.crystals < pick.price -> {
                     preview = index
                 }
@@ -278,6 +292,7 @@ internal class BeaconGame(
             ?.replace("星灯", "灯笼") // Old checkpoints include the last message verbatim.
         if (selected != null) {
             if (note != null) return note
+            preview?.let { if (!canPlace(selected, it)) return siteAdvice(it) }
             val shortage = selected.price - battle.crystals
             if (shortage > 0) return "还差 $shortage 晶石 · " + when {
                 answers < maxAnswers -> "点上方答题"
@@ -286,14 +301,13 @@ internal class BeaconGame(
                 battle.blocks.isNotEmpty() -> "可换塔或先清除障碍"
                 else -> "本波先用现有塔"
             }
-            if (preview?.let { !canPlace(selected, it) } == true) return "离路太远，换个亮格"
             if (preview != null) return "再点亮格建${selected.title}，点原卡取消"
             return "${selected.title} · 点亮格建造，点原卡取消"
         }
         if (ore != null) return "${ore.kind.title} ${ore.hp}/${ore.kind.hp} · 晶石 +${ore.kind.loot}，" +
             if (battle.breaking) "再点可停" else "附近还缺塔"
         if (target != null) return "集火${target.kind.title} · ${target.hp}/${target.maxHp}"
-        if (preview != null) return "选好塔，再点空位确认"
+        preview?.let { return siteAdvice(it) }
         if (battle.towers.isEmpty()) return when {
             battle.crystals < 4 -> "点上方答题，赚晶石建塔"
             else -> "先选炮塔，再点亮格建造"

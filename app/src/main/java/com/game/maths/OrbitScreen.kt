@@ -92,7 +92,7 @@ internal fun OrbitScreen(
         LaunchedEffect(run) {
             if (!announced) {
                 announced = true
-                if (model.foreground && model.session === run) audio.gameResult(run.game.result != OrbitResult.LOST)
+                if (model.foreground && model.session === run) run.game.result.announce(audio::gameResult)
             }
         }
     }

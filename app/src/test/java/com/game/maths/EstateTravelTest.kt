@@ -7,6 +7,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EstateTravelTest {
+    @Test fun aSmallMapRevealsTheWholeNextStopAndDoesNotRecenterAVisibleOne() {
+        // The 395 x 320 dp layout shows less than three complete 48 dp rows.
+        for (density in 1..3) {
+            val step = 48 * density
+            val height = 142 * density
+            var y = 0
+            for (cell in estateRing + estateRing.reversed()) {
+                val start = step * cell.y
+                val end = start + step
+                val old = y
+                y = estateReveal(y, start, end, height)
+                assertTrue(start >= y && end <= y + height)
+                assertTrue(y in 0..(step * ESTATE_ROWS - height))
+                if (start >= old && end <= old + height) assertEquals(old, y)
+            }
+            assertEquals(0, y)
+        }
+        assertEquals(16, estateReveal(16, 48, 96, 120))
+        assertEquals(48, estateReveal(0, 48, 96, 42))
+    }
+
     private fun samePlace(a: EstatePlace, b: EstatePlace) {
         assertEquals(a.offset.x, b.offset.x, .001f)
         assertEquals(a.offset.y, b.offset.y, .001f)

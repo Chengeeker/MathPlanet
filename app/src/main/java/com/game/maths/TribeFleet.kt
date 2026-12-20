@@ -46,13 +46,21 @@ internal fun TribeDeployment(s: TribeSession) {
     val area = g.voyage.area
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val labelWidth = with(density) { maxOf(62.dp, 13.sp.toDp() * 3.5f) }
+        val dense = maxWidth < 263.dp && density.fontScale < 1.25f
+        val labelWidth = if (dense) 44.dp else with(density) { maxOf(62.dp, 13.sp.toDp() * 3.5f) }
         val rowHeight = with(density) { 17.sp.toDp() + 16.sp.toDp() + 8.dp }
         val h = maxOf(maxHeight, 168.dp, 16.dp + rowHeight * 3f)
-        val w = maxOf(maxWidth, if (density.fontScale >= 1.25f) labelWidth + 216.dp else 263.dp)
+        val minimum = when {
+            dense -> TRIBE_COMPACT_FIELD.dp
+            density.fontScale >= 1.25f -> labelWidth + 216.dp
+            else -> 263.dp
+        }
+        val w = maxOf(maxWidth, minimum)
+        val pad = if (dense) 2.dp else 4.dp
+        val gap = if (dense) 1.dp else 2.dp
         Canvas(Modifier.fillMaxSize()) { tribeWater(area, false) }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())
-            .size(w, h).padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            .size(w, h).padding(horizontal = pad, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (coast in TribeCoast.entries) {
                 val row = coast.ordinal
                 val foe = g.enemy(row)
@@ -73,7 +81,7 @@ internal fun TribeDeployment(s: TribeSession) {
                 Row(Modifier.fillMaxWidth().weight(1f).clip(shape)
                 .background(TribeNight.copy(if (active) .48f else .55f))
                 .drawBehind {
-                    val edge = labelWidth.toPx() + 6.dp.toPx()
+                    val edge = (labelWidth + pad + gap).toPx()
                     drawRect(if (current) TribeTeak else TribeNight, size = Size(edge, size.height))
                     drawLine(TribePine, Offset(edge, 0f), Offset(edge, size.height), 2.dp.toPx())
                     val pathY = size.height * .66f
@@ -91,12 +99,17 @@ internal fun TribeDeployment(s: TribeSession) {
                     .semantics { contentDescription = description; selected = current }
                     .clickable(enabled = active && g.decision == null, role = Role.Button) {
                         s.change { mark(row) }
-                    }.padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    }.padding(horizontal = pad),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
                     Column(Modifier.width(labelWidth), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text((if (ready) "✓ " else "") + coast.title, fontWeight = FontWeight.Black,
-                            color = tint, fontSize = 13.sp, lineHeight = 17.sp)
-                        Text(text, color = tint, fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
+                        val label = (if (ready) "✓ " else "") + coast.title
+                        if (dense) {
+                            OrbitFit(label, color = tint, max = 13, min = 10, weight = FontWeight.Black)
+                            OrbitFit(text.replace(" ", ""), color = tint, max = 12, min = 10)
+                        } else {
+                            Text(label, fontWeight = FontWeight.Black, color = tint, fontSize = 13.sp, lineHeight = 17.sp)
+                            Text(text, color = tint, fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
+                        }
                     }
                     if (active && foe != null) {
                         val roster = g.team(row).toList()
@@ -146,7 +159,8 @@ internal fun TribeDeployment(s: TribeSession) {
                         }
                         val chief = g.wave.isChief(row)
                         val guard = if (current) tribeCue(foe, s.controls.paused) else null
-                        Canvas(Modifier.fillMaxHeight().weight(1f)) {
+                        // The opponent is a preview. Reserve the wider targets for withdrawing squads.
+                        Canvas(Modifier.fillMaxHeight().weight(if (dense) .6f else 1f)) {
                             val d = size.minDimension * .95f
                             val time = guard?.floatValue ?: 1f
                             val readiness = tribePulse(time, 0f, .26f, .47f)
@@ -343,10 +357,12 @@ private fun TribePlanOrders(s: TribeSession) {
         else -> "还差$gap"
     }
     TribeFieldScale {
-        OrbitFit("${coast.title}·${foe.title} $headline", color = SpaceInk, max = 16, min = 11)
+        val narrow = LocalTribeNarrow.current
+        OrbitFit("${coast.title}·${foe.title} $headline", color = SpaceInk, max = 16, min = if (narrow) 10 else 11)
         val limit = if (g.hearts == TribeGame.HEARTS) "三星 ${g.committed}/$budget 旗 · "
             else "耐久 ${g.hearts}/${TribeGame.HEARTS} · "
-        OrbitFit(limit + g.orderAdvice, color = if (g.hearts == TribeGame.HEARTS && (short || tooMany))
+        OrbitFit((if (narrow) limit.replace(" ", "") else limit) + g.orderAdvice,
+            color = if (g.hearts == TribeGame.HEARTS && (short || tooMany))
             Color(0xFF9B3024) else SpaceInk, max = 13, min = 10)
         if (g.canSail) {
             // Keep the launch button below the card grid even when the final squad

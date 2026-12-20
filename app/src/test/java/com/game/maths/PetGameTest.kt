@@ -6,6 +6,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PetGameTest {
+    @Test fun healthReadoutKeepsEachFormAndItsExactHealthOnAShortSplitScreen() {
+        val narrow = 52.5f / (10 * orbitLabelScale(395, 320, 2f))
+        val phone = 139f / (10 * orbitLabelScale(568, 320, 2f))
+        for (pet in PetRoster.all) for (stage in 0..2) for (hp in listOf(30, 9, 0)) {
+            val name = pet.name(stage)
+            val type = pet.type.title
+            val lines = petHealthLines("我方", name, type, hp, 30, narrow)
+            assertEquals(name, lines.first)
+            assertEquals("$type $hp/30", lines.second)
+            assertTrue(name.length <= narrow)
+            val single = petHealthLines("对手", name, type, hp, 30, phone)
+            assertNull(single.second)
+            assertTrue(single.first.endsWith("$name·$type  $hp/30"))
+        }
+        assertEquals("我方  芽角鹿 · 木  27/30", petHealthLines("我方", "芽角鹿", "木", 27, 30, 16f).first)
+    }
+
     private fun PetGame.bytes(): ByteArray = ByteArrayOutputStream().also { save(BattleWriter(it)) }.toByteArray()
 
     private fun PetGame.resume(): PetGame {

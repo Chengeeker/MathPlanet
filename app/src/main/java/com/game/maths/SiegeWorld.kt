@@ -64,6 +64,13 @@ private val bluePennant = Color(0xFF2B5395)
 private val redPennant = Color(0xFF863752)
 private val shieldEdge = Color(0xFF182344)
 
+private val minimumRoad = 100.dp // Two 50 dp lanes.
+
+// Reserve the two lanes before stretching the hand. Scroll only when both
+// rows can no longer keep their 48 dp hit targets together with the field.
+internal fun siegeStackedRowHeight(roadAndHand: Dp, preferred: Dp): Dp =
+    minOf(preferred, ((roadAndHand - minimumRoad) / 2).value.toInt().coerceAtLeast(48).dp)
+
 @Composable
 private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
     val order = game.next
@@ -92,13 +99,15 @@ private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
         val tablet = maxWidth >= 840.dp && maxHeight >= 410.dp
         val header = maxOf(if (tablet) 36.dp else 22.dp, font * 1.20f)
         val footer = maxOf(if (tablet) 34.dp else 22.dp, font * 1.20f)
-        val deck = if (tablet) (maxHeight * .18f).coerceIn(94.dp, 135.dp)
+        val preferredDeck = if (tablet) (maxHeight * .18f).coerceIn(94.dp, 135.dp)
             else maxOf((maxHeight * .22f).coerceIn(54.dp, 88.dp), font * 2.1f + 14.dp)
         val brief = if (tablet && maxHeight >= 490.dp) maxOf(64.dp, font * 2.35f) else 0.dp
-        val reserve = header + footer + (if (stacked) deck * 2 + 2.dp else deck) +
-            (if (brief > 0.dp) brief + 2.dp else 0.dp) + 8.dp
-        val field = maxOf(100.dp, maxHeight - reserve)
-        val scroll = if (maxHeight < reserve + 100.dp) Modifier.verticalScroll(rememberScrollState()) else Modifier
+        val fixed = header + footer + (if (brief > 0.dp) brief + 2.dp else 0.dp) +
+            (if (stacked) 10.dp else 8.dp)
+        val deck = if (stacked) siegeStackedRowHeight(maxHeight - fixed, preferredDeck) else preferredDeck
+        val reserve = fixed + (if (stacked) deck * 2 else deck)
+        val field = maxOf(minimumRoad, maxHeight - reserve)
+        val scroll = if (maxHeight < reserve + minimumRoad) Modifier.verticalScroll(rememberScrollState()) else Modifier
         val type = if (tablet) 19 else 14
         Column(Modifier.fillMaxSize().then(scroll).padding(horizontal = 5.dp, vertical = 1.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -106,7 +115,8 @@ private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SiegeHp(home, game.battle, controls, false, Modifier.weight(1f), type)
                 Box(Modifier.weight(1.4f), contentAlignment = Alignment.Center) {
-                    OrbitFit(forecast, color = if (imminent) siegeFoe else StarGold, max = type)
+                    OrbitFit(forecast, color = if (imminent) siegeFoe else StarGold,
+                        max = type, min = if (stacked) 10 else 11)
                 }
                 SiegeHp(rival, game.battle, controls, true, Modifier.weight(1f), type)
             }
@@ -114,8 +124,10 @@ private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
             if (brief > 0.dp) SiegeBrief(game, game.active, game.battle.ticks, Modifier.fillMaxWidth().height(brief))
             Row(Modifier.fillMaxWidth().height(footer), verticalAlignment = Alignment.CenterVertically) {
                 val minLabel = if (LocalDensity.current.fontScale > 1.5f || stacked) 10 else 11
-                OrbitFit(info, Modifier.weight(1.62f), Color.White, max = type, min = minLabel)
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                OrbitFit(info, Modifier.weight(1.62f), Color.White, max = type, min = if (stacked) 9 else minLabel)
+                if (stacked) Spacer(Modifier.width(4.dp))
+                // Both the recharge time and the automatic-supply count can appear at once.
+                Box(Modifier.weight(if (stacked) 1.2f else 1f), contentAlignment = Alignment.CenterEnd) {
                     OrbitFit(supply, color = supplyColor, max = type - 1, min = minLabel)
                 }
             }

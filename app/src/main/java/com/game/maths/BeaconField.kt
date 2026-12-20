@@ -246,8 +246,8 @@ private fun DrawScope.paintRoute(map: BeaconStage, grid: BeaconGrid, style: Beac
     }
 }
 
-/** An empty build site always retains the plus symbol, including range preview
- * and an unaffordable selection. Only a paid tower can replace it. */
+/** A plus needs a tower that can reach the road. Blue pluses preview range
+ * before the player earns enough crystals. */
 private fun DrawScope.paintSites(sites: List<Int>, lit: Set<Int>, choosing: Boolean, funded: Boolean) {
     val grid = BeaconGrid(this)
     for (index in sites) {
@@ -277,8 +277,10 @@ private fun DrawScope.paintSites(sites: List<Int>, lit: Set<Int>, choosing: Bool
             line(if (active) cream else Color(0xFFEDD8AA), -.47f, -.748f, .47f, -.748f, .058f)
             oval(plate, 0f, -.076f, .741f, .627f, .072f)
             for (i in -1..1 step 2) dot(ink, i * .798f, -.082f, .065f)
-            line(mark, 0f, -.433f, 0f, .283f, .172f)
-            line(mark, -.375f, -.075f, .375f, -.075f, .172f)
+            if (!choosing || active || preview) {
+                line(mark, 0f, -.433f, 0f, .283f, .172f)
+                line(mark, -.375f, -.075f, .375f, -.075f, .172f)
+            }
         }
     }
 }
@@ -351,7 +353,7 @@ private fun DrawScope.paintPieces(g: BeaconGame, assembly: BeaconAssembly, contr
     }
     val selectedTower = g.tower
     val radius = selectedTower?.reach ?: card?.reach
-    val selected = selectedTower?.cell ?: g.preview
+    val selected = selectedTower?.cell ?: g.visiblePreview
     if (radius != null && selected != null) {
         grid.ring(grid.cell(selected), radius, Color(0xFFEEFFFB), .031f * u, Color(0x3988FFFF))
     }
@@ -605,7 +607,7 @@ internal fun BeaconField(g: BeaconGame, controls: OrbitControls, modifier: Modif
         val frame = rememberUpdatedState(controls)
         val assembly = rememberAssembly(g, controls)
         val sites = remember(g, g.battle.blocks.keys.toSet(), g.battle.towers.keys.toSet()) {
-            (0 until BEACON_SIZE).filter { it !in map.path && it !in g.battle.blocks && it !in g.battle.towers }
+            (0 until BEACON_SIZE).filter { g.towerChoices(it).isNotEmpty() }
         }
         val card = g.card
         val funded = card != null && g.battle.crystals >= card.price
@@ -627,6 +629,7 @@ internal fun BeaconField(g: BeaconGame, controls: OrbitControls, modifier: Modif
                 current.change { g.focus(id) }
                 return true
             }
+            val preview = g.visiblePreview
             for (i in 0 until BEACON_SIZE) {
                 val tower = g.battle.towers[i]
                 val ore = g.battle.blocks[i]
@@ -639,9 +642,10 @@ internal fun BeaconField(g: BeaconGame, controls: OrbitControls, modifier: Modif
                     i == map.end -> "灯笼"
                     i in map.path -> if (map.roads.any { it.cells.first() == i }) "入口" else "道路"
                     i in lit -> if (funded) "可建${card?.title}" else "晶石不足，可预览${card?.title}射程"
+                    g.towerChoices(i).size < map.towers.size -> g.siteAdvice(i)
                     else -> "空位"
                 }
-                val active = i == g.towerCell || i == g.preview || i == g.battle.markedCell ||
+                val active = i == g.towerCell || i == preview || i == g.battle.markedCell ||
                     enemy != null && enemy.id == g.battle.markedId
                 val interact = i !in map.path || enemy != null || g.card != null
                 val tile = Modifier.offset(width / BEACON_W * (i % BEACON_W), height / BEACON_H * (i / BEACON_W))

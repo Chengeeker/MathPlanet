@@ -130,6 +130,7 @@ class SiegeMotionTest {
         val shot = b.shots.single()
         assertEquals(GameCue.BOW, g.cues.take())
         val scene = b.scene()
+        assertNull(scene.meleeWave(shot, .5f))
         val shooter = checkNotNull(scene.figure(shot.sourceId))
         assertEquals(shooter.muzzle(), scene.flight(shot, 0f).point)
         near(0f, shooter.pose.nocked)
@@ -263,6 +264,92 @@ class SiegeMotionTest {
         assertEquals(696, a.x)
     }
 
+    @Test fun aCommittedRamBlowOutlastsGustAtTheGateAcrossAllSaveVersions() {
+        for (version in 1..3) {
+            val game = SiegeGame(9, 22L, version = version)
+            repeat(2) { game.earn() }
+            game.select(game.deck.indexOf(GUARD))
+            game.play(1, 0)
+            repeat(219) { game.advance() }
+            val b = game.battle
+            val shot = b.shots.single { it.card == RAM }
+            assertEquals(85, shot.from)
+            assertEquals(221, shot.due)
+            assertNull(b.scene().meleeWave(shot, .5f))
+            game.select(game.deck.indexOf(GUST))
+            game.play(0, 0)
+            assertEquals(281, b.units.single { it.id == shot.sourceId }.x)
+            game.cues.take()
+            val saved = game.bytes()
+            val resumed = SiegeGame.load(9, BattleReader(ByteArrayInputStream(saved)))
+            assertEquals(0, resumed.battle.shots.single { it.card == RAM }.sourceId)
+            for (run in listOf(game, resumed)) {
+                val board = run.battle
+                val blow = board.shots.single { it.card == RAM }
+                val scene = board.scene()
+                val launch = scene.g.point(85, 0)
+                val gate = scene.g.point(0, 0)
+                assertEquals(launch, checkNotNull(scene.meleeWave(blow, 0f)).point)
+                assertArrayEquals(saved, run.bytes())
+                run.advance()
+                val middle = checkNotNull(board.scene().meleeWave(blow, 0f))
+                near((launch.x + gate.x) / 2f, middle.point.x)
+                near(gate.x, checkNotNull(board.scene(1f).meleeWave(blow, 1f)).point.x)
+                assertEquals(550, board.home)
+                run.cues.take()
+                run.advance()
+                assertEquals(521, board.home)
+                assertEquals(GameCue.WALL, run.cues.take())
+                near(1f, board.scene().guns[0].impact)
+                assertFalse(board.shots.contains(blow))
+            }
+            assertArrayEquals(game.bytes(), resumed.bytes())
+        }
+    }
+
+    @Test fun aPushedTargetTakesItsOwnBlowAtTheVisibleContactPoint() {
+        val b = battle()
+        val enemy = SiegeFighter(2, GUARD, true, 0, 570, stun = 99)
+        b.units += SiegeFighter(1, GUARD, false, 0, 500)
+        b.units += enemy
+        b.step()
+        val shot = b.shots.single()
+        assertNull(b.scene().meleeWave(shot, .5f))
+        assertTrue(b.place(GUST, 0, 2))
+        b.step()
+        val scene = b.scene(1f)
+        val start = scene.g.point(500, 0)
+        val contact = checkNotNull(scene.figure(enemy.id)).contactFrom(start)
+        val tip = checkNotNull(scene.meleeWave(shot, 1f)).point
+        near(contact.x, tip.x)
+        near(contact.y, tip.y)
+        assertTrue(tip.x > scene.g.x(shot.end))
+        val hp = enemy.hp
+        b.step()
+        assertEquals(hp - 8, enemy.hp)
+        assertEquals(shot.due, enemy.hurt)
+    }
+
+    @Test fun fallingStopsIncomingWavesButDoesNotRevokeAnOutgoingStrike() {
+        val b = battle()
+        val guard = SiegeFighter(1, GUARD, false, 0, 500)
+        val enemy = SiegeFighter(2, GUARD, true, 0, 570, hp = 5)
+        b.units += listOf(guard, enemy)
+        b.step()
+        val outgoing = b.shots.single { it.foe }
+        val incoming = b.shots.single { !it.foe }
+        assertTrue(b.place(METEOR, 0, 2))
+        val replacement = SiegeFighter(3, GUARD, true, 0, 570, stun = 99)
+        b.units += replacement
+        val scene = b.scene()
+        assertSame(enemy, scene.fallen.single().actor)
+        assertNotNull(scene.meleeWave(outgoing, .5f))
+        assertNull(scene.meleeWave(incoming, .5f))
+        repeat(2) { b.step() }
+        assertEquals(GUARD.hp - 8, guard.hp)
+        assertEquals(GUARD.hp, replacement.hp)
+    }
+
     @Test fun crowdedFormationSpreadsInDepthWithoutChangingRoadOrContactCoordinates() {
         val b = battle()
         b.units += SiegeFighter(1, GUARD, false, 0, 650)
@@ -374,10 +461,13 @@ class SiegeMotionTest {
                 if (foe) 0 else 1200, 0, 99, 0, 1)
         }
         b.shots += SiegeShot(ROLLER, true, 0, 550, 500, 1, 150, 0, 1)
+        val pending = SiegeShot(RAM, true, 0, 85, 0, 0, 29, 0, 2)
+        b.shots += pending
         g.advance()
         assertEquals(OrbitResult.DRAW, g.result)
         assertEquals(GameCue.WALL, g.cues.take())
         val scene = b.scene()
+        assertNull(scene.meleeWave(pending, 1f))
         assertTrue(scene.guns.all { it.impact == 1f && it.breach == 0f })
         assertEquals(g.route.integrity * 2, b.sparks.sumOf { it.wallLoss })
         scene.prepare(6f)

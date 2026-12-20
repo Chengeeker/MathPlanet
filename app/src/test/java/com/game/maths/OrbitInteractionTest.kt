@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OrbitInteractionTest {
+    @Test fun onlyAWonOrLostRoundMakesAResultSound() {
+        val sounds = mutableListOf<Boolean>()
+        for (result in listOf(OrbitResult.PLAYING, OrbitResult.DRAW)) result.announce { sounds += it }
+        assertTrue(sounds.isEmpty())
+        OrbitResult.WON.announce { sounds += it }
+        OrbitResult.LOST.announce { sounds += it }
+        assertEquals(listOf(true, false), sounds)
+    }
+
     @Test fun numericDraftGuidanceNeverRejectsValidDecimalsOrSigns() {
         for (value in listOf("", "0", "11", "2.", "−3", "2÷0.5", "1÷.2+0", "9÷−3", "12.5×2.3")) {
             assertNull(value, orbitDraftHint(value))
@@ -93,6 +102,22 @@ class OrbitInteractionTest {
         assertNotEquals(second, game.touchPage())
         assertTrue(game.cancel())
         assertEquals(second, game.touchPage())
+    }
+
+    @Test fun shortChessWindowShowsCardsBesideTheBoardWhileKeepingEveryFrontCellTouchable() {
+        for (width in listOf(388, 395, 411, 479, 480, 568)) {
+            assertFalse(chessStackedShop(width, 268))
+            val arena = width - 152 - 8
+            val grid = ChessGrid(androidx.compose.ui.geometry.Size(arena.toFloat(), 144f))
+            for (slot in 0..11) {
+                assertTrue("width=$width slot=$slot", grid.width(slot) >= 48f)
+                assertTrue(grid.bounds(slot).height >= 48)
+            }
+        }
+        assertTrue(chessStackedShop(360, 268))
+        assertTrue(chessStackedShop(387, 268))
+        assertTrue(chessStackedShop(395, 560))
+        assertFalse(chessStackedShop(840, 560))
     }
 
     @Test fun aShortSplitWindowFitsWholeLevelsAlongsideTheScrollableGoal() {

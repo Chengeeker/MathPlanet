@@ -33,6 +33,81 @@ class BeaconGameTest {
         assertNull(card)
     }
 
+    @Test fun shortSplitWindowKeepsTheTowerCardsOutOfTheFixedControls() {
+        // 395 x 320, minus the 52 dp HUD and 4 dp of padding on each edge.
+        for (height in listOf(249f, 260f, 300f, 360f)) {
+            val panel = requireNotNull(beaconBottomPanel(387f, height))
+            assertTrue(panel.split)
+            val inside = height - panel.fieldHeight - 6f - 8f
+            assertTrue(inside >= 48f * 2 + 3f) // Guide and launch, on the right.
+            assertTrue(inside >= 20f * 2 + 4f + 48f) // Two-line hint and cards, on the left.
+        }
+        assertNull(beaconBottomPanel(560f, 260f))
+        assertNull(beaconBottomPanel(1272f, 728f))
+        assertFalse(requireNotNull(beaconBottomPanel(387f, 600f)).split)
+    }
+
+    @Test fun buildMarkersMatchStartingTowerRangeOnEveryMapEvenAfterClearing() {
+        for (map in BeaconStages.all + BeaconStages.originalOpening) {
+            for (i in 0 until BEACON_SIZE) {
+                val expected = map.towers.filter { kind ->
+                    i !in map.path && map.path.any { BeaconTower(i, kind).covers(beaconPoints[it]) }
+                }
+                assertEquals("${map.name} · $i", expected, map.reachesRoad[i])
+            }
+        }
+        val first = BeaconGame(1, 10)
+        for (corner in listOf(21, 27)) {
+            assertTrue(first.towerChoices(corner).isEmpty())
+            first.tap(corner)
+            assertNull(first.visiblePreview)
+            assertTrue("不能建塔" in first.hint)
+        }
+    }
+
+    @Test fun clearingRockCanPayWithoutOpeningAnUnreachableSite() {
+        val game = BeaconGame(3, 10)
+        game.earn()
+        game.build(ARROW, 19) // F3 reaches the G2 rock, but G2 cannot reach the road.
+        game.tap(13)
+        repeat(180) { game.advance() }
+        assertEquals(4, game.battle.crystals)
+        assertNull(game.battle.blocks[13])
+        assertTrue(game.towerChoices(13).isEmpty())
+        game.tap(13)
+        val old = game.resume()
+        assertEquals(13, old.preview)
+        assertNull(old.visiblePreview)
+        assertTrue("不能建塔" in old.hint)
+        old.choose(ARROW)
+        old.tap(13)
+        assertTrue("不能建塔" in old.hint)
+        assertEquals(4, old.battle.crystals)
+        assertNull(old.battle.towers[13])
+    }
+
+    @Test fun distantSitesOfferOnlyTheUnlockedLongRangeTowers() {
+        for ((stage, cell) in listOf(8 to 6, 9 to 13, 12 to 20, 17 to 21)) {
+            val game = BeaconGame(stage, 12)
+            assertTrue(game.towerChoices(cell).isEmpty())
+            game.battle.blocks.remove(cell)
+            val choices = if (stage < 10) listOf(RAY, FORK) else listOf(RAY, FORK, WIND)
+            assertEquals(choices, game.towerChoices(cell))
+            game.tap(cell)
+            assertEquals(cell, game.visiblePreview)
+            for (kind in BeaconKind.entries) assertEquals(kind in choices, kind.title in game.hint)
+            game.choose(ICE)
+            assertNull(game.visiblePreview)
+            assertTrue("射程不够" in game.hint)
+            game.earn()
+            game.tap(cell)
+            assertEquals(6, game.battle.crystals)
+            assertNull(game.battle.towers[cell])
+            game.build(RAY, cell)
+            assertEquals(RAY, game.resume().battle.towers[cell]?.kind)
+        }
+    }
+
     @Test fun oldLampNoticeUsesTheNewNameWithoutRewritingTheCheckpoint() {
         val game = BeaconGame(1, 0)
         game.earn()

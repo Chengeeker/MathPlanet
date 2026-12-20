@@ -18,6 +18,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.sin
+
+// Leave room for the coast label, four sites and the four navigation tabs.
+// Width is measured in dp after the outer padding and any tablet zoom.
+internal const val TRIBE_COMPACT_FIELD = 216
+internal fun tribeCommandWidth(width: Float): Float {
+    val standard = (width * .38f).coerceIn(minOf(222f, width * .6f), 380f)
+    return minOf(standard, (width - TRIBE_COMPACT_FIELD - 6f).coerceAtLeast(156f))
+}
+
+internal val LocalTribeNarrow = staticCompositionLocalOf { false }
 
 internal object TribeWorld : OrbitWorld {
     override val stages = TribeVoyage.campaign.map {
@@ -76,10 +87,11 @@ internal object TribeWorld : OrbitWorld {
                 }
             } else {
                 val zoom = minOf(maxWidth / 890.dp, maxHeight / 465.dp).coerceIn(1f, 1.45f)
-                val panel = (maxWidth / zoom * .38f).coerceIn(minOf(222.dp, maxWidth * .6f), 380.dp)
+                val panel = tribeCommandWidth(maxWidth.value / zoom).dp
                 val density = LocalDensity.current
                 val roomy = maxWidth >= 800.dp && maxHeight >= 410.dp
-                CompositionLocalProvider(LocalDensity provides Density(density.density * zoom, density.fontScale)) {
+                CompositionLocalProvider(LocalDensity provides Density(density.density * zoom, density.fontScale),
+                    LocalTribeNarrow provides (panel < 210.dp)) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TribeScene(s, Modifier.fillMaxHeight().weight(1f))
                         TribePanel(s, Modifier.fillMaxHeight().width(panel), roomy)
@@ -234,7 +246,8 @@ internal fun TribeTile(
         else -> TribeHarbor
     }
     val shape = RoundedCornerShape(8.dp)
-    val enlarged = icon != null && LocalDensity.current.fontScale >= 1.22f
+    val narrow = LocalTribeNarrow.current
+    val enlarged = icon != null && (narrow || LocalDensity.current.fontScale >= 1.22f)
     Row(modifier.heightIn(min = 48.dp).clip(shape).background(bg)
         .border(1.5.dp, if (highlight) TribeTeak else TribeNight, shape)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -242,9 +255,11 @@ internal fun TribeTile(
         if (icon != null && !enlarged) Canvas(Modifier.size(36.dp), onDraw = icon)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             // With larger text the price/power line needs the full card width.
-            if (enlarged && icon != null && name.length > 2) Canvas(Modifier.size(30.dp), onDraw = icon)
+            if (enlarged && !narrow && icon != null && name.length > 2) Canvas(Modifier.size(30.dp), onDraw = icon)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (enlarged && icon != null && name.length <= 2) Canvas(Modifier.size(24.dp), onDraw = icon)
+                if (enlarged && icon != null && (narrow || name.length <= 2)) {
+                    Canvas(Modifier.size(if (narrow) 19.dp else 24.dp), onDraw = icon)
+                }
                 OrbitFit(name, max = 14, min = 11,
                     color = if (enabled && highlight) TribeNight else Color.White)
             }
@@ -273,9 +288,15 @@ private fun TribeField(s: TribeSession, modifier: Modifier) {
                 TribePage.BATTLE -> TribeSkirmish(s)
             }
         }
-        if (overview) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (tab in listOf(TribePage.HOME, TribePage.TRAIN, TribePage.PLAN, TribePage.ROUTE)) {
-                TribeDockTab(s, tab, Modifier.weight(1f))
+        if (overview) BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val pages = listOf(TribePage.HOME, TribePage.TRAIN, TribePage.PLAN, TribePage.ROUTE)
+            val columns = if (maxWidth < 204.dp) 2 else 4
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (tabs in pages.chunked(columns)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (tab in tabs) TribeDockTab(s, tab, Modifier.weight(1f))
+                    }
+                }
             }
         }
     }
@@ -497,21 +518,23 @@ private fun TribeLots(s: TribeSession) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val nameSpace = with(LocalDensity.current) { 16.sp.toDp() }
         val height = maxOf(166.dp, maxHeight, 16.dp + (nameSpace * 2f + 8.dp) * 3f)
-        val width = maxOf(265.dp, maxWidth)
+        val dense = maxWidth < 265.dp
+        val width = maxOf(TRIBE_COMPACT_FIELD.dp, maxWidth)
         val name = height / 3f > nameSpace + 55.dp && width / 4f > nameSpace * 3.5f
         Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())) {
             Box(Modifier.size(width, height)) {
                 Canvas(Modifier.fillMaxSize()) { tribeWater(area, home = true) }
                 Canvas(Modifier.fillMaxSize()) { tribeSurf(surf.floatValue) }
-                Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp),
+                Column(Modifier.fillMaxSize().padding(horizontal = if (dense) 1.dp else 6.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (coast in TribeCoast.entries) {
-                        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (dense) 1.dp else 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Text(coast.title.toList().joinToString("\n"), color = Color.White,
                                 fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold,
                                 modifier = Modifier.background(TribeNight, RoundedCornerShape(4.dp))
-                                    .border(1.dp, TribePine, RoundedCornerShape(4.dp)).padding(3.dp))
+                                    .border(1.dp, TribePine, RoundedCornerShape(4.dp))
+                                    .padding(horizontal = if (dense) 2.dp else 3.dp, vertical = 3.dp))
                             repeat(TribeIsland.COLUMNS) { col ->
                                 val index = coast.ordinal * TribeIsland.COLUMNS + col
                                 val site = g.island.site(index)
@@ -573,10 +596,13 @@ private fun TribeLots(s: TribeSession) {
                                         preview != null -> "待建"
                                         else -> null
                                     }
-                                    if (name && caption != null) Text(caption, color = TribeTeak, fontSize = 12.sp,
-                                        lineHeight = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier
-                                            .background(TribeSand.copy(.92f), RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 3.dp))
+                                    if (caption != null && (name || dense && height >= 190.dp)) {
+                                        val badge = Modifier.background(TribeSand.copy(.92f), RoundedCornerShape(6.dp))
+                                        if (dense) OrbitFit(caption.replace(" ", ""), badge.padding(horizontal = 1.dp),
+                                            color = TribeTeak, max = 11, min = 9)
+                                        else Text(caption, color = TribeTeak, fontSize = 12.sp, lineHeight = 16.sp,
+                                            fontWeight = FontWeight.Bold, modifier = badge.padding(horizontal = 3.dp))
+                                    }
                                 }
                             }
                         }
@@ -609,7 +635,13 @@ internal val TribeGame.homeStep: TribeHomeStep?
 
 @Composable
 private fun TribeHomeAction(s: TribeSession, step: TribeHomeStep) {
-    TribeCommand(step.button, Modifier.fillMaxWidth(), subtitle = step.hint) {
+    val hint = if (LocalTribeNarrow.current) when (step) {
+        TribeHomeStep.GATHER -> "答对1题攒够木石"
+        TribeHomeStep.NORTH -> "接着点「建造」"
+        TribeHomeStep.FLAG -> "派盾卫要1面旗"
+        TribeHomeStep.PLAN -> "选盾卫守北岸"
+    } else step.hint
+    TribeCommand(step.button, Modifier.fillMaxWidth(), subtitle = hint) {
         if (s.game.homeStep == step) when (step) {
             TribeHomeStep.GATHER, TribeHomeStep.FLAG -> s.ask()
             TribeHomeStep.NORTH -> s.change { locate(TribeBuilding.TOWER) }
@@ -629,7 +661,8 @@ private fun TribeBuildActions(s: TribeSession) {
     val coast = if (index < 0) "" else TribeCoast.entries[index / TribeIsland.COLUMNS].title
     when {
         index < 0 -> {
-            val large = LocalDensity.current.fontScale >= 1.7f
+            val narrow = LocalTribeNarrow.current
+            val large = narrow || LocalDensity.current.fontScale >= 1.7f
             val home = "${island.hall} 级大本营"
             OrbitFit(home, color = TribeTeak, max = if (LocalCompactGameLabels.current) 15 else 16, min = 12)
             TribeFieldScale {
@@ -663,11 +696,17 @@ private fun TribeBuildActions(s: TribeSession) {
                     }
                 }
             }
-            TribeText("点加号建造，点建筑升级。\n造好的建筑会一直保留。")
+            TribeText(when {
+                !g.canSail -> "大本营外再建1座。\n点加号选空地。"
+                narrow -> "点加号建造，点楼升级。\n建筑一直保留。"
+                else -> "点加号建造，点建筑升级。\n造好的建筑会一直保留。"
+            })
             TribeBuildMeter(island)
-            OrbitFit("上限 · 木石各${TribeIsland.STORE}，令旗和小队共${TribeGame.FLAGS}",
-                color = SpaceInk, max = 13, min = 11, weight = FontWeight.Medium)
-            OrbitFit("三星 · 满耐久，最多用${g.voyage.thrifty}面旗",
+            OrbitFit(if (narrow) "上限 木石各${TribeIsland.STORE}，旗和队共${TribeGame.FLAGS}"
+                else "上限 · 木石各${TribeIsland.STORE}，令旗和小队共${TribeGame.FLAGS}",
+                color = SpaceInk, max = 13, min = if (narrow) 10 else 11, weight = FontWeight.Medium)
+            OrbitFit(if (narrow) "三星 满耐久，最多${g.voyage.thrifty}旗"
+                else "三星 · 满耐久，最多用${g.voyage.thrifty}面旗",
                 color = SpaceInk, max = 13, min = 11, weight = FontWeight.Medium)
         }
         site == null && type == null -> {
@@ -745,12 +784,17 @@ private fun TribeBuildActions(s: TribeSession) {
     }
 }
 
+// Occupied plots include the permanent hall. The first mission's building
+// objective excludes it, so this meter reports space, not objective progress.
+internal val TribeIsland.occupiedPlots get() = buildings + 1
+internal val TribeIsland.plotLabel get() = "已用 $occupiedPlots/${TribeIsland.CELLS} 格"
+
 @Composable
 private fun TribeBuildMeter(island: TribeIsland) {
-    val used = island.buildings + 1 // Include the permanent hall in the twelve plots.
+    val used = island.occupiedPlots
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("已建 $used/${TribeIsland.CELLS} 座", color = SpaceInk, fontWeight = FontWeight.Bold,
+        Text(island.plotLabel, color = SpaceInk, fontWeight = FontWeight.Bold,
             fontSize = 13.sp, lineHeight = 18.sp)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             repeat(TribeIsland.CELLS) { n ->

@@ -95,6 +95,14 @@ internal class BeaconStage(
     val blocks = objects.split(' ').associate { key -> cell(key) to BeaconBlock.entries.single { it.code == key.last() } }
     val waves = script.split(' ').map { wave -> wave.map { code -> BeaconFoe.entries.single { it.symbol == code } } }
     val towers = BeaconKind.entries.take(available)
+    // A cleared obstacle exposes terrain, not necessarily a foundation. Use a
+    // new tower's range, never the longer range of an upgraded neighbour.
+    val reachesRoad = List(BEACON_SIZE) { index ->
+        if (index in path) emptyList() else towers.filter { kind ->
+            path.any { beaconPoints[index].distance2(beaconPoints[it]) <= kind.reach * kind.reach }
+        }
+    }
+
     // The guide lists every discovery, even when replaying an early map.
     // The preview and the loss screen must recommend towers from this map.
     fun enemyTip(foe: BeaconFoe): String = when {

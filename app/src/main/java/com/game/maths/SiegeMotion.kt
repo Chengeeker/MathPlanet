@@ -268,3 +268,21 @@ internal fun siegeArc(from: Offset, end: Offset, t: Float, lift: Float): SiegeAr
     return SiegeArc(from + delta * f - Offset(0f, lift * 4f * f * (1f - f)),
         delta - Offset(0f, lift * 4f * (1f - 2f * f)))
 }
+
+/** A released blow is committed. If the attacker is gone, stunned or out of
+ * reach, carry its momentum from the recorded launch point. Saves also keep
+ * that point but deliberately omit the transient source id and joint pose. */
+internal fun SiegeScene.meleeWave(shot: SiegeShot, progress: Float): SiegeArc? {
+    val card = shot.card ?: return null
+    if (card.antiair || frame.finished) return null
+    val target = figure(shot.target)?.takeIf { it.downAt < 0 }
+    // A fallen target's dust or a new unit on its tile cannot take its hit.
+    if (shot.target != 0 && target == null) return null
+    val attacker = figure(shot.sourceId)?.actor
+    if (attacker != null && attacker.hp > 0 && attacker.stun <= frame.tick &&
+        abs(attacker.x - (target?.actor?.x ?: shot.end)) <= card.reach) return null
+    val start = g.point(shot.from, shot.lane)
+    val end = target?.contactFrom(start) ?: g.point(shot.end, shot.lane)
+    val t = (frame.tick - shot.born + progress) / (shot.due - shot.born)
+    return siegeArc(start, end, t, 0f)
+}

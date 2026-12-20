@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 internal object ChessWorld : OrbitWorld {
     override val stages = ChessRoutes.all.map { it.mapEntry }
@@ -130,6 +131,12 @@ private fun ChessSide(ally: Boolean, modifier: Modifier) {
             .wrapContentHeight(), large = 13, compact = 12, centered = true)
 }
 
+// Four columns with a 15% inset at the two front cells leave 48 dp per target
+// on a 228 dp board. Beside it allow 8 dp of space and a 152 dp shop.
+// A tall portrait window can still use both full-width panes at once.
+internal fun chessStackedShop(width: Int, height: Int) =
+    width < 388 || (width < 480 && height >= 520)
+
 @Composable
 private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
     val timeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
@@ -148,12 +155,13 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
     // A compact game at 560×230 keeps three full-height rows and stationary buttons.
     // Very tall text or portrait multi-window gets additional scroll space instead.
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val stacked = maxWidth < 480.dp
+        val stacked = chessStackedShop(maxWidth.value.toInt(), maxHeight.value.toInt())
+        val narrowArena = !stacked && maxWidth < 480.dp
         val tablet = maxWidth >= 840.dp && maxHeight >= 410.dp
         val title = with(LocalDensity.current) { 17.sp.toDp() }
         val small = with(LocalDensity.current) { 11.sp.toDp() }
         val control = maxOf(if (tablet) 62.dp else 48.dp, title * 1.95f + 8.dp)
-        val message = maxOf(if (tablet) 34.dp else 21.dp, title * 1.24f)
+        val message = maxOf(if (narrowArena) 38.dp else if (tablet) 34.dp else 21.dp, title * 1.24f)
         // The arena needs three 48 dp touch rows. The shop needs three two-line
         // cards plus one button, not four copies of the full two-line toolbar.
         val shopButton = maxOf(48.dp, with(LocalDensity.current) { 20.sp.toDp() } + 14.dp)
@@ -163,12 +171,34 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
         val shopWidth = maxOf(if (tablet) (maxWidth * .28f).coerceIn(238.dp, 420.dp)
             else (maxWidth * .255f).coerceIn(152.dp, 260.dp),
             minOf(maxWidth * .36f, small * 8.9f + 13.dp))
-        val outer = if (maxHeight < minPane || stacked) Modifier.verticalScroll(rememberScrollState()) else Modifier
+        val scroll = rememberScrollState()
+        val outer = if (maxHeight < minPane || stacked) Modifier.verticalScroll(scroll) else Modifier
+        val scrollShop = stacked && paneHeight + 6.dp + minPane > maxHeight
+        val scope = rememberCoroutineScope()
+        val browse: (() -> Unit)? = if (scrollShop) {
+            {
+                controls.audio.tap()
+                scope.launch { scroll.animateScrollTo(scroll.maxValue) }
+            }
+        } else null
+        if (scrollShop) {
+            // After choosing from a shelf below the fold, put the landing squares
+            // and the current placement advice back in view. No automatic purchase.
+            LaunchedEffect(game, game.stock, game.choosing) {
+                if (!game.choosing && scroll.value > 0) scroll.animateScrollTo(0)
+            }
+        }
         val arenaWidth = if (stacked) maxWidth else maxWidth - shopWidth - 8.dp
         val arena: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val closing = game.result != OrbitResult.PLAYING
-                val hint = if (closing) game.summary else game.hint
+                val hint = when {
+                    closing -> game.summary
+                    scrollShop && game.choosing -> "点「选装备」查看奖励"
+                    scrollShop && game.planning && game.deployed == 0 &&
+                        game.earned > 0 && game.selected == null -> "点「选动物」，再点左边空格上阵"
+                    else -> game.hint
+                }
                 val width = maxOf(message * 1.95f, small * 2f + 14.dp)
                 // Give a long hint the entire rail in narrow multi-window mode.
                 val teams = !closing && !game.running &&
@@ -184,7 +214,7 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
                 }
                 ChessArena(game, controls, Modifier.weight(1f).fillMaxWidth(), showBook || sellSlot >= 0) { open(it) }
                 ChessBar(game, controls, Modifier.fillMaxWidth().height(control),
-                    inspect = { open(it) }, onSale = { controls.audio.tap(); sellSlot = game.origin })
+                    narrow = narrowArena, browse = browse, inspect = { open(it) }, onSale = { controls.audio.tap(); sellSlot = game.origin })
             }
         }
         val store: @Composable (Modifier) -> Unit = { modifier ->
@@ -245,7 +275,7 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
 @Composable
 private fun ChessBar(
     game: ChessGame, controls: OrbitControls, modifier: Modifier, inspect: (ChessPiece?) -> Unit,
-    onSale: () -> Unit
+    narrow: Boolean, browse: (() -> Unit)?, onSale: () -> Unit
 ) {
     val timeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
     val rightAction = remember(game, timeout) { ChessButtonGuard(timeout) }
@@ -286,9 +316,15 @@ private fun ChessBar(
                 BoardButton("图鉴", primary = false) { inspect(null) }
                 val bonds = game.bonds
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ChessLabel("上阵 ${game.deployed}/${game.capacity} · 护符 ${if (game.rescued) 0 else 1}",
+                    val count = "${game.deployed}/${game.capacity}"
+                    val charms = if (game.rescued) 0 else 1
+                    ChessLabel(if (narrow) "上阵$count・护符$charms" else "上阵 $count · 护符 $charms",
                         paper, Modifier.fillMaxWidth().weight(1f, fill = false), 13, centered = true)
                     val support = when {
+                        narrow && game.tideBlocked -> "无月夜 · 禁疗"
+                        narrow && bonds.isNotEmpty() -> bonds.joinToString("、") { it.label } + "族羁绊"
+                        narrow && game.ground == ChessGround.MEADOW -> "靠中线是前排"
+                        narrow -> "场地 · ${game.ground.label}"
                         game.tideBlocked && bonds.isNotEmpty() -> bonds.joinToString("、") { it.label } + "族生效 · 潮族禁疗"
                         game.tideBlocked -> "无月夜 · 潮族禁疗"
                         bonds.isEmpty() -> "${game.ground.label} · 靠中线是前排"
@@ -297,14 +333,18 @@ private fun ChessBar(
                     ChessLabel(support, mintInlay, Modifier.fillMaxWidth().weight(1f, fill = false), 12,
                         centered = true, secondary = true)
                 }
+                val openShelf = browse != null && (game.choosing || game.deployed == 0 && game.earned > 0)
                 val label = when {
+                    openShelf -> if (game.choosing) "选装备" else "选动物"
                     game.choosing -> "待装备"
                     game.earned == 0 -> "待答题"
                     game.deployed == 0 -> "待上阵"
                     else -> "出战"
                 }
-                BoardButton(label, enabled = game.ready) {
-                    if (rightAction.allow()) controls.change { game.deploy() }
+                BoardButton(label, enabled = game.ready || openShelf) {
+                    if (rightAction.allow()) {
+                        if (openShelf) browse?.invoke() else controls.change { game.deploy() }
+                    }
                 }
             }
         }

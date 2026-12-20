@@ -1,5 +1,6 @@
 package com.game.maths
 
+import androidx.compose.ui.unit.dp
 import com.game.maths.SiegeCard.*
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -7,6 +8,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SiegeGameTest {
+    @Test fun stackedHandFitsBothRowsWithoutReducingTheTwoLanesOrHidingTheBottomCards() {
+        val scale = orbitLabelScale(395, 320, 2f)
+        val board = 320.dp - 52.dp
+        val bars = 18.dp * scale * 1.2f * 2
+        val space = board - bars - 10.dp // padding and four row gaps
+        val row = siegeStackedRowHeight(space, board * .22f)
+        assertEquals(55.dp, row)
+        assertTrue(space - row * 2 >= 100.dp)
+        assertEquals(48.dp, siegeStackedRowHeight(196.dp, 56.dp))
+        assertEquals(48.dp, siegeStackedRowHeight(170.dp, 56.dp))
+        assertEquals(72.dp, siegeStackedRowHeight(280.dp, 72.dp))
+    }
+
     private fun SiegeGame.bytes(): ByteArray {
         val buffer = ByteArrayOutputStream()
         save(BattleWriter(buffer))

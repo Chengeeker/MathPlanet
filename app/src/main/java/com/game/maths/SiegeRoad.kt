@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.game.maths.SiegeCard.*
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -278,11 +279,26 @@ private fun DrawScope.drawRoadBars(scene: SiegeScene, clock: Float) {
     }
 }
 
-/** A melee hit is carried by the articulated weapon. Only real projectiles
- * travel between actors, with the tip on the tangent through the whole arc. */
+/** A melee weapon normally makes contact itself. A detached strike only
+ * needs its short wave until the existing impact flash takes over. */
 private fun DrawScope.drawVolley(scene: SiegeScene, shot: SiegeShot, progress: Float) {
-    if (shot.card != null && !shot.card.antiair) return
     val u = scene.g.diameter
+    if (shot.card != null && !shot.card.antiair) {
+        val wave = scene.meleeWave(shot, progress) ?: return
+        val d = wave.tangent
+        val v = if (d.getDistance() < .5f) Offset(if (shot.foe) -1f else 1f, 0f)
+            else d / d.getDistance()
+        val tint = if (shot.foe) SiegeCoral else SiegeAzure
+        // The crest touches the same point as drawHit.
+        val r = .25f * u
+        val corner = wave.point - v * r - Offset(r, r)
+        val size = Size(2f * r, 2f * r)
+        val angle = atan2(v.y, v.x) * 180f / PI.toFloat() - 54f
+        drawLine(tint, wave.point - v * (.27f * u), wave.point, .075f * u, StrokeCap.Round)
+        drawArc(tint, angle, 108f, false, corner, size, style = Stroke(.115f * u, cap = StrokeCap.Round))
+        drawArc(Color.White, angle, 108f, false, corner, size, style = Stroke(.051f * u, cap = StrokeCap.Round))
+        return
+    }
     val f = (scene.frame.tick - shot.born + progress) / (shot.due - shot.born)
     val path = scene.flight(shot, progress)
     val point = path.point
@@ -447,7 +463,8 @@ private fun DrawScope.drawCombatant(f: RoadFigure, tick: Int, clock: Float) {
             val ground = root + Offset(0f, .38f) * u
             drawOval(StarGold.copy(pose.strike), ground - Offset(.68f, .12f) * u,
                 Size(1.36f * u, .24f * u), style = Stroke(.048f * u))
-        } else {
+        } else if (a.motion.swingX >= 0) {
+            // Resumed arms have no saved aim. Only the wave knows their original target.
             for (s in -1..1 step 2) {
                 val p = end + n * (.13f * s * u)
                 drawLine(Color.White.copy(pose.strike * .84f), p - v * (.18f * u), p,

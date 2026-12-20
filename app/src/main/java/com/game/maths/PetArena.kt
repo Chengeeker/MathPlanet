@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -79,9 +81,9 @@ internal fun PetArena(s: PetSession) {
     Column(Modifier.fillMaxSize().padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (!won) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PetHealth("我方", "${g.journal.name(player.id)} · ${player.type.title}",
+                PetHealth("我方", g.journal.name(player.id), player.type.title,
                     turn?.playerHealth(g.hp, frame) ?: g.hp, PetGame.HEALTH, teamColor, Modifier.weight(1f))
-                PetHealth("对手", "${g.targetName} · ${target.type.title}",
+                PetHealth("对手", g.targetName, target.type.title,
                     turn?.targetHealth(frame) ?: g.targetHp, g.maxTargetHp, foeColor, Modifier.weight(1f))
             }
         } else {
@@ -173,8 +175,25 @@ internal fun PetArena(s: PetSession) {
     }
 }
 
+// A 395 dp split pane leaves each pet only ~52 dp of text. Reserve the
+// second line by width, not by current HP, so a hit never moves the arena.
+internal fun petHealthLines(
+    side: String, name: String, element: String, now: Int, maximum: Int, roomEm: Float
+): Pair<String, String?> {
+    if (roomEm < 9.5f) return name to "$element $now/$maximum"
+    val compact = "$name·$element"
+    val title = when {
+        roomEm >= 15f -> "$side  $name · $element"
+        roomEm >= compact.length + 6.8f -> "$side $compact"
+        else -> compact
+    }
+    return "$title  $now/$maximum" to null
+}
+
 @Composable
-private fun PetHealth(side: String, name: String, now: Int, maximum: Int, tint: Color, modifier: Modifier) {
+private fun PetHealth(
+    side: String, name: String, element: String, now: Int, maximum: Int, tint: Color, modifier: Modifier
+) {
     val shape = RoundedCornerShape(13.dp, 5.dp, 13.dp, 5.dp)
     Column(modifier.clip(shape).background(skyPanel).drawBehind {
         drawLine(tint, Offset(2.dp.toPx(), 0f), Offset(2.dp.toPx(), size.height), 4.dp.toPx())
@@ -182,13 +201,17 @@ private fun PetHealth(side: String, name: String, now: Int, maximum: Int, tint: 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             // Keep HP and element intact on the narrowest split screen.
             val em = with(LocalDensity.current) { 10.sp.toDp() }
-            val compact = name.replace(" · ", "·")
-            val title = when {
-                maxWidth >= em * 15f -> "$side  $name"
-                maxWidth >= em * (compact.length + 6.8f) -> "$side $compact"
-                else -> compact
+            val (first, second) = petHealthLines(side, name, element, now, maximum, maxWidth / em)
+            if (second != null) {
+                Column(Modifier.fillMaxWidth().clearAndSetSemantics {
+                    contentDescription = "$side $name · $element  $now/$maximum"
+                }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    OrbitFit(first, color = Color.White, max = 12, min = 10)
+                    OrbitFit(second, color = tint, max = 12, min = 10)
+                }
+            } else {
+                OrbitFit(first, color = Color.White, max = 14, min = 10)
             }
-            OrbitFit("$title  $now/$maximum", color = Color.White, max = 14, min = 10)
         }
         Spacer(Modifier.height(3.dp))
         Canvas(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF35656A))) {

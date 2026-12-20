@@ -6,6 +6,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TribeGameTest {
+    @Test fun smallSplitScreenFitsFourTabsAndSitesWithoutShrinkingTheNormalPanel() {
+        val width = 395f - 10f
+        val panel = tribeCommandWidth(width)
+        val field = width - panel - 6f
+        assertTrue((field - 12f) / 4f >= 48f) // Four tabs, three gaps.
+        assertTrue((field - 2f - 4f - 18f) / 4f >= 48f) // Edge, gaps and shore label.
+        assertTrue((panel - 16f - 4f) / 2f >= 70f) // Two unit cards or buildings.
+        assertEquals(222f, tribeCommandWidth(568f - 10f), .01f)
+        assertEquals(800f * .38f, tribeCommandWidth(800f), .01f)
+        assertEquals(380f, tribeCommandWidth(1100f), .01f)
+    }
+
     private fun TribeGame.bytes(): ByteArray = ByteArrayOutputStream().also { save(BattleWriter(it)) }.toByteArray()
 
     private fun TribeGame.resume(): TribeGame {
@@ -433,6 +445,8 @@ class TribeGameTest {
         val start = TribeGame(1, 8L, "")
         assertEquals(TribeHomeStep.GATHER, start.homeStep)
         assertEquals(TribeCost(1, 1), start.stock)
+        assertEquals(0, start.island.buildings)
+        assertEquals("已用 1/12 格", start.island.plotLabel)
         start.show(TribePage.PLAN)
         assertNull(start.homeStep)
         assertFalse(start.canSail)
@@ -466,6 +480,9 @@ class TribeGameTest {
         assertEquals(TribeCost(1, 1), built.stock)
         assertEquals(1, built.flags)
         assertEquals(TribeHomeStep.PLAN, built.homeStep)
+        assertEquals(1, built.island.buildings)
+        assertEquals("已用 2/12 格", built.island.plotLabel)
+        assertTrue(built.canSail)
         built.show(TribePage.PLAN)
         built.add(0, TribeUnit.SHIELD)
         built.show(TribePage.HOME)
