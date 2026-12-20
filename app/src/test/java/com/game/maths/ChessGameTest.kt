@@ -218,6 +218,28 @@ class ChessGameTest {
         assertEquals(2, restored.deployed)
     }
 
+    @Test fun aFullPartyOfThreeDifferentAnimalsCannotPromoteAfterTheLastRefresh() {
+        val game = ChessGame(1, 17)
+        repeat(3) { game.earn() }
+        for (slot in 0..2) {
+            game.select(slot)
+            game.tap(slot)
+        }
+        assertEquals(2, game.coins)
+        repeat(2) { game.refresh() }
+        assertEquals(0, game.coins)
+        assertNull(game.reward)
+        assertTrue(game.ready)
+        assertTrue(game.hint.contains("出战"))
+        assertFalse(game.hint.contains("升星"))
+        game.tap(4)
+        assertFalse(game.hint.contains("合成"))
+        game.select(0)
+        game.cancel()
+        assertFalse(game.hint.contains("升星"))
+        assertTrue(copy(game).hint.contains("出战"))
+    }
+
     @Test fun promotionWorksAtCapacityOnlyOnTheChosenCopy() {
         val game = ChessGame(1, 35)
         repeat(7) { game.earn() }

@@ -155,8 +155,11 @@ internal class ChessGame(
         freeRoll = false
         restock(opening = false)
         val price = if (cost == 0) "免费刷新" else "刷新 −1 金币"
-        note = if (deployed >= capacity) "$price · 已满员，升星或送回"
-            else "$price · 选动物，再点左边"
+        note = when {
+            deployed >= capacity -> "$price · $fullAdvice"
+            shelves.none { it.cost <= coins } && reward == null -> "$price · 可换位或出战"
+            else -> "$price · 选动物，再点左边"
+        }
     }
 
     fun select(index: Int) {
@@ -238,7 +241,7 @@ internal class ChessGame(
                 note = "${moved.beast.label}换到第 ${chessRow(index) + 1} 行${if (chessFront(index)) "前排" else "后排"}"
             }
             party[index] != null -> origin = index
-            else -> note = if (deployed >= capacity) "本轮已满 · 可换位、送回或合成"
+            else -> note = if (deployed >= capacity) fullAdvice
                 else if (coins < 2 && reward != null) "先答题赚金币，再到商店选动物"
                 else "点商店里的动物，再点左边空格上阵"
         }
@@ -254,13 +257,23 @@ internal class ChessGame(
         note = "送回${item.beast.label} +${item.resale} 金币"
     }
 
+    private fun availableMerge() = shelves.firstOrNull {
+        promotion(it) > 1 && (coins >= it.cost || reward != null)
+    }
+
+    private val fullAdvice get() = when {
+        availableMerge() != null -> "已满员，升星或换位"
+        ready -> "已满员，换位或出战"
+        else -> "已满员，换位或送回"
+    }
+
     private fun placementHint(kind: ChessBeast): String {
         val rank = promotion(kind)
         val role = if (kind.healingBlocked(ground)) "只攻击" else kind.trick
         return when {
             // A correct answer cannot open up a fourth slot this round.
             deployed >= capacity && rank == 1 -> {
-                val merge = shelves.firstOrNull { promotion(it) > 1 && (coins >= it.cost || reward != null) }
+                val merge = availableMerge()
                 if (merge == null) "本轮已满 · 取消后选队员送回"
                 else "已满员 · 选${merge.label}升星，或取消"
             }
@@ -295,7 +308,7 @@ internal class ChessGame(
             earned == 0 && deployed == 0 -> "先点上方答题，再去商店选动物"
             earned == 0 -> "本轮答对 1 题就能出战"
             deployed == 0 -> "点商店里的动物，再点左边空格上阵"
-            deployed >= capacity -> "阵容已满 · 可换位、升星或出战"
+            deployed >= capacity -> fullAdvice
             else -> "可出战，也可继续招募 · ${ground.label}"
         }
     }
