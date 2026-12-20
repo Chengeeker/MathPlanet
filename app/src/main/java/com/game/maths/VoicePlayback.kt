@@ -19,6 +19,25 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 
+// MODE_STATIC is normally empty after construction. Its first successful write
+// transitions it to INITIALIZED. A second write replaces the start of the clip,
+// so a short write must fail before playback, while fallback is still safe.
+internal inline fun prefillStaticPcm(bytes: Int, state: () -> Int, write: () -> Int) {
+    val initial = state()
+    check(initial == AudioTrack.STATE_NO_STATIC_DATA || initial == AudioTrack.STATE_INITIALIZED) {
+        "Static AudioTrack init failed: state=$initial"
+    }
+    val written = write()
+    check(written == bytes && state() == AudioTrack.STATE_INITIALIZED) {
+        "Static AudioTrack prefill failed: $written/$bytes"
+    }
+}
+
+private fun AudioTrack.fillStatic(data: ByteArray) =
+    prefillStaticPcm(data.size, { state }) {
+        write(data, 0, data.size, AudioTrack.WRITE_BLOCKING)
+    }
+
 enum class VoicePlaybackMode(val label: String) {
     DIRECT_PCM("软件 PCM · 48 kHz"),
     SYSTEM_MEDIA("系统媒体播放器");
@@ -144,8 +163,12 @@ class VoicePlayback(private val context: Context, private val onSpeaking: (Boole
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .setBufferSizeInBytes(silence.size)
                     .build()
-                check(track.state == AudioTrack.STATE_INITIALIZED)
-                check(track.write(silence, 0, silence.size) == silence.size)
+                if (tabletPcmOutput) {
+                    check(track.state == AudioTrack.STATE_INITIALIZED)
+                    check(track.write(silence, 0, silence.size) == silence.size)
+                } else {
+                    track.fillStatic(silence)
+                }
                 track.play()
                 Thread.sleep(65L)
                 warmed = true
@@ -433,17 +456,9 @@ class VoicePlayback(private val context: Context, private val onSpeaking: (Boole
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .setBufferSizeInBytes(data.size)
                 .build()
-            check(track.state == AudioTrack.STATE_INITIALIZED) { "Static AudioTrack init failed" }
-            var written = 0
-            // Pre-fill entire utterance BEFORE play. No buffer starvation during playback.
-            while (written < data.size && current(request)) {
-                val amount = track.write(
-                    data, written, data.size - written, AudioTrack.WRITE_BLOCKING
-                )
-                check(amount > 0) { "Static AudioTrack write failed: " + amount }
-                written += amount
-            }
-            if (!current(request) || written != data.size) return false
+            if (!current(request)) return false
+            track.fillStatic(data)
+            if (!current(request)) return false
             track.setVolume(1f) // amplitude was attenuated in software
             track.play()
             onStarted()
@@ -452,7 +467,10 @@ class VoicePlayback(private val context: Context, private val onSpeaking: (Boole
                 totalFrames * 1000L / PcmResampler.OUTPUT_SAMPLE_RATE + 2500L
             while (current(request) && SystemClock.uptimeMillis() < deadline) {
                 val head = track.playbackHeadPosition.toLong() and 0xffffffffL
-                if (head >= (totalFrames - 240L).coerceAtLeast(0L)) return true
+                if (head >= (totalFrames - 240L).coerceAtLeast(0L)) {
+                    Log.i(TAG, "Static PCM completed request=$request head=$head/$totalFrames")
+                    return true
+                }
                 Thread.sleep(20L)
             }
             if (current(request)) Log.w(TAG, "Static PCM timeout: frames=" + totalFrames +
