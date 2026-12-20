@@ -258,15 +258,25 @@ internal fun PetDuelActions(s: PetSession) {
             contentAlignment = Alignment.Center) {
             OrbitFit(tip, color = TrailInk, max = 13, weight = FontWeight.Medium)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            PetSkill(s, PetAction.POKE, "轻击", primary, Modifier.weight(1f))
-            PetSkill(s, PetAction.PARRY, "反击", primary, Modifier.weight(1f))
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            PetSkill(s, PetAction.GIFT, g.active.gift.title, primary, Modifier.weight(1f))
-            PetCommand("图鉴", Modifier.weight(1f), primary = primary == null, enabled = !g.running, subtitle = "换宠") {
-                s.change { inspect(active.id) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val density = LocalDensity.current
+            val gap = 5.dp
+            val label = (maxWidth - gap) / 2 - 4.dp
+            val room = label / with(density) { 10.sp.toDp() }
+            val giftRows = petHintRows(room, PetAction.GIFT, g.trail.biome)
+            val basicRows = petHintRows(room, PetAction.POKE, g.trail.biome)
+            val bookHeight = with(density) { 19.sp.toDp() + 17.sp.toDp() * giftRows + 8.dp }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    PetSkill(s, PetAction.POKE, "轻击", primary, basicRows, Modifier.weight(1f))
+                    PetSkill(s, PetAction.PARRY, "反击", primary, basicRows, Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    PetSkill(s, PetAction.GIFT, g.active.gift.title, primary, giftRows, Modifier.weight(1f))
+                    PetCommand("图鉴", Modifier.weight(1f).heightIn(min = bookHeight), primary = primary == null,
+                        enabled = !g.running, subtitle = "换宠") { s.change { inspect(active.id) } }
+                }
             }
         }
         // A low-HP target opens the same invitation slot. It must never replace
@@ -291,7 +301,13 @@ internal fun PetDuelActions(s: PetSession) {
     PetLabel("反击遇重击打 6 挡 10，平时打 2 挡 2。换宠不花能量。")
 }
 
-internal fun PetGame.skillHint(action: PetAction, enlarged: Boolean): String {
+// A three-value forecast (hit, recovery, return hit) can need two lines.
+// Reserve space throughout the fight, including cooldown and the enemy turn.
+// The tide can add recovery to either basic move as well as the special.
+internal fun petHintRows(roomEm: Float, action: PetAction, biome: Int): Int =
+    if (roomEm < 6.75f && (action == PetAction.GIFT || biome == 1)) 2 else 1
+
+internal fun PetGame.skillHint(action: PetAction, enlarged: Boolean, rows: Int = 1): String {
     if (running) return "出招中"
     if (action == PetAction.GIFT && cooling) return "休息 1 回合"
     val f = forecast(action)
@@ -300,7 +316,7 @@ internal fun PetGame.skillHint(action: PetAction, enlarged: Boolean): String {
         energy < action.cost -> "答题·打${f.hit}"
         f.hit >= targetHp -> if (enlarged) "打${f.hit}制胜" else "打 ${f.hit} · 制胜"
         // Recovery is capped at missing HP, then the opponent's reply lands.
-        f.heal > 0 -> "打${f.hit}回${f.heal}受${f.taken}"
+        f.heal > 0 -> "打${f.hit}" + (if (rows > 1) "\n" else "") + "回${f.heal}受${f.taken}"
         enlarged -> "打${f.hit}受${f.taken}"
         else -> "打${f.hit}  受${f.taken}"
     }
@@ -308,11 +324,11 @@ internal fun PetGame.skillHint(action: PetAction, enlarged: Boolean): String {
 
 @Composable
 private fun PetSkill(
-    s: PetSession, action: PetAction, name: String, primary: PetAction?, modifier: Modifier
+    s: PetSession, action: PetAction, name: String, primary: PetAction?, rows: Int, modifier: Modifier
 ) {
     val g = s.game
     val enlarged = LocalDensity.current.fontScale >= 1.25f
-    val hint = g.skillHint(action, enlarged)
+    val hint = g.skillHint(action, enlarged || rows > 1, rows)
     // The cost and name share a line so invitations stay in reach on short screens.
     val best = action == primary
     val enabled = g.available(action)
@@ -356,7 +372,11 @@ private fun PetSkill(
         OrbitFit("$name −${action.cost}",
             Modifier.heightIn(min = with(LocalDensity.current) { 19.sp.toDp() }).wrapContentHeight(),
             color = text, max = if (enlarged) 13 else 15, min = 10, weight = FontWeight.Black)
-        Text(hint, color = text, textAlign = TextAlign.Center, fontSize = 12.sp,
-            lineHeight = 17.sp, letterSpacing = 0.sp)
+        Column(Modifier.height(with(LocalDensity.current) { 17.sp.toDp() * rows }),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            for (line in remember(hint) { hint.lines() }) {
+                OrbitFit(line, color = text, max = 12, min = 10, weight = FontWeight.Normal)
+            }
+        }
     }
 }

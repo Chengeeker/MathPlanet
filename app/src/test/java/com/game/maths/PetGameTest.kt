@@ -27,6 +27,19 @@ class PetGameTest {
         assertEquals(380f, petPanelWidth(1120f), .01f)
     }
 
+    @Test fun recoveryAndCooldownKeepTheSameCommandSpaceEvenAtLargeFontScale() {
+        fun room(w: Int) = ((petPanelWidth(w - 10f) - 18f - 5f) / 2 - 4f) /
+            (10 * orbitLabelScale(w, 320, 2f))
+        for (w in listOf(320, 325, 340)) {
+            assertEquals(2, petHintRows(room(w), PetAction.GIFT, 0))
+            for (action in listOf(PetAction.POKE, PetAction.PARRY)) {
+                assertEquals(1, petHintRows(room(w), action, 0))
+                assertEquals(2, petHintRows(room(w), action, 1))
+            }
+        }
+        for (w in listOf(360, 395, 568)) assertEquals(1, petHintRows(room(w), PetAction.GIFT, 1))
+    }
+
     @Test fun healthReadoutKeepsEachFormAndItsExactHealthOnAShortSplitScreen() {
         val narrow = petHealthRoom(360)
         val phone = 139f / (10 * orbitLabelScale(568, 320, 2f))
@@ -465,11 +478,13 @@ class PetGameTest {
         assertEquals(27, g.hp)
         assertEquals(21, g.targetHp)
         assertEquals("打10回3受3", g.skillHint(PetAction.GIFT, false))
+        assertEquals("打10\n回3受3", g.skillHint(PetAction.GIFT, true, 2))
         assertEquals(g.skillHint(PetAction.GIFT, false), g.resume().skillHint(PetAction.GIFT, true))
         g.turn(PetAction.GIFT)
         assertEquals(27, g.hp)
         assertEquals(11, g.targetHp)
         assertEquals("休息 1 回合", g.skillHint(PetAction.GIFT, false))
+        assertEquals("休息 1 回合", g.skillHint(PetAction.GIFT, true, 2))
     }
 
     @Test fun invitingAfterSwitchingOnlyEvolvesThePetThatActuallyBattled() {
