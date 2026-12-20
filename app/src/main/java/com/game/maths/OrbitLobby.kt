@@ -188,7 +188,10 @@ internal fun OrbitMap(book: OrbitBook, model: OrbitController, settings: GameSet
                     StagePanel(
                         book, stage, settings, open, model, audio,
                         Modifier.width(detailWidth).fillMaxHeight().clip(look.cut)
-                            .background(look.shadow).padding(if (roomy) 18.dp else 10.dp),
+                            .background(look.shadow).padding(
+                                horizontal = if (roomy) 18.dp else 10.dp,
+                                vertical = if (roomy) 18.dp else if (short) 6.dp else 10.dp
+                            ),
                         gap = if (roomy) 12.dp else 6.dp, roomy = roomy, cover = cover
                     )
                 }
@@ -237,10 +240,12 @@ private fun StageDetails(book: OrbitBook, stage: Int, settings: GameSettings, op
             color = boardLook.accent, fontSize = 13.sp, style = goalStyle)
     }
     if (stage in book.saves) {
-        Text(saved?.game?.status ?: "进度读取异常", color = boardLook.detail, fontSize = 13.sp, lineHeight = 18.sp)
+        OrbitFit(saved?.game?.status ?: "进度读取异常", color = boardLook.detail,
+            max = 13, min = 9, weight = FontWeight.Normal)
     }
     book.best[stage]?.let { best ->
-        Text("已通过 · 最好 ${best.score} ${best.unit}", color = boardLook.detail, fontSize = 13.sp, lineHeight = 18.sp)
+        OrbitFit("已通过 · 最好 ${best.score} ${best.unit}", color = boardLook.detail,
+            max = 13, min = 9, weight = FontWeight.Normal)
     }
 }
 
