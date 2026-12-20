@@ -243,7 +243,7 @@ internal fun PetDuelActions(s: PetSession) {
     val know = g.journal.knows(g.target.id)
     val primary = g.suggestion
     PetBattleScale {
-        PetLabel(when {
+        val tip = when {
             g.running -> "宠物正在出招…"
             primary == null -> "出招会输，换宠或撤回"
             g.energy < primary.cost -> "点上方答题攒能量"
@@ -252,7 +252,12 @@ internal fun PetDuelActions(s: PetSession) {
             primary == PetAction.PARRY && g.intent == PetIntent.CRASH -> "重击来了！反击挡 10"
             primary == PetAction.GIFT -> "试试${g.active.gift.title}"
             else -> "看预告选招式"
-        })
+        }
+        // Changing turns must not move any of the four commands under a finger.
+        Box(Modifier.fillMaxWidth().heightIn(min = with(LocalDensity.current) { 18.sp.toDp() }),
+            contentAlignment = Alignment.Center) {
+            OrbitFit(tip, color = TrailInk, max = 13, weight = FontWeight.Medium)
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             PetSkill(s, PetAction.POKE, "轻击", primary, Modifier.weight(1f))
             PetSkill(s, PetAction.PARRY, "反击", primary, Modifier.weight(1f))
@@ -273,7 +278,7 @@ internal fun PetDuelActions(s: PetSession) {
                 g.energy < PetAction.INVITE.cost -> "答题攒能量"
                 else -> "收服宠物 −${PetAction.INVITE.cost}"
             }
-            PetCommand(label, Modifier.fillMaxWidth(), enabled = invite) { s.spend(PetAction.INVITE) }
+            PetCommand(label, Modifier.fillMaxWidth(), enabled = invite, fit = true) { s.spend(PetAction.INVITE) }
         }
     }
     PetLabel(if (g.cooling && !g.running) "用一次轻击或反击，绝招就能再用"
@@ -348,9 +353,9 @@ private fun PetSkill(
         .clickable(enabled = enabled, role = Role.Button) { s.spend(action) }
         .padding(horizontal = 2.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text("$name −${action.cost}", color = text,
-            fontWeight = FontWeight.Black, fontSize = if (enlarged) 13.sp else 15.sp,
-            lineHeight = 19.sp, letterSpacing = 0.sp)
+        OrbitFit("$name −${action.cost}",
+            Modifier.heightIn(min = with(LocalDensity.current) { 19.sp.toDp() }).wrapContentHeight(),
+            color = text, max = if (enlarged) 13 else 15, min = 10, weight = FontWeight.Black)
         Text(hint, color = text, textAlign = TextAlign.Center, fontSize = 12.sp,
             lineHeight = 17.sp, letterSpacing = 0.sp)
     }

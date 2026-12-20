@@ -46,6 +46,14 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.sin
 
+// Width inside the board padding, expressed in the same scaled dp as its Row.
+internal fun petPanelWidth(width: Float): Float {
+    val preferred = (width * .38f).coerceIn(minOf(224f, width * .6f), 380f)
+    // Keep both two-column stops and exact HP visible. Even at 320 dp the
+    // remaining panel fits two touch targets after padding and the 5 dp gap.
+    return minOf(preferred, (width - 155f - 6f).coerceAtLeast(148f))
+}
+
 internal object PetWorld : OrbitWorld {
     override val stages = PetTrail.story.map {
         OrbitStage(it.name, it.route.goal, it.region)
@@ -78,7 +86,7 @@ internal object PetWorld : OrbitWorld {
                 // Increase the physical size of portraits, command targets and labels together.
                 // Only expand on a tall board, never on a short, ultrawide phone.
                 val zoom = minOf(maxWidth / 890.dp, maxHeight / 465.dp).coerceIn(1f, 1.45f)
-                val panel = (maxWidth / zoom * .38f).coerceIn(minOf(224.dp, maxWidth * .6f), 380.dp)
+                val panel = petPanelWidth(maxWidth.value / zoom).dp
                 val density = LocalDensity.current
                 val roomy = maxWidth >= 800.dp && maxHeight >= 410.dp
                 CompositionLocalProvider(LocalDensity provides Density(density.density * zoom, density.fontScale)) {
@@ -155,7 +163,7 @@ internal fun petCue(event: Any, paused: Boolean, durationSeconds: Float = 1f): F
 @Composable
 internal fun PetCommand(
     label: String, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true,
-    subtitle: String? = null, onClick: () -> Unit
+    subtitle: String? = null, fit: Boolean = false, onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(15.dp, 8.dp, 15.dp, 8.dp)
     val face = when {
@@ -181,8 +189,10 @@ internal fun PetCommand(
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .padding(horizontal = 10.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
-        Text(label, textAlign = TextAlign.Center, color = text, fontWeight = FontWeight.Black,
-            fontSize = if (compact && !primary) 14.sp else 15.sp, lineHeight = 20.sp)
+        val font = if (compact && !primary) 14 else 15
+        if (fit) OrbitFit(label, color = text, max = font, weight = FontWeight.Black)
+        else Text(label, textAlign = TextAlign.Center, color = text, fontWeight = FontWeight.Black,
+            fontSize = font.sp, lineHeight = 20.sp)
         if (subtitle != null) Text(subtitle, color = text, textAlign = TextAlign.Center,
             fontSize = 12.sp, lineHeight = 17.sp)
     }
@@ -386,7 +396,7 @@ private fun PetMap(s: PetSession) {
             maxHeight * .48f < 48.dp + labelHeight || maxWidth * .28f < labelMaxWidth
         Canvas(Modifier.fillMaxSize()) { petTrailMap(biome, petStops, cleared, rare, small) }
         if (small) {
-            // At 395 dp the map has 155 dp: two 71.5 dp targets after the
+            // At 320–395 dp the map has 155 dp: two 71.5 dp targets after the
             // side insets and gap. Leave the larger adaptive layouts intact.
             val slot = (maxWidth - 12.dp) / 2
             val paired = slot < 85.dp && slot >= maxOf(70.dp, labelMaxWidth)

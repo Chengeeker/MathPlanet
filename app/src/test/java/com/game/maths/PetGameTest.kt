@@ -6,8 +6,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PetGameTest {
+    private fun petHealthRoom(width: Int): Float {
+        val inside = width - 10f
+        val scene = inside - petPanelWidth(inside) - 6f
+        val text = (scene - 12f - 6f) / 2f - 16f
+        return text / (10 * orbitLabelScale(width, 320, 2f))
+    }
+
+    @Test fun shortWindowsReserveTwoMapColumnsHealthAndFourReachableActions() {
+        for (width in 320..568) {
+            val inside = width - 10f
+            val panel = petPanelWidth(inside)
+            val scene = inside - panel - 6f
+            assertTrue("map at $width", (scene - 12f) / 2 >= 70f)
+            assertTrue("HP at $width", petHealthRoom(width) >= 4.75f)
+            assertTrue("skill at $width", (panel - 18f - 5f) / 2 >= 48f)
+        }
+        assertEquals(224f, petPanelWidth(385f), .01f)
+        assertEquals(338.2f, petPanelWidth(890f), .01f)
+        assertEquals(380f, petPanelWidth(1120f), .01f)
+    }
+
     @Test fun healthReadoutKeepsEachFormAndItsExactHealthOnAShortSplitScreen() {
-        val narrow = 52.5f / (10 * orbitLabelScale(395, 320, 2f))
+        val narrow = petHealthRoom(360)
         val phone = 139f / (10 * orbitLabelScale(568, 320, 2f))
         for (pet in PetRoster.all) for (stage in 0..2) for (hp in listOf(30, 9, 0)) {
             val name = pet.name(stage)
