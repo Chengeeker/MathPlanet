@@ -152,16 +152,21 @@ internal fun PetArena(s: PetSession, narrow: Boolean) {
                 PetAction.GIFT -> player.gift.title
                 PetAction.POKE -> "轻击"
             }
+            narrow -> "${g.weatherText ?: relationship}\n对手${g.intentText}".replace(" ", "")
             else -> "${g.weatherText ?: relationship} · 对手${g.intentText}"
         }
-        // Reserve the two wrapped lines through wind-up and impact. A short move name
-        // must not enlarge the battlefield and shift both pets in mid-attack.
-        val hintLines = if (narrow && !won) 2 else 1
+        // minLines measures placeholder glyphs. Two real lines in the Chinese
+        // fallback font can be taller, making the stage jump on a short move.
+        // Reserve both text rows in sp and let longer battle logs expand.
+        val hintHeight = with(LocalDensity.current) {
+            if (won) 0.dp else (20.sp.toDp() + 18.sp.toDp()) * (if (narrow) 2 else 1)
+        }
         Column(Modifier.fillMaxWidth().background(skyPanel, RoundedCornerShape(13.dp, 6.dp, 13.dp, 6.dp))
-            .padding(horizontal = 6.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            .padding(horizontal = 6.dp, vertical = 5.dp).heightIn(min = hintHeight),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (enlarged) line.replace(" ", "") else line, color = if (choosing && g.intent == PetIntent.CRASH)
                 Color(0xFFFFB5B6) else teamColor, fontSize = 14.sp, lineHeight = 18.sp,
-                minLines = hintLines, style = OrbitHintStyle,
+                style = OrbitHintStyle,
                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             if (!won) {
                 // Keep both lines throughout the turn so the sprites do not
@@ -173,7 +178,7 @@ internal fun PetArena(s: PetSession, narrow: Boolean) {
                     else -> "反击遇重击挡10，平时挡2"
                 }
                 Text(if (enlarged) detail.replace(" ", "") else detail, color = skyText, fontSize = 12.sp, lineHeight = 16.sp,
-                    minLines = hintLines, style = OrbitHintStyle,
+                    style = OrbitHintStyle,
                     textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
         }

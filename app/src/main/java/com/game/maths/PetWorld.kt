@@ -232,7 +232,11 @@ private fun PetSceneContent(s: PetSession, modifier: Modifier) {
         when {
             g.book != null -> PetBook(s)
             g.scene == PetScene.TRAIL -> PetMap(s)
-            else -> PetBattleScale { PetArena(s, narrow = maxWidth < 220.dp) }
+            else -> PetBattleScale {
+                // Leave space for both side paddings and a full line of attack intent.
+                val twoLines = maxWidth < with(LocalDensity.current) { 14.sp.toDp() * 16 + 24.dp }
+                PetArena(s, narrow = twoLines)
+            }
         }
     }
 }
