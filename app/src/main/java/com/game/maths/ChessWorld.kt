@@ -137,6 +137,9 @@ private fun ChessSide(ally: Boolean, modifier: Modifier) {
 internal fun chessStackedShop(width: Int, height: Int) =
     width < 388 || (width < 480 && height >= 520)
 
+// On a narrow screen the shop cards and the landing squares occupy the same pixels.
+internal fun ChessGame.shopTouchPage(shelf: Boolean) = Triple(choosing, stock, shelf)
+
 @Composable
 private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
     val timeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
@@ -171,23 +174,18 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
         val shopWidth = maxOf(if (tablet) (maxWidth * .28f).coerceIn(238.dp, 420.dp)
             else (maxWidth * .255f).coerceIn(152.dp, 260.dp),
             minOf(maxWidth * .36f, small * 8.9f + 13.dp))
-        val scroll = rememberScrollState()
-        val outer = if (maxHeight < minPane || stacked) Modifier.verticalScroll(scroll) else Modifier
         val scrollShop = stacked && paneHeight + 6.dp + minPane > maxHeight
+        // A second press can interrupt a scroll animation. Start the new selection
+        // at the board immediately, keeping ordinary drags and same-page taps intact.
+        val scroll = if (scrollShop) key(game, game.choosing, game.stock) { rememberScrollState() }
+            else rememberScrollState()
+        val outer = if (maxHeight < minPane || stacked) Modifier.verticalScroll(scroll) else Modifier
         val scope = rememberCoroutineScope()
-        val browse: (() -> Unit)? = if (scrollShop) {
-            {
-                controls.audio.tap()
-                scope.launch { scroll.animateScrollTo(scroll.maxValue) }
-            }
-        } else null
-        if (scrollShop) {
-            // After choosing from a shelf below the fold, put the landing squares
-            // and the current placement advice back in view. No automatic purchase.
-            LaunchedEffect(game, game.stock, game.choosing) {
-                if (!game.choosing && scroll.value > 0) scroll.animateScrollTo(0)
-            }
+        fun showShop(show: Boolean) {
+            controls.audio.tap()
+            scope.launch { scroll.scrollTo(if (show) scroll.maxValue else 0) }
         }
+        val browse: (() -> Unit)? = if (scrollShop) ({ showShop(true) }) else null
         val arenaWidth = if (stacked) maxWidth else maxWidth - shopWidth - 8.dp
         val arena: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -219,18 +217,22 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
         }
         val store: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                ChessLabel(when {
-                    game.visibleFight != null -> "战报"
-                    game.choosing -> "选择装备"
-                    else -> "动物商店"
-                }, paper, Modifier.fillMaxWidth().height(message).drawBehind {
-                    for (x in listOf(.13f, .87f)) {
-                        val pin = Offset(size.width * x, center.y)
-                        val d = size.width * .063f
-                        drawLine(StarGold, pin - Offset(d, 0f), pin + Offset(d, 0f), size.height * .055f)
-                        drawCircle(StarGold, size.height * .119f, pin)
-                    }
-                }.wrapContentHeight(), 15, centered = true, compact = 14)
+                Row(Modifier.fillMaxWidth().height(if (scrollShop) shopButton else message),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (scrollShop) BoardButton("回棋盘", primary = false) { showShop(false) }
+                    ChessLabel(when {
+                        game.visibleFight != null -> "战报"
+                        game.choosing -> "选择装备"
+                        else -> "动物商店"
+                    }, paper, Modifier.weight(1f).fillMaxHeight().drawBehind {
+                        for (x in listOf(.13f, .87f)) {
+                            val pin = Offset(size.width * x, center.y)
+                            val d = size.width * .063f
+                            drawLine(StarGold, pin - Offset(d, 0f), pin + Offset(d, 0f), size.height * .055f)
+                            drawCircle(StarGold, size.height * .119f, pin)
+                        }
+                    }.wrapContentHeight(), 15, centered = true, compact = 14)
+                }
                 when {
                     game.visibleFight != null -> ChessReport(game, controls, Modifier.weight(1f))
                     game.choosing -> ChessRewards(game, controls, storeAction, Modifier.weight(1f))
@@ -239,9 +241,15 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
             }
         }
         if (stacked) {
-            val storeHeight = maxOf(minPane, maxHeight - paneHeight - 6.dp)
-            Column(Modifier.fillMaxSize().then(outer), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                arena(Modifier.height(paneHeight).fillMaxWidth())
+            val arenaHeight = if (scrollShop) maxOf(paneHeight, maxHeight) else paneHeight
+            val storeHeight = if (scrollShop) maxOf(maxHeight, minPane - message + shopButton)
+                else maxOf(minPane, maxHeight - paneHeight - 6.dp)
+            val pane = if (scrollShop) {
+                val taps = remember(game) { OrbitTapGuard() }
+                Modifier.orbitTapBoundary(taps) { game.shopTouchPage(scroll.value > scroll.maxValue / 2) }
+            } else Modifier
+            Column(Modifier.fillMaxSize().then(pane).then(outer), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                arena(Modifier.height(arenaHeight).fillMaxWidth())
                 store(Modifier.height(storeHeight).fillMaxWidth())
             }
         } else {
@@ -334,6 +342,9 @@ private fun ChessBar(
                         centered = true, secondary = true)
                 }
                 val openShelf = browse != null && (game.choosing || game.deployed == 0 && game.earned > 0)
+                if (browse != null && !openShelf && game.planning) {
+                    BoardButton("商店", primary = false, onClick = browse)
+                }
                 val label = when {
                     openShelf -> if (game.choosing) "选装备" else "选动物"
                     game.choosing -> "待装备"

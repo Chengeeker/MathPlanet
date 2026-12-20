@@ -104,6 +104,43 @@ class OrbitInteractionTest {
         assertEquals(second, game.touchPage())
     }
 
+    @Test fun compactShopCannotSelectOrBuyThroughTheButtonThatRevealedIt() {
+        val game = ChessGame(1, 12)
+        game.earn()
+        val guard = OrbitTapGuard()
+        assertFalse(guard.block(game.shopTouchPage(false), 1000, 322f, 287f))
+        assertTrue(guard.block(game.shopTouchPage(true), 1200, 322f, 287f))
+        assertFalse(guard.block(game.shopTouchPage(true), 1230, 129f, 154f))
+        game.select(0)
+        assertTrue(guard.block(game.shopTouchPage(false), 1480, 129f, 154f))
+        assertTrue(guard.block(game.shopTouchPage(false), 1620, 129f, 154f))
+        assertEquals(3, game.coins)
+        assertEquals(0, game.deployed)
+        // A deliberate tap at a different landing square must respond at once.
+        assertFalse(guard.block(game.shopTouchPage(false), 1650, 46f, 154f))
+        game.tap(2)
+        assertEquals(1, game.coins)
+        assertEquals(1, game.deployed)
+        assertTrue(guard.block(game.shopTouchPage(false), 1750, 46f, 154f))
+    }
+
+    @Test fun compactEquipmentConfirmationDoesNotAlsoActivateTheNextShop() {
+        val game = ChessGame(1, 12)
+        game.earn()
+        game.select(0)
+        game.tap(3)
+        game.deploy()
+        var ticks = 0
+        while (game.running && ticks++ < 500) game.advance()
+        assertTrue(game.choosing)
+        val guard = OrbitTapGuard()
+        assertFalse(guard.block(game.shopTouchPage(true), 1000, 178f, 293f))
+        game.equip(game.prizes.first())
+        assertTrue(guard.block(game.shopTouchPage(false), 1150, 178f, 293f))
+        assertTrue(guard.block(game.shopTouchPage(true), 1300, 178f, 293f))
+        assertFalse(guard.block(game.shopTouchPage(true), 1900, 178f, 293f))
+    }
+
     @Test fun shortChessWindowShowsCardsBesideTheBoardWhileKeepingEveryFrontCellTouchable() {
         for (width in listOf(388, 395, 411, 479, 480, 568)) {
             assertFalse(chessStackedShop(width, 268))

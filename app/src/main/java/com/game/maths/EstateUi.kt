@@ -260,7 +260,9 @@ private fun EstateTable(g: EstateGame, controls: OrbitControls, motion: EstateMo
             if (cell != null) {
                 val column = with(LocalDensity.current) { dx.toPx() }
                 val row = with(LocalDensity.current) { dy.toPx() }
-                LaunchedEffect(cell, viewport) {
+                // A one-step preview, the walk and the final offer share one cell.
+                // Recheck it on departure and arrival if the board was dragged away.
+                LaunchedEffect(cell, viewport, g.phase) {
                     fun target(scroll: Int, index: Int, extent: Float, size: Int) =
                         estateReveal(scroll, (index * extent).roundToInt(), ((index + 1) * extent).roundToInt(), size)
                     val x = target(across.value, cell.x, column, viewport.maxWidth)
