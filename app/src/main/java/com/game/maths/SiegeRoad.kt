@@ -29,23 +29,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-private const val fieldWidth = .78f
-
-private class RoadLayout(val size: Size) {
-    val w = size.width
-    val h = size.height
-    val margin = w * (1f - fieldWidth) / 2f
-    val tile = w * fieldWidth / 6f
-    val diameter = minOf(tile * .63f, h * .315f)
-    val road = minOf(h * .34f, tile * .95f)
-    val tower = minOf(margin * 1.55f, h * .78f)
-    fun x(value: Int) = margin + tile * value / 200f
-    fun roadY(lane: Int) = h * (if (lane == 0) .26f else .74f)
-    fun gate(foe: Boolean) = Offset(if (foe) w - margin * .61f else margin * .61f, h * .49f)
-    fun point(value: Int, lane: Int) = Offset(x(value), roadY(lane))
-    fun actor(f: SiegeFighter) = point(f.x, f.lane) + Offset(0f, diameter *
-        ((f.id % 3 - 1) * .115f + if (f.card.flying) -.14f else .055f))
-}
+private const val fieldWidth = SIEGE_ROAD_WIDTH
 
 private data class RoadPalette(val stone: Color, val water: Color, val trim: Color)
 
@@ -261,132 +245,105 @@ private fun DrawScope.drawRoad(field: SiegeField) {
     }
 }
 
-private data class SiegeFrame(
-    val tick: Int, val home: Int, val rival: Int, val integrity: Int, val active: SiegeCard?,
-    val valid: Set<Int>, val fighters: List<SiegeFighter>, val shots: List<SiegeShot>,
-    val sparks: List<SiegeSpark>, val preview: SiegeOrder?
-)
-
-private class RoadFigure(val actor: SiegeFighter, val foot: Offset, val diameter: Float)
-
-private fun RoadLayout.figures(fighters: List<SiegeFighter>): List<RoadFigure> =
-    fighters.map { actor ->
-        val foot = this.actor(actor)
-        // Make space gradually as sprites converge. Neither the centre of the
-        // sprite nor the point a projectile tracks moves away from its lane.
-        var nearest = diameter
-        for (other in fighters) if (other !== actor && other.lane == actor.lane) {
-            nearest = minOf(nearest, abs(x(other.x) - foot.x))
-        }
-        val crowd = ((.90f - nearest / diameter) * 2).coerceIn(0f, 1f)
-        val scale = when {
-            actor.card.boss -> 1.23f - .11f * crowd
-            actor.card == PACK -> .72f - .10f * crowd
-            else -> 1f - .18f * crowd
-        }
-        RoadFigure(actor, foot, diameter * scale)
-    }.sortedWith(compareBy<RoadFigure> { it.actor.card.flying }.thenBy { it.foot.y })
-
-private class RoadBar(val figure: RoadFigure, val track: Int, val half: Float, val x: Float)
-
-private fun DrawScope.drawRoadBars(g: RoadLayout, figures: List<RoadFigure>) {
+private fun DrawScope.drawRoadBars(scene: SiegeScene, clock: Float) {
+    val g = scene.g
     val u = g.diameter
-    val height = .09f * u
-    val gap = .035f * u
-    val outer = minOf(.73f * u, g.h * .219f)
-    val inner = outer - height - gap
-    val offsets = floatArrayOf(-inner, inner, -outer, outer)
-    val high = intArrayOf(0, 2, 1, 3)
-    val low = intArrayOf(1, 3, 0, 2)
-    val tall = intArrayOf(2, 3, 0, 1)
+    val height = scene.barHeight
     val corner = CornerRadius(height / 2)
     for (lane in 0..1) {
         val y = g.roadY(lane)
-        val bars = mutableListOf<RoadBar>()
-        val edge = FloatArray(4)
-        for (figure in figures.filter { it.actor.lane == lane }.sortedBy { it.foot.x }) {
-            val half = .35f * figure.diameter
-            val foot = figure.foot
-            val order = when {
-                figure.actor.card.flying || figure.actor.card.boss -> tall
-                figure.diameter < u && foot.y > y + .10f * u -> low
-                else -> high
-            }
-            // Keep each gauge centred on its actor unless all four tracks
-            // are occupied. Only surplus gauges shift, never the fighters.
-            val track = order.firstOrNull { edge[it] <= foot.x - half } ?: order.minBy { edge[it] }
-            val x = maxOf(foot.x, edge[track] + half)
-            bars += RoadBar(figure, track, half, x)
-            edge[track] = x + half + gap
-        }
-        // Bound a dense group at the right gate without merging health totals.
-        edge.fill(g.w - g.margin * .65f)
-        for (bar in bars.asReversed()) {
+        val bars = scene.bars[lane]
+        for (bar in bars) {
             val actor = bar.figure.actor
-            val left = minOf(bar.x + bar.half, edge[bar.track]) - 2 * bar.half
-            edge[bar.track] = left - gap
-            val top = y + offsets[bar.track] - height / 2
+            val left = bar.x - bar.half
+            val mid = bar.y
             val pad = .017f * u
-            val hp = actor.hp.coerceAtLeast(0).toFloat() / actor.card.hp
-            drawRoundRect(SpaceInk, Offset(left, top), Size(bar.half * 2, height), corner)
-            drawRoundRect(if (actor.foe) SiegeCoral else OrbitAqua, Offset(left + pad, top + pad),
-                Size((bar.half - pad) * 2 * hp, height - 2 * pad), corner)
+            val fill = (bar.half - pad) * 2 / actor.card.hp
+            val tint = if (actor.foe) SiegeCoral else OrbitAqua
+            val foot = bar.figure.foot
+            if (abs(foot.x - left - bar.half) > .12f * u) {
+                val tip = foot + Offset(0f, (if (mid < y) -.37f else .37f) * bar.figure.diameter)
+                drawLine(basalt.copy(.72f), tip, Offset(left + bar.half, mid), .032f * u)
+                drawCircle(tint, .04f * u, tip)
+            }
+            drawRoundRect(SpaceInk, Offset(left, mid - height / 2), Size(bar.half * 2, height), corner)
+            val at = Offset(left + pad, mid - height / 2 + pad)
+            val lost = actor.motion.wound * (1f - siegeEase((clock - actor.hurt - 1f) / 5f))
+            if (lost > 0f) {
+                val trailing = minOf(actor.card.hp.toFloat(), actor.hp + lost)
+                drawRoundRect(Color.White, at, Size(fill * trailing, height - 2 * pad), corner)
+            }
+            drawRoundRect(tint, at, Size(fill * actor.hp.coerceAtLeast(0), height - 2 * pad), corner)
         }
     }
 }
 
-/** Follow the tangent of the shot, so arrows point down on the descending half of their arc. */
-private fun DrawScope.drawVolley(g: RoadLayout, frame: SiegeFrame, shot: SiegeShot) {
-    val u = g.diameter
-    val direction = if (shot.foe) -1f else 1f
-    val end = if (shot.target == 0) g.gate(!shot.foe) else {
-        frame.fighters.firstOrNull { it.id == shot.target }?.let(g::actor) ?: g.point(shot.end, shot.lane)
-    }
-    val start = when (shot.card) {
-        null -> g.gate(shot.foe) + Offset(.36f * direction, if (shot.lane == 0) -.12f else .04f) * g.tower
-        BOW -> g.point(shot.from, shot.lane) + Offset(.25f * direction, .035f) * u
-        MORTAR -> g.point(shot.from, shot.lane) + Offset(.22f * direction, -.10f) * u
-        else -> g.point(shot.from, shot.lane)
-    }
-    val f = (frame.tick - shot.born + .5f) / (shot.due - shot.born)
-    val arch = when (shot.card) {
-        MORTAR, FLAGSHIP -> .54f
-        BOW -> .30f
-        else -> .12f
-    }
-    val delta = end - start
-    val point = start + delta * f - Offset(0f, sin(f * PI).toFloat() * u * arch)
+/** A melee hit is carried by the articulated weapon. Only real projectiles
+ * travel between actors, with the tip on the tangent through the whole arc. */
+private fun DrawScope.drawVolley(scene: SiegeScene, shot: SiegeShot, progress: Float) {
+    if (shot.card != null && !shot.card.antiair) return
+    val u = scene.g.diameter
+    val f = (scene.frame.tick - shot.born + progress) / (shot.due - shot.born)
+    val path = scene.flight(shot, progress)
+    val point = path.point
     val core = when (shot.card) {
         FROST -> Color(0xFFB8F7FF)
         MORTAR -> StarGold
+        MEDIC -> Color(0xFF7CFFC3)
+        BARGE -> Color(0xFF92E1FF)
+        FLAGSHIP -> Color(0xFFCBB0FF)
         else -> if (shot.foe) SiegeCoral else SiegeAzure
     }
-    val tangent = delta - Offset(0f, (PI * cos(PI * f)).toFloat() * u * arch)
+    val tangent = path.tangent
     val v = tangent / tangent.getDistance().coerceAtLeast(.01f)
     val normal = Offset(-v.y, v.x)
     if (shot.card == BOW) {
-        val tail = point - v * (.33f * u)
+        val tail = point - v * (.35f * u)
         drawLine(basalt, tail, point, u * .074f, StrokeCap.Round)
         drawLine(StarGold, tail, point, u * .032f, StrokeCap.Round)
-        for (s in listOf(-1f, 1f)) {
+        for (s in -1..1 step 2) {
             val feather = normal * (.077f * s * u)
-            val tip = point + v * (.09f * u)
-            val blade = point - v * (.037f * u) + feather
-            drawLine(basalt, tip, blade, .069f * u, StrokeCap.Round)
-            drawLine(Color.White, tip, blade, .030f * u, StrokeCap.Round)
+            val blade = point - v * (.13f * u) + feather
+            drawLine(basalt, point, blade, .069f * u, StrokeCap.Round)
+            drawLine(Color.White, point, blade, .030f * u, StrokeCap.Round)
             drawLine(core, tail + v * (.065f * u), tail + feather, .06f * u, StrokeCap.Round)
         }
-    } else if (shot.card != null && !shot.card.antiair) {
-        // A contact strike is a short sweep, not an arrow launched from the fighter's body.
-        val a = point - normal * (.19f * u)
-        val b = point + normal * (.19f * u)
-        val blade = point + v * (.085f * u)
-        for (edge in listOf(a, b)) {
-            drawLine(basalt, edge, blade, u * .087f, StrokeCap.Round)
-            drawLine(if (shot.card == BLADE) Color.White else core, edge, blade, u * .045f, StrokeCap.Round)
+    } else if (shot.card == FLAGSHIP) {
+        val a = point - v * (.19f * u) - normal * (.099f * u)
+        val b = point - v * (.23f * u) + normal * (.072f * u)
+        val tail = point - v * (.43f * u)
+        for (i in 0..1) {
+            val col = if (i == 0) basalt else StarGold
+            val w = (if (i == 0) .13f else .066f) * u
+            drawLine(col, point, a, w, StrokeCap.Round)
+            drawLine(col, a, b, w, StrokeCap.Round)
+            drawLine(col, b, tail, w, StrokeCap.Round)
         }
+        drawCircle(core, .068f * u, point)
+    } else if (shot.card == MEDIC) {
+        drawCircle(basalt, .137f * u, point)
+        drawCircle(core, .106f * u, point)
+        val a = Offset(.07f * u, 0f)
+        val b = Offset(0f, .07f * u)
+        drawLine(basalt, point - a, point + a, .051f * u)
+        drawLine(basalt, point - b, point + b, .051f * u)
+    } else if (shot.card == BARGE) {
+        drawCircle(basalt, .097f * u, point)
+        drawCircle(core, .056f * u, point)
+        val head = point - Offset(-.044f, .19f) * u
+        val end = head + Offset(.083f, .052f) * u
+        drawLine(basalt, point, head, .06f * u, StrokeCap.Round)
+        drawLine(basalt, head, end, .06f * u, StrokeCap.Round)
+        drawLine(core, head, end, .03f * u, StrokeCap.Round)
+    } else if (shot.card == GLIDER) {
+        val tip = point + v * (.083f * u)
+        val tail = point - v * (.22f * u)
+        drawLine(basalt, tail, tip, .128f * u, StrokeCap.Round)
+        drawLine(core, tail, tip, .071f * u, StrokeCap.Round)
+        val fin = normal * ((.086f + .067f * sin(f * 9f)) * u)
+        drawLine(Color.White, tail - fin, tail + fin, .046f * u, StrokeCap.Round)
     } else {
-        val tail = point - v * (minOf(.34f * u, delta.getDistance() * .25f))
+        val tail = point - v * minOf(.34f * u, tangent.getDistance() * .32f)
         drawLine(basalt.copy(.5f), tail, point, u * .119f, StrokeCap.Round)
         drawLine(core, tail, point, u * .072f, StrokeCap.Round)
         val r = if (shot.card == MORTAR || shot.card == FLAGSHIP) .139f else .102f
@@ -398,12 +355,175 @@ private fun DrawScope.drawVolley(g: RoadLayout, frame: SiegeFrame, shot: SiegeSh
             val ray = Offset(cos(a).toFloat(), sin(a).toFloat()) * (.146f * u)
             drawLine(Color.White, point - ray, point + ray, .027f * u, StrokeCap.Round)
         }
+        if (shot.card == MORTAR) {
+            drawLine(basalt, point - v * (.11f * u), tail, .056f * u, StrokeCap.Round)
+            drawCircle(StarGold, u * .062f, tail)
+            drawCircle(Color.White, u * .033f, tail)
+        }
     }
 }
 
-private fun DrawScope.drawSiegeLayer(frame: SiegeFrame) {
-    val g = RoadLayout(size)
+private fun DrawScope.drawCastle(scene: SiegeScene, gun: SiegeGun, clock: Float) {
+    val g = scene.g
+    val u = g.diameter
+    val team = if (gun.foe) SiegeCoral else SiegeAzure
+    val direction = if (gun.foe) -1 else 1
+    val center = gun.center
+    drawOval(SpaceInk.copy(.35f), center + Offset(-.42f, .32f) * g.tower,
+        Size(.86f * g.tower, .17f * g.tower))
+    // The end of each road is a reinforced ramp of the same castle. Show the
+    // impact there, then send the shock into the shared tower.
+    for (lane in 0..1) {
+        val end = g.point(gun.gateX, lane)
+        val hit = scene.frame.sparks.lastOrNull { it.x == gun.gateX && it.lane == lane && it.targetId <= 0 }
+        val age = hit?.let { clock - it.at } ?: 11f
+        val shock = 1f - siegeEase(age / 6f)
+        val rim = end - Offset(direction * .066f * shock, 0f) * u
+        val edge = Offset(0f, .175f * u)
+        drawLine(basalt, rim - edge, rim + edge, .185f * u, StrokeCap.Round)
+        drawLine(if (shock > .6f) StarGold else limestone, rim - edge, rim + edge,
+            .116f * u, StrokeCap.Round)
+        drawCircle(team, .10f * u, rim)
+        drawCircle(basalt, .055f * u, rim)
+        if (shock > 0f) {
+            val tip = end + (center - end) * siegeEase(age / 5f)
+            drawLine(StarGold.copy(shock), end, tip, .144f * u, StrokeCap.Round)
+            drawCircle(Color.White.copy(shock), .118f * u, tip)
+            for (j in -1..1) {
+                val p = rim + Offset(direction * .10f * age * (1f + j * .21f),
+                    -.15f * age + .028f * age * age + .17f * j) * u
+                drawCircle(basalt.copy(shock), .083f * u, p)
+                drawCircle(limestone.copy(shock), .045f * u, p)
+            }
+        }
+    }
+    val flutter = sin(clock * .25f) * direction
+    drawSiegeTower(center, g.tower, gun.foe, gun.damage, gun.recoil, flutter, gun.pitch, gun.impact, gun.breach)
+    if (gun.breach > 0f) {
+        val t = gun.breach
+        for (j in -2..2) {
+            val p = center + Offset(.21f * j * t, -.08f - .83f * t + 1.03f * t * t + .046f * j) * g.tower
+            val r = (.037f + .022f * (j and 1)) * g.tower
+            drawCircle(basalt, r, p)
+            drawCircle(if (j == 0) StarGold else limestone, .64f * r, p)
+            val dust = center + Offset(.18f * j, .23f - t * .12f) * g.tower
+            drawCircle(Color(0xB7F0D4AB), g.tower * .12f * t, dust)
+        }
+    }
+}
+
+private fun DrawScope.drawCombatant(f: RoadFigure, tick: Int, clock: Float) {
+    val a = f.actor
+    val pose = f.pose
+    val u = f.diameter
+    val root = f.foot
+    val side = if (a.foe) SiegeCoral else SiegeAzure
+    val down = f.downAt >= 0
+    val sink = if (down) siegeEase((clock - f.downAt - 3.2f) / 3.5f) else 0f
+    if (sink >= 1f) return
+    if (a.charged && !down) {
+        for (j in 0..1) {
+            val p = root - Offset(f.facing * .28f, .065f - .124f * j) * u
+            val d = Offset(f.facing * (.45f - j * .13f), 0f) * u
+            drawLine(StarGold, p, p - d, u * .055f, StrokeCap.Round)
+        }
+    }
+    // The first part of the fall is a buckle at the knees. Only the final
+    // dust puff covers and removes the body. Removed units have no bar.
+    drawSiegeCard(a.card, root + Offset(0f, .28f * sink * u), u * (1f - sink),
+        foe = a.foe, pose = pose, facesLeft = f.facing < 0)
+    if (down) return
+    if (!a.card.antiair && pose.strike > .08f) {
+        val delta = f.goal - root
+        val v = delta / delta.getDistance().coerceAtLeast(1f)
+        val n = Offset(-v.y, v.x)
+        val end = root + delta * (.54f + .46f * pose.strike)
+        if (a.card == BLADE) {
+            val sweep = 114f * pose.strike
+            val start = if (f.facing > 0) -84f else 96f
+            drawArc(Color.White.copy(.86f), start, sweep, false, root - Offset(.53f, .50f) * u,
+                Size(1.06f * u, u), style = Stroke(.064f * u, cap = StrokeCap.Round))
+        } else if (a.card == ROLLER) {
+            val ground = root + Offset(0f, .38f) * u
+            drawOval(StarGold.copy(pose.strike), ground - Offset(.68f, .12f) * u,
+                Size(1.36f * u, .24f * u), style = Stroke(.048f * u))
+        } else {
+            for (s in -1..1 step 2) {
+                val p = end + n * (.13f * s * u)
+                drawLine(Color.White.copy(pose.strike * .84f), p - v * (.18f * u), p,
+                    .036f * u, StrokeCap.Round)
+            }
+        }
+    }
+    if (a.ward > tick || a.chill > tick) {
+        val tint = if (a.ward > tick) Color(0xFFE5CBFF) else Color(0xFFADF9FF)
+        drawCircle(tint.copy(.17f), u * .51f, root)
+        drawCircle(tint, u * .51f, root, style = Stroke(.043f * u))
+    }
+    if (a.stun > tick) {
+        for (i in -1..1) {
+            val phase = clock * .56f + i * 2.0944f
+            val p = root + Offset(.26f * cos(phase), -.36f + .076f * sin(phase)) * u
+            drawCircle(basalt, u * .068f, p)
+            drawCircle(StarGold, u * .043f, p)
+        }
+    } else if (clock - a.born < 4f) {
+        val t = (clock - a.born) * .25f
+        val ground = root + Offset(0f, .41f) * u
+        for (s in -1..1 step 2) {
+            val p = ground + Offset(s * (.24f + .21f * t), -.12f * t) * u
+            drawCircle(side.copy(1f - t), .073f * u, p)
+        }
+    }
+}
+
+private fun DrawScope.drawHit(
+    point: Offset, source: Offset, u: Float, age: Float, tint: Color
+) {
+    val t = (age / 6f).coerceIn(0f, 1f)
+    if (t >= 1f) return
+    val delta = point - source
+    val v = if (delta.getDistance() < .5f) Offset(1f, 0f) else delta / delta.getDistance()
+    val n = Offset(-v.y, v.x)
+    val spread = .085f + .32f * t
+    val glow = 1f - siegeEase(t * 1.75f)
+    if (glow > 0f) {
+        drawCircle(tint.copy(.6f * glow), .19f * u, point)
+        drawCircle(Color.White.copy(glow), .104f * u, point)
+    }
+    for (i in -2..2) {
+        val d = n * (i * .57f) + v * (.87f - .36f * i * i)
+        val end = point + d * (u * spread) + Offset(0f, .119f * t * t * u)
+        val from = end - d * (u * .135f * (1f - t))
+        drawLine(tint.copy(1f - t), from, end, .073f * u * (1f - t), StrokeCap.Round)
+        drawLine(Color.White.copy(1f - t), from, end, .032f * u * (1f - t), StrokeCap.Round)
+    }
+}
+
+private fun DrawScope.drawDeparture(scene: SiegeScene, event: SiegeSpark, age: Float) {
+    val actor = event.defeated
+    val root = actor?.let { scene.figure(it.id)?.foot } ?: scene.g.point(event.x, event.lane)
+    val side = if (actor?.foe == true) SiegeCoral else SiegeAzure
+    val u = scene.g.diameter
+    val t = age / 11f
+    val dust = siegeEase((age - 2.5f) / 3.2f)
+    val alpha = (1f - t).coerceIn(0f, 1f)
+    for (j in -1..1) {
+        val p = root + Offset(j * (.13f + .24f * t), .32f - .32f * t + abs(j) * .064f) * u
+        drawCircle(Color.White.copy(alpha * .94f), u * .25f * dust, p)
+        val chip = root + Offset(.45f * t * j, -.14f - t * (1.45f + .18f * j) + 2f * t * t) * u
+        drawCircle(basalt.copy(alpha), u * .078f, chip)
+        drawCircle((if (j == 0) StarGold else side).copy(alpha), u * .051f, chip)
+    }
+}
+
+private fun DrawScope.drawSiegeLayer(frame: SiegeFrame, progress: Float) {
+    if (size.minDimension < 1f) return
+    val scene = frame.scene(size)
+    scene.prepare(progress)
+    val g = scene.g
     val tick = frame.tick
+    val clock = tick + progress
     val u = g.diameter
     val white = Color.White
     if (frame.active != null) {
@@ -432,25 +552,7 @@ private fun DrawScope.drawSiegeLayer(frame: SiegeFrame) {
             }
         }
     }
-    for (foe in listOf(false, true)) {
-        val hp = if (foe) frame.rival else frame.home
-        val damage = when {
-            3 * hp < frame.integrity -> 2
-            3 * hp < frame.integrity * 2 -> 1
-            else -> 0
-        }
-        val bolt = frame.shots.firstOrNull { it.card == null && it.foe == foe }
-        val pulse = bolt?.let { 1f - (tick - it.born) / 5f } ?: 0f
-        val pitch = when (bolt?.lane) { 0 -> -20f; 1 -> 24f; else -> 0f }
-        val gateX = if (foe) SiegeBattle.LENGTH else 0
-        val struck = frame.sparks.lastOrNull { it.x == gateX && tick - it.at in 0..5 }
-        val flash = struck?.let { 1f - (tick - it.at) / 6f } ?: 0f
-        val flutter = sin(tick * .25f) * if (foe) -1f else 1f
-        val center = g.gate(foe)
-        drawOval(SpaceInk.copy(.35f), center + Offset(-.42f, .32f) * g.tower,
-            Size(.86f * g.tower, .17f * g.tower))
-        drawSiegeTower(center, g.tower, foe, damage, pulse, flutter, pitch, flash)
-    }
+    for (gun in scene.guns) drawCastle(scene, gun, clock)
     val preview = frame.preview
     if (preview != null && preview.at - tick <= 50) {
         val p = g.point(preview.x, preview.lane)
@@ -460,53 +562,40 @@ private fun DrawScope.drawSiegeLayer(frame: SiegeFrame) {
         drawCircle(white, u * .037f, p + Offset(0f, .14f) * u)
     }
 
-    val figures = g.figures(frame.fighters)
-    for (figure in figures) {
-        val foot = figure.foot
-        val radius = figure.diameter
-        val actor = figure.actor
-        drawOval(SpaceInk.copy(.28f), foot + Offset(-.33f, .30f) * radius, Size(.66f * radius, .14f * radius))
-        if (actor.charged) drawLine(StarGold, foot - Offset(actor.sign * .3f, 0f) * radius,
-            foot - Offset(actor.sign * .78f, 0f) * radius, radius * .06f, StrokeCap.Round)
-    }
-    for (figure in figures) {
-        val actor = figure.actor
-        val age = tick - actor.born
-        // Drive wheel spin and footsteps by travelled distance, including slowed ground units.
-        // The engine clears distance when attacking. A fighter waiting at its target plants both feet.
-        val track = actor.x * actor.sign
-        val stride = when {
-            actor.stun > tick -> 0f
-            actor.card.flying -> sin((tick + actor.id) * .61f)
-            actor.distance > 0 -> sin(track * .105f + actor.id)
-            else -> 0f
-        }
-        val windup = if (actor.distance == 0 && actor.stun <= tick && actor.ready - tick in 1..6)
-            (7 - (actor.ready - tick)) / 6f else 0f
-        val cast = (1f - (tick - actor.strike) / 6f).coerceIn(0f, 1f)
-        val shake = (1f - (tick - actor.hurt) / 5f).coerceIn(0f, 1f)
-        val radius = figure.diameter
-        val foot = figure.foot
-        val body = foot + Offset((cast * .12f - shake * .08f) * actor.sign,
-            -.05f * abs(stride) - if (actor.card.flying) .07f else 0f) * radius
-        drawSiegeCard(actor.card, body, radius * minOf(1f, .70f + age * .06f), actor.foe, stride, cast,
-            roll = track * .092f, windup = windup, flinch = shake)
-        if (actor.ward > tick || actor.chill > tick) {
-            val tint = if (actor.ward > tick) Color(0xFFE5CBFF) else Color(0xFFADF9FF)
-            drawCircle(tint.copy(.17f), radius * .51f, body)
-            drawCircle(tint, radius * .51f, body, style = Stroke(.043f * radius))
-        }
-        if (actor.stun > tick) {
-            for (x in -1..1) drawCircle(StarGold, radius * .052f,
-                body + Offset(.16f * x, -.32f + x * .05f) * radius)
+    for (f in scene.figures) {
+        val ground = f.foot + Offset(0f, if (f.actor.card.flying) .54f else .43f) * f.diameter
+        val r = f.diameter
+        drawOval(SpaceInk.copy(.36f), ground - Offset(.325f, .07f) * r, Size(.65f * r, .14f * r))
+        val left = ground + Offset(-.22f, .05f) * r
+        val right = ground + Offset(.22f, .05f) * r
+        if (f.actor.foe) {
+            val point = ground + Offset(0f, .116f) * r
+            drawLine(SiegeCoral, left, point, .052f * r, StrokeCap.Round)
+            drawLine(SiegeCoral, point, right, .052f * r, StrokeCap.Round)
+        } else {
+            drawLine(SiegeAzure, left, right, .052f * r, StrokeCap.Round)
         }
     }
-
-    for (shot in frame.shots) drawVolley(g, frame, shot)
+    for (f in scene.fallen) drawCombatant(f, tick, clock)
+    for (f in scene.figures) drawCombatant(f, tick, clock)
+    if (!frame.finished) for (shot in frame.shots) drawVolley(scene, shot, progress)
     for (event in frame.sparks) {
-        val f = ((tick - event.at) / 11f).coerceIn(0f, 1f)
-        val spot = if (event.x == 0 || event.x == SiegeBattle.LENGTH) g.gate(event.x > 0)
-            else g.point(event.x, event.lane)
+        val age = clock - event.at
+        if (age >= 11f) continue
+        if (event.effect == SiegeEffect.VANISH) {
+            drawDeparture(scene, event, age)
+            continue
+        }
+        val f = (age / 11f).coerceIn(0f, 1f)
+        val origin = event.sourceX?.let { x ->
+            if (event.card == null) g.gate(x > 0) else g.point(x, event.lane)
+        }
+        val target = scene.figure(event.targetId)
+        val spot = when {
+            target == null -> g.point(event.x, event.lane)
+            origin == null -> target.foot
+            else -> target.contactFrom(origin)
+        }
         val col = when (event.effect) {
             SiegeEffect.HEAL -> Color(0xFF85FFC2)
             SiegeEffect.BLAST -> Color(0xFFFF793F)
@@ -515,6 +604,16 @@ private fun DrawScope.drawSiegeLayer(frame: SiegeFrame) {
             SiegeEffect.DUST, SiegeEffect.IMPACT -> StarGold
             else -> Color.White
         }.copy(1f - f)
+        if (event.effect == SiegeEffect.CAST) {
+            val feet = spot + Offset(0f, .37f) * u
+            val r = (.17f + .36f * f) * u
+            drawOval(col, feet - Offset(r, r * .28f), Size(2f * r, .56f * r), style = Stroke((1f - f) * u * .049f))
+            continue
+        }
+        if (event.effect == SiegeEffect.IMPACT || event.effect == SiegeEffect.ICE) {
+            drawHit(spot, origin ?: spot, u, age, col)
+            continue
+        }
         val spread = (if (event.effect == SiegeEffect.BLAST || event.effect == SiegeEffect.GUST) .82f else .38f)
         if (event.effect == SiegeEffect.HEAL) {
             val p = spot - Offset(0f, (.22f + f * .42f) * u)
@@ -541,7 +640,7 @@ private fun DrawScope.drawSiegeLayer(frame: SiegeFrame) {
             drawCircle(col.copy(alpha = .34f * (1f - f)), r * .7f, spot)
         }
     }
-    drawRoadBars(g, figures)
+    drawRoadBars(scene, clock)
 }
 
 @Composable
@@ -552,11 +651,14 @@ internal fun SiegeRoad(game: SiegeGame, controls: OrbitControls, modifier: Modif
     val landings = if (card == null) emptySet()
         else (0..11).filter { game.highlight(it / 6, it % 6) }.toSet()
     val frame = SiegeFrame(battle.ticks, battle.home, battle.rival, game.route.integrity, card, landings,
-        battle.units.toList(), battle.shots.toList(), battle.sparks.toList(), order)
+        battle.units.toList(), battle.shots.toList(), battle.sparks.toList(), order,
+        finished = game.result != OrbitResult.PLAYING)
     val field = game.route.field
     Box(modifier.clip(RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize().graphicsLayer()) { drawRoad(field) }
-        Canvas(Modifier.matchParentSize()) { drawSiegeLayer(frame) }
+        Canvas(Modifier.matchParentSize()) {
+            drawSiegeLayer(frame, if (frame.finished) controls.finishTicks() else controls.frameFraction())
+        }
         Column(Modifier.fillMaxWidth(fieldWidth).fillMaxHeight()) {
             repeat(2) { lane ->
                 Row(Modifier.fillMaxWidth().weight(1f)) {

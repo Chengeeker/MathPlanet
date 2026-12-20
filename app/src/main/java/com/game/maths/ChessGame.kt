@@ -36,6 +36,11 @@ internal class ChessGame(
     private var note = ""
     var fight: ChessFight? = null
         private set
+    // Retain only the terminal snapshot for the short result transition. No save
+    // fields, no extra simulation ticks, no live fight after a win or defeat.
+    private var lastBattle: ChessFight? = null
+    val visibleFight get() = fight ?: lastBattle
+    val visibleTicks get() = lastBattle?.let { it.rounds.size * ChessFight.TICKS - 1 } ?: ticks
     var ticks = 0
         private set
     override var impactCount = 0
@@ -298,18 +303,26 @@ internal class ChessGame(
     override fun advance() {
         val battle = fight ?: return
         if (!running) return
-        val nextImpact = ticks / ChessFight.TICKS * ChessFight.TICKS + ChessFight.IMPACT
         val previous = ticks
+        val round = previous / ChessFight.TICKS
+        val start = round * ChessFight.TICKS
         ticks += if (fast) 2 else 1
-        if (previous < nextImpact && ticks >= nextImpact) {
+        fun crossed(event: Int) = previous < start + event && ticks >= start + event
+        if (crossed(ChessFight.SWING)) cues.emit(GameCue.SWING)
+        if (crossed(ChessFight.IMPACT)) {
             impactCount++
             cues.emit(GameCue.CLASH)
+        }
+        if (crossed(ChessFight.FALL)) {
+            val beat = battle.rounds[round]
+            if (beat.before.indices.any { beat.before[it] > 0 && beat.after[it] == 0 }) cues.emit(GameCue.KNOCKOUT)
         }
         if (ticks < battle.rounds.size * ChessFight.TICKS) return
         ticks = 0
         fight = null
         if (!battle.won) {
             if (rescued) {
+                lastBattle = battle
                 result = OrbitResult.LOST
             } else {
                 rescued = true
@@ -321,6 +334,7 @@ internal class ChessGame(
         }
         enemy.filterNotNull().filter { it.beast.royal }.forEach(::remember)
         if (wave == route.waves.size) {
+            lastBattle = battle
             result = OrbitResult.WON
             return
         }

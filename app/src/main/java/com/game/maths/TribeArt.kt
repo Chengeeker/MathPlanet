@@ -332,14 +332,16 @@ internal fun DrawScope.tribeConstruction(p: Offset, d: Float, progress: Float) {
     val y = p.y + .306f * d
     val x = p.x
     if (progress < 1f) {
-        val blow = sin(progress * PI).toFloat().coerceIn(0f, 1f)
+        val fraction = progress * 3f % 1f
+        val hit = tribePulse(fraction, 0f, .44f, 1f)
+        val dust = tribeEase(fraction, .44f, 1f)
+        val blow = tribePulse(fraction, .44f, .58f, 1f)
         for (i in 0..7) {
-            val delta = Offset((i % 2 * 2 - 1) * (.275f + progress * .18f), -(i / 2f + 1f) * blow * .072f)
+            val delta = Offset((i % 2 * 2 - 1) * (.275f + dust * .18f), -(i / 2f + 1f) * blow * .072f)
             drawCircle(TribeSand.copy(.85f * blow), (.03f + i % 3 * .018f) * d, Offset(x, y) + delta * d)
         }
-        val fraction = progress * 3f % 1f
         val handle = Offset(x + .25f * d, y - .33f * d)
-        rotate(-57f + fraction * 85f, handle) {
+        rotate(16f - hit * 92f, handle) {
             val head = handle - Offset(0f, d * .238f)
             drawLine(TribeTeak, handle, head, .048f * d, StrokeCap.Round)
             drawLine(TribeNight, head - Offset(.098f * d, 0f), head + Offset(.098f * d, 0f),
@@ -363,10 +365,10 @@ internal fun DrawScope.tribeWake(p: Offset, d: Float, spray: Float) {
 }
 
 /** A separate hull and oar keep the soldiers seated while they aim. */
-internal fun DrawScope.tribeSkiff(p: Offset, d: Float, stroke: Float) {
+internal fun DrawScope.tribeSkiff(p: Offset, d: Float, stroke: Float, wake: Boolean = true) {
     if (d <= 0f) return
     val seat = p + Offset(0f, .289f * d)
-    tribeWake(seat + Offset(0f, .075f * d), d, stroke)
+    if (wake) tribeWake(seat + Offset(0f, .075f * d), d, stroke)
     val hull = Path().apply {
         moveTo(seat.x - d * .45f, seat.y - d * .065f)
         quadraticTo(seat.x, seat.y + d * .002f, seat.x + d * .47f, seat.y - d * .065f)
@@ -377,48 +379,66 @@ internal fun DrawScope.tribeSkiff(p: Offset, d: Float, stroke: Float) {
     drawPath(hull, TribeDeck)
     drawPath(hull, TribeNight, style = Stroke(.025f * d))
     drawLine(TribePine, seat - Offset(d * .38f, .026f * d), seat + Offset(d * .38f, -.026f * d), .035f * d)
-    val swivel = seat - Offset(d * .185f, 0f)
-    rotate(-43f + stroke * 58f, swivel) {
-        drawLine(TribeTeak, swivel - Offset(d * .21f, 0f), swivel + Offset(d * .07f, 0f),
-            d * .042f, StrokeCap.Round)
-        drawLine(TribePine, swivel - Offset(d * .21f, 0f), swivel - Offset(d * .125f, 0f),
-            d * .069f, StrokeCap.Round)
+    for (i in 0..2) {
+        drawCircle(TribePine, .013f * d, seat + Offset((.09f + i * .092f) * d, .045f * d))
     }
+    val swivel = p + tribeOarPin * d
+    val grip = p + tribeOarGrip(stroke) * d
+    val blade = swivel + (swivel - grip) * .97f
+    drawLine(TribeNight, grip, blade, d * .058f, StrokeCap.Round)
+    drawLine(TribePine, grip, blade, d * .032f, StrokeCap.Round)
+    drawLine(TribeSand, blade, (blade + swivel) * .5f, d * .065f, StrokeCap.Round)
     drawCircle(TribeNight, .032f * d, swivel)
     drawCircle(TribePine, .017f * d, swivel)
 }
 
 internal fun DrawScope.tribeBuilding(
-    site: TribeSite, point: Offset, diameter: Float, animation: Float = 0f
+    site: TribeSite, point: Offset, diameter: Float, animation: Float = 0f,
+    pose: TribePose? = null
 ) {
     val scale = diameter * .0098f
     if (scale <= 0f) return
     withTransform({ translate(point.x, point.y); scale(scale, scale, Offset.Zero) }) {
-        TribePainter(this, animation).building(site, animation)
+        TribePainter(this, animation).building(site, animation, pose)
     }
 }
 
 internal fun DrawScope.tribeWarrior(
-    unit: TribeUnit, point: Offset, diameter: Float, swing: Float = 0f
+    unit: TribeUnit, point: Offset, diameter: Float, swing: Float = 0f,
+    pose: TribePose = TribePose(thrust = .47f * swing, load = if (unit == TribeUnit.ARCHER) swing else 0f)
 ) {
-    val scale = diameter * .0098f
+    val scale = diameter * TRIBE_WARRIOR_SCALE
     if (scale <= 0f) return
     withTransform({ translate(point.x, point.y); scale(scale, scale, Offset.Zero) }) {
-        TribePainter(this).soldier(unit, swing)
+        TribePainter(this).soldier(unit, pose)
     }
 }
 
 internal fun DrawScope.tribeMonster(
     foe: TribeFoe, point: Offset, diameter: Float, chief: Boolean,
-    hurt: Boolean = false, swing: Float = 0f
+    swing: Float = 0f, pose: TribePose = TribePose(thrust = swing), hurt: Boolean = false
 ) {
-    val scale = diameter * .0097f
+    val scale = diameter * TRIBE_FOE_SCALE
     if (scale <= 0f) return
     withTransform({
         translate(point.x, point.y)
         scale(scale, scale, Offset.Zero)
-        if (hurt) rotate(14f, Offset.Zero)
-    }) { TribePainter(this).foe(foe, chief, hurt, swing) }
+    }) { TribePainter(this).foe(foe, chief, hurt, pose) }
+}
+
+/** The hand-held and free arrow share the tip, shaft and fletching. */
+internal fun DrawScope.tribeArrow(tip: Offset, length: Float) {
+    val tail = tip - Offset(length, 0f)
+    val neck = tip - Offset(length * .25f, 0f)
+    drawLine(TribeNight, tail, tip, length * .124f, StrokeCap.Round)
+    drawLine(TribePine, tail, tip, length * .071f, StrokeCap.Round)
+    for (s in -1..1 step 2) {
+        drawLine(TribeMint, tail, tail + Offset(.14f * length, .094f * length * s),
+            length * .063f, StrokeCap.Round)
+        val end = neck + Offset(0f, s * length * .13f)
+        drawLine(TribeNight, tip, end, length * .15f, StrokeCap.Round)
+        drawLine(Color.White, tip, end, length * .089f, StrokeCap.Round)
+    }
 }
 
 private class TribePainter(scope: DrawScope, private val motion: Float = 0f) : GardenArt(scope) {
@@ -470,11 +490,14 @@ private class TribePainter(scope: DrawScope, private val motion: Float = 0f) : G
         line(cream.copy(.75f), x - 9f, -11f, x - 1f, -24f, 2.5f)
     }
 
-    fun building(site: TribeSite, animation: Float) {
+    fun building(site: TribeSite, animation: Float, pose: TribePose?) {
         val level = site.level
         val k = .84f + level * .05f
         oval(ink.copy(.25f), 0f, 33f, 43f, 10f)
-        scope.withTransform({ scale(k, k, Offset(0f, 33f)) }) {
+        scope.withTransform({
+            scale(k, k, Offset(0f, 33f))
+            if (pose != null) rotate(-pose.flinch * 7f, Offset(0f, 33f))
+        }) {
             when (site.type) {
                 TribeBuilding.HALL -> {
                     turret(-30f, red)
@@ -553,13 +576,12 @@ private class TribePainter(scope: DrawScope, private val motion: Float = 0f) : G
                     poly(green, -34f, -22f, 0f, -42f, 34f, -22f, edge = 2.7f)
                     box(ink, -16f, -16f, 32f, 10f, 4f)
                     // Aim the mounted bow and draw its string back before release.
-                    scope.rotate(-motion * 23f, Offset(2f, -11f)) {
-                        val nock = motion * 9f
+                    scope.rotate(pose?.towerAngle ?: (-motion * 23f), Offset(2f, -11f)) {
+                        val nock = if (pose == null) motion * 9f else pose.load * 12f - pose.spring * 6f
                         line(ink, 21f, -24f, 5f - nock, -11f, 1.7f)
                         line(ink, 21f, 2f, 5f - nock, -11f, 1.7f)
                         arc(timber, 14f, -11f, 13f, 15f, -60f, 120f, 4f)
-                        line(gold, 1f - nock, -11f, 35f - nock, -11f, 3.2f)
-                        poly(light, 30f - nock, -18f, 45f - nock, -11f, 30f - nock, -4f, edge = 2f)
+                        if (pose?.fired != true) scope.tribeArrow(Offset(45f - nock, -11f), 40f)
                     }
                 }
                 TribeBuilding.LAMP -> {
@@ -592,26 +614,104 @@ private class TribePainter(scope: DrawScope, private val motion: Float = 0f) : G
         }
     }
 
-    fun soldier(unit: TribeUnit, swing: Float) {
+    private fun limb(a: Offset, b: Offset, c: Offset, color: Color, width: Float) {
+        line(ink, a.x, a.y, b.x, b.y, width + 4f)
+        line(ink, b.x, b.y, c.x, c.y, width + 4f)
+        line(color, a.x, a.y, b.x, b.y, width)
+        line(color, b.x, b.y, c.x, c.y, width)
+    }
+
+    private fun arm(root: Offset, hand: Offset, c: Color) {
+        limb(root, (root + hand) * .5f + Offset(-2f, 5f), hand, c, 7.5f)
+        dot(pine, hand.x, hand.y, 6.1f, 2.2f)
+    }
+
+    fun soldier(unit: TribeUnit, pose: TribePose) {
         val c = when (unit) {
             TribeUnit.SHIELD -> blue
             TribeUnit.ARCHER -> green
             TribeUnit.RAM -> red
             TribeUnit.RIDER -> purple
         }
-        oval(ink.copy(.26f), 0f, 37f, 31f, 7f)
-        if (unit == TribeUnit.RIDER) {
-            for (s in -1..1 step 2) {
-                    scope.rotate(-s * swing * 29f, Offset(s * 12f, 13f)) {
+        val x = pose.lean
+        val y = pose.bend
+        val effort = maxOf(pose.load, pose.thrust)
+        if (!pose.afloat) oval(ink.copy(.26f), 0f, 37f, 31f, 7f)
+        for (s in -1..1 step 2) {
+            if (unit == TribeUnit.RIDER) {
+                val angle = 43f * pose.thrust - 26f * pose.load - 18f * pose.cheer - 17f * pose.spring
+                scope.withTransform({
+                    translate(x, y)
+                    rotate(s * angle, Offset(s * 12f, 13f))
+                }) {
                     poly(cream, s * 10f, 9f, s * 44f, -16f, s * 42f, -3f, s * 31f, 6f,
                         s * 43f, 4f, s * 27f, 24f, s * 7f, 25f, edge = 2.6f)
+                    line(stone, s * 15f, 13f, s * 34f, -4f, 2.4f)
                 }
             }
+            val foot = Offset(s * 12f, 33f)
+            val knee = Offset(s * (15f + 3f * pose.load), 24f - 3f * pose.thrust)
+            limb(Offset(x, 18f + y), knee, foot, steel, 8f)
+            oval(timber, foot.x, foot.y, 10f, 7f, 3f)
         }
-        for (s in -1..1 step 2) oval(timber, s * 11f, 33f - s * swing * 3f, 11f, 7f, 3f)
-        box(c, -21f, 2f, 41f, 31f, 11f, 3f)
-        box(steel, -19f, 20f, 37f, 7f, 2f, 2f)
-        box(gold, -5f, 19f, 11f, 9f, 2f, 1.5f)
+        box(c, x - 21f, y + 2f, 41f, 30f - y, 11f, 3f)
+        box(steel, x * .6f - 19f, 20f + y * .45f, 37f, 7f, 2f, 2f)
+        box(gold, x * .6f - 5f, 19f + y * .45f, 11f, 9f, 2f, 1.5f)
+        val grip = if (unit == TribeUnit.ARCHER) pose.bowGrip else pose.wrist
+        arm(Offset(13f + x, 13f + y), grip, c)
+        scope.withTransform({
+            translate(x, y)
+            rotate(pose.thrust * 8f - pose.load * 10f - pose.cheer * 8f - pose.flinch * 12f, Offset(0f, 7f))
+        }) { soldierHead(unit, c, effort, pose) }
+
+        val backHand = when {
+            unit == TribeUnit.ARCHER -> if (pose.fired) Offset(-16f - pose.spring * 8f, 13f - 4f * pose.spring)
+                else pose.nock
+            pose.afloat -> (tribeOarGrip(pose.row) - Offset(0f, TRIBE_SOLDIER_Y)) *
+                (1f / (TRIBE_SOLDIER_SIZE * TRIBE_WARRIOR_SCALE))
+            else -> Offset(x - 20f, 16f - 8f * pose.thrust)
+        }
+        arm(Offset(x - 15f, y + 13f), backHand, c)
+        when (unit) {
+            TribeUnit.SHIELD -> scope.withTransform({
+                translate(grip.x, grip.y)
+                rotate(-pose.load * 19f + pose.spring * 11f, Offset.Zero)
+            }) {
+                poly(navy, -15f, -10f, 2f, -16f, 19f, -10f, 17f, 9f,
+                    2f, 22f, -12f, 9f, edge = 3f)
+                line(gold, 2f, -8f, 2f, 12f, 5f)
+                line(gold, -7f, 0f, 12f, 0f, 4f)
+                if (effort > 0f) arc(cream.copy(effort), 5f, 0f, 15f, 18f, -57f, 98f, 3f)
+            }
+            TribeUnit.ARCHER -> {
+                val string = pose.nock
+                val tip = 11f + 3f * pose.load
+                val half = 23f - 2.5f * pose.load
+                for (s in -1..1 step 2) {
+                    val end = grip + Offset(-tip, s * half)
+                    line(ink, end.x, end.y, string.x, string.y, 2f)
+                    line(timber, end.x, end.y, grip.x, grip.y + s * 10f, 4.8f)
+                    dot(gold, end.x, end.y, 2.2f, 1.2f)
+                }
+                line(timber, grip.x, grip.y - 10f, grip.x, grip.y + 10f, 4.8f)
+                if (!pose.fired) scope.tribeArrow(pose.unitTip(unit), 39f)
+            }
+            TribeUnit.RAM -> scope.withTransform({
+                translate(grip.x, grip.y)
+                rotate(pose.hammerAngle, Offset.Zero)
+            }) {
+                line(ink, 0f, -25f, 0f, 7f, 8f)
+                line(timber, 0f, -25f, 0f, 7f, 5f)
+                box(stone, -14f, -35f, 28f, 20f, 4f, 3f)
+                box(light, 4f, -31f, 6f, 12f, 2f)
+                dot(pine, 0f, 0f, 5.6f, 2f)
+            }
+            TribeUnit.RIDER -> poly(gold, grip.x - 6f, grip.y, grip.x, grip.y - 6f,
+                grip.x + 8f, grip.y, grip.x, grip.y + 7f, edge = 2f)
+        }
+    }
+
+    private fun soldierHead(unit: TribeUnit, c: Color, effort: Float, pose: TribePose) {
         for (s in -1..1 step 2) {
             dot(pine, s * 20f, -23f, 8f, 2.6f)
             dot(cream, s * 20f, -23f, 4f)
@@ -620,108 +720,98 @@ private class TribePainter(scope: DrawScope, private val motion: Float = 0f) : G
         oval(cream, 4f, 0f, 17f, 10f)
         for (s in -1..1 step 2) {
             val x = s * 10f + 3f
-            if (swing > .96f && unit == TribeUnit.RAM) {
+            if (pose.cheer > .48f || pose.flinch > .5f || pose.thrust > .86f && unit == TribeUnit.RAM) {
                 arc(ink, x, -7f, 3.4f, 2.6f, 191f, 156f, 2.1f)
             } else {
                 oval(ink, x, -7f, 3.5f, 5.3f)
                 dot(Color.White, x + 1f, -8f, 1.3f)
-                if (swing > .1f) line(ink, x - s * 3f, -12f, x + s * 4f, -12f - 4f * swing, 2.3f)
+                if (effort > .1f) line(ink, x - s * 3f, -12f, x + s * 4f, -12f - 4f * effort, 2.3f)
             }
         }
         oval(ink, 5f, -1f, 4f, 2.8f)
-        arc(ink, 5f, 2f, 5f, 3f, 10f, 160f, 1.9f)
+        if (pose.thrust > .53f || pose.cheer > .5f) oval(ink, 5f, 5f, 4f, 3f)
+        else arc(ink, 5f, 2f, 5f, 3f, 10f, 160f, 1.9f)
         oval(c, -1f, -24f, 25f, 13f, 3f)
         box(if (unit == TribeUnit.RAM) steel else c, -29f, -22f, 56f, 7f, 3.5f, 2f)
         when (unit) {
-            TribeUnit.SHIELD -> {
-                box(gold, -5f, -38f, 9f, 22f, 4f, 2.6f)
-                scope.rotate(-swing * 29f, Offset(16f, 15f)) {
-                    poly(navy, 8f, 7f, 27f, 2f, 45f, 6f, 42f, 27f, 26f, 40f, 10f, 27f, edge = 3f)
-                    line(gold, 26f, 10f, 26f, 31f, 5f)
-                    line(gold, 16f, 18f, 36f, 18f, 4f)
-                }
-            }
-            TribeUnit.ARCHER -> {
+            TribeUnit.SHIELD -> box(gold, -5f, -38f, 9f, 22f, 4f, 2.6f)
+            TribeUnit.ARCHER -> scope.rotate(-19f * pose.spring, Offset(-14f, -28f)) {
                 poly(gold, -14f, -28f, -31f, -35f, -27f, -43f, -19f, -40f, edge = 2f)
-                arc(timber, 15f, 10f, 22f, 24f, -72f, 144f, 6f)
-                val pull = swing * 16f
-                line(ink, 22f, -12f, 20f - pull, 11f, 1.8f)
-                line(ink, 20f - pull, 11f, 22f, 33f, 1.8f)
-                line(ink, 10f - pull, 11f, 43f - pull, 11f, 3f)
-                poly(light, 38f - pull, 5f, 48f - pull, 11f, 38f - pull, 17f, edge = 1.9f)
             }
-            TribeUnit.RAM -> {
-                for (x in -2..2) dot(gold, x * 9f, -18f, 1.5f)
-                scope.rotate(10f + swing * 48f, Offset(21f, 19f)) {
-                    line(timber, 23f, -7f, 23f, 32f, 7f)
-                    box(stone, 10f, -17f, 30f, 21f, 4f, 3f)
-                    box(light, 29f, -13f, 7f, 12f, 2f)
-                }
-            }
-            TribeUnit.RIDER -> {
-                for (s in -1..1 step 2) dot(cyan, s * 9f, -23f, 7f, 2.4f)
-                poly(gold, 10f, 13f, 15f, 7f, 24f, 11f, 16f, 17f, edge = 2f)
-            }
+            TribeUnit.RAM -> for (x in -2..2) dot(gold, x * 9f, -18f, 1.5f)
+            TribeUnit.RIDER -> for (s in -1..1 step 2) dot(cyan, s * 9f, -23f, 7f, 2.4f)
         }
-        val arm = if (unit == TribeUnit.ARCHER) 18f else 5f
-        dot(pine, -19f + swing * arm, 16f - swing * 5f, 7f, 2.3f)
-        dot(pine, 16f + swing * 4f, 16f - swing * 4f, 6f, 2.3f)
     }
 
-    fun foe(foe: TribeFoe, chief: Boolean, hurt: Boolean, swing: Float) {
+    fun foe(foe: TribeFoe, chief: Boolean, hurt: Boolean, pose: TribePose) {
         val color = when (foe) {
             TribeFoe.CLAW -> red
             TribeFoe.KITE -> blue
             TribeFoe.SHELL -> green
             TribeFoe.INK -> purple
         }
+        val shift = pose.foeHead.x
+        val dive = pose.dive
         oval(ink.copy(.25f), 0f, 33f, 34f, 7f)
+        if (foe == TribeFoe.SHELL) {
+            for (s in -1..1 step 2) oval(darkGreen, s * (14f + 4f * pose.load), 26f, 11f, 9f, 3f)
+            scope.rotate(13f * pose.flinch - 7f * pose.thrust, Offset(8f, 27f)) {
+                oval(steel, 10f, 5f, 32f, 25f, 3f)
+                for (i in 0..2) {
+                    val x = i * 11f
+                    poly(stone, x, 12f, x + 2f, -14f, x + 9f, -20f, x + 13f, 6f, edge = 2f)
+                }
+            }
+        }
         for (s in -1..1 step 2) {
             when (foe) {
                 TribeFoe.CLAW -> {
                     for (i in 0..2) {
-                        val step = 22f + 6f * i - swing * (if (i % 2 == 0) 8f else -3f)
-                        line(ink, s * 11f, 11f, s * (38f - 8f * i), step, 7f)
-                        line(red, s * 11f, 11f, s * (38f - 8f * i), step, 3f)
+                        val foot = Offset(s * (38f - 8f * i), 22f + 6f * i - pose.row * (if (i % 2 == 0) 8f else -3f))
+                        val knee = foot * .81f + Offset(shift * .55f, -8f - pose.flinch * 5f)
+                        limb(Offset(shift + s * 11f, 11f), knee, foot, red, 3.6f)
                     }
-                    scope.rotate(-s * swing * 32f, Offset(s * 24f, 4f)) {
-                        poly(red, s * 18f, 0f, s * 28f, -27f, s * 35f, -11f, s * 42f, -28f,
-                            s * 46f, -7f, s * 39f, 8f, s * 21f, 12f, edge = 3f)
-                        dot(cream, s * 38f, -5f, 3f)
+                    val claw = if (s < 0) pose.claw else Offset(34f + shift * .5f, -6f - 9f * pose.row)
+                    limb(Offset(s * 11f + shift, 8f), Offset(s * 24f + shift, 12f), claw, red, 8f)
+                    scope.withTransform({
+                        translate(claw.x, claw.y)
+                        rotate(s * (pose.load * 17f + pose.flinch * 37f - pose.thrust * 21f), Offset.Zero)
+                    }) {
+                        val jaw = 6f + 4f * pose.load - 5f * pose.thrust + 3f * pose.row
+                        poly(red, -13f, 2f, -jaw, -21f, 0f, -6f, jaw, -21f,
+                            13f, 2f, 5f, 12f, -7f, 12f, edge = 3f)
+                        dot(cream, s * 5f, 2f, 3f)
                     }
                 }
-                TribeFoe.KITE -> scope.rotate(s * (swing * 41f), Offset(s * 15f, 7f)) {
+                TribeFoe.KITE -> scope.rotate(s * (pose.thrust * 26f + pose.row * 27f -
+                    pose.load * 17f + pose.flinch * 28f), Offset(s * 15f, 7f)) {
                     poly(light, s * 10f, 8f, s * 43f, -31f, s * 47f, -15f, s * 37f, -1f,
                         s * 45f, -4f, s * 32f, 14f, s * 14f, 19f, edge = 3f)
+                    line(blue, s * 18f, 7f, s * 36f, -12f, 3f)
                 }
-                TribeFoe.SHELL -> {
-                    oval(darkGreen, s * 14f, 26f, 11f, 9f, 3f)
-                    oval(steel, 10f, 5f, 32f, 25f, 3f)
-                    for (i in 0..2) {
-                        val x = i * 11f
-                        poly(stone, x, 12f, x + 2f, -14f, x + 9f, -20f, x + 13f, 6f, edge = 2f)
-                    }
-                }
+                TribeFoe.SHELL -> Unit
                 TribeFoe.INK -> {
                     for (i in 0..2) {
-                        val x = s * (8f + 13f * i)
-                        val angle = sin((i + swing) * 2.2f)
-                        line(ink, s * 12f, 4f, x, 27f + 7f * angle, 15f)
-                        line(purple, s * 12f, 4f, x, 27f + 7f * angle, 10f)
-                        dot(cream, x, 26f + 7f * angle, 3f)
+                        val wave = sin((i + pose.row + pose.flinch) * 2.2f)
+                        val tip = if (i == 2 && s < 0) pose.foeTip(foe)
+                        else Offset(s * (8f + 13f * i), 27f + 7f * wave - 7f * pose.flinch)
+                        val bend = Offset(tip.x * .65f + s * 5f, tip.y - 9f + 4f * wave)
+                        limb(Offset(shift + s * 10f, 4f), bend, tip, purple, 9f)
+                        dot(cream, tip.x, tip.y, 3f)
                     }
                 }
             }
         }
         scope.withTransform({
-            translate(if (foe == TribeFoe.SHELL) (if (hurt) -6f else -17f - 8f * swing) else 0f,
-                if (foe == TribeFoe.INK) -7f - swing * 4f else 0f)
+            val shell = if (foe == TribeFoe.SHELL) -17f - 7f * pose.thrust else 0f
+            translate(shift + shell, pose.foeHead.y - if (foe == TribeFoe.INK) 7f else 0f)
+            rotate(15f * pose.flinch - 7f * pose.load + dive * 16f, Offset.Zero)
         }) {
             oval(color, 0f, 2f, 26f, 22f, 3f)
             oval(cream, -3f, 12f, 15f, 9f)
             for (s in -1..1 step 2) {
                 val x = s * 10f - 4f
-                if (hurt) {
+                if (hurt || dive > .1f) {
                     line(ink, x - 4f, -5f, x + 4f, 3f, 2.8f)
                     line(ink, x - 4f, 3f, x + 4f, -5f, 2.8f)
                 } else {
@@ -731,9 +821,11 @@ private class TribePainter(scope: DrawScope, private val motion: Float = 0f) : G
                     line(ink, x + s * 7f, -11f, x - s * 5f, -5f, 3.1f)
                 }
             }
-            if (foe == TribeFoe.KITE) poly(gold, -19f, 9f, -5f, 6f, 3f, 10f, -8f, 18f, edge = 2f)
+            if (foe == TribeFoe.KITE) poly(gold, -22f, 9f, -5f, 6f, 3f, 10f,
+                -8f, 17f + 4f * pose.thrust, edge = 2f)
+            else if (pose.thrust > .22f) oval(ink, -10f, 12f, 7f, 4f, 2f)
             else arc(ink, -5f, 16f, 6f, 4f, 192f, 160f, 2.4f)
-            if (chief) {
+            if (chief) scope.rotate(-25f * pose.flinch, Offset(0f, -15f)) {
                 poly(gold, -15f, -14f, -18f, -32f, -7f, -26f, 0f, -38f, 8f, -26f,
                     17f, -32f, 14f, -14f, edge = 2.4f)
                 dot(red, 0f, -22f, 4.2f, 1.7f)

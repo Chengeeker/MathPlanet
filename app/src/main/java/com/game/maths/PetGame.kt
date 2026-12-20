@@ -356,9 +356,15 @@ internal class PetGame(
     override fun advance() {
         val action = queued ?: return
         frame++
-        if (action != PetAction.INVITE && (frame == 5 || frame == 12 && forecast(action).taken > 0)) {
-            impactCount++
-            cues.emit(GameCue.PET_HIT)
+        if (action != PetAction.INVITE && (frame == PET_CONTACT || frame == PET_RETURN_HIT)) {
+            val response = if (frame == PET_RETURN_HIT) forecast(action) else null
+            if (response == null || response.taken > 0) {
+                impactCount++
+                cues.emit(GameCue.petHit(if (frame == PET_CONTACT) active.type else target.type))
+            } else if (response.replies(action, targetHp)) {
+                // No damage event for a full block. A sleeping or defeated foe never fires.
+                cues.emit(GameCue.PET_GUARD)
+            }
         }
         if (frame < FRAMES) return
         frame = 0

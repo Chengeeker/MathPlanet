@@ -12,6 +12,7 @@ internal class BeaconTower(val cell: Int, val kind: BeaconKind) {
     var aim = BeaconAim.FRONT
     var fired = false
     var heading = 0f
+    val barrel = BeaconBarrel()
     val upgrade get() = when (level) { 1 -> 4; 2 -> 6; else -> 0 }
     val investment get() = kind.price + when (level) { 1 -> 0; 2 -> 4; else -> 10 }
     val refund get() = if (fired) investment * 3 / 4 else investment
@@ -31,6 +32,10 @@ internal class BeaconUnit(
     val road: BeaconRoad, val maxHp: Int
 ) {
     var hp = maxHp
+    var contact: BeaconContact? = null
+    var pushLength = 0f
+    var strideOffset = 0f
+    var birthLead = 0f
     var age = 0
     var slow = 0
     var pushed = 0
@@ -51,7 +56,13 @@ internal class BeaconUnit(
         (if (rushing && kind == BeaconFoe.CHIEF) 1.55f else if (rushing) 2.15f else 1f)
 }
 
-internal data class BeaconBeam(val from: BeaconPoint, val to: BeaconPoint, val kind: BeaconKind, var ticks: Int = 5)
+internal data class BeaconBeam(
+    val from: BeaconPoint, val to: BeaconPoint, val kind: BeaconKind, var ticks: Int = BEACON_SHOT_LIFE
+) {
+    // Optional live anchors. Old checkpoints still contain only the endpoints and remaining time.
+    var victim: BeaconUnit? = null
+    var chain = false
+}
 
 /** All effects resolve on the shot tick. Light trails can expire without changing the hit. */
 internal class BeaconCombat(val map: BeaconStage, seed: Long) {
@@ -60,6 +71,7 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
     val blocks = map.blocks.mapValuesTo(linkedMapOf()) { BeaconOre(it.key, it.value) }
     val enemies = mutableListOf<BeaconUnit>()
     val beams = mutableListOf<BeaconBeam>()
+    val exits = mutableListOf<BeaconExit>()
     val discovered = mutableSetOf<BeaconFoe>()
     var lives = map.hearts
     var crystals = 2
@@ -116,6 +128,7 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
     fun tick() {
         clock++
         beams.removeAll { --it.ticks <= 0 }
+        exits.removeAll { clock - it.tick >= BEACON_SHOT_LIFE }
         if (live && spawned < script.size && --spawnDelay <= 0) {
             enemies += make(script[spawned], nextLane)
             spawned++
@@ -153,18 +166,20 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
                 continue
             }
             val foe = target(tower) ?: continue
-            fire(tower, foe.point)
+            fire(tower, foe.point).victim = foe
             hit(tower, foe)
         }
         if (live) resolve()
+        for (tower in towers.values) tower.barrel.follow(this, tower)
     }
 
-    private fun fire(tower: BeaconTower, p: BeaconPoint) {
+    private fun fire(tower: BeaconTower, p: BeaconPoint): BeaconBeam {
         impacts++
         tower.cooldown = tower.interval
         tower.fired = true
         tower.heading = atan2(p.y - tower.point.y, p.x - tower.point.x)
-        beams += BeaconBeam(tower.point, p, tower.kind)
+        tower.barrel.fired(this, tower)
+        return BeaconBeam(tower.point, p, tower.kind).also { beams += it }
     }
 
     fun target(tower: BeaconTower): BeaconUnit? {
@@ -183,12 +198,14 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
     }
 
     fun hit(tower: BeaconTower, enemy: BeaconUnit) {
-        fun damage(unit: BeaconUnit) {
+        fun damage(unit: BeaconUnit, from: BeaconPoint = tower.point) {
             val damage = when {
                 tower.kind == BeaconKind.RAY -> tower.power
                 tower.kind == BeaconKind.ARROW && unit.kind.armor > 0 -> tower.power / 3
                 else -> max(1, tower.power - unit.kind.armor)
             }
+            val last = unit.contact
+            if (last?.tick != clock) unit.contact = BeaconContact(from, unit.hp, clock)
             unit.hp -= damage
             unit.flash = 4
         }
@@ -197,11 +214,14 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
             BeaconKind.ICE -> if (enemy.kind != BeaconFoe.FROST) enemy.slow = 32
             BeaconKind.WIND -> if (enemy.pushed == 0) {
                 val amount = if (enemy.kind == BeaconFoe.CHIEF) .20f else .72f
-                enemy.distance = (enemy.distance - amount).coerceAtLeast(0f)
+                val old = enemy.distance
+                enemy.distance = (old - amount).coerceAtLeast(0f)
+                enemy.pushLength = old - enemy.distance
+                enemy.strideOffset += enemy.pushLength
                 enemy.pushed = 56
             }
             BeaconKind.BOMB -> for (other in enemies) {
-                if (other !== enemy && other.hp > 0 && other.point.distance2(enemy.point) <= 1f) damage(other)
+                if (other !== enemy && other.hp > 0 && other.point.distance2(enemy.point) <= 1f) damage(other, enemy.point)
             }
             BeaconKind.FORK -> {
                 val seen = mutableSetOf(enemy.id)
@@ -218,8 +238,11 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
                         }
                     }
                     val next = best ?: return
-                    beams += BeaconBeam(from.point, next.point, tower.kind)
-                    damage(next)
+                    beams += BeaconBeam(from.point, next.point, tower.kind).apply {
+                        victim = next
+                        chain = true
+                    }
+                    damage(next, from.point)
                     seen += next.id
                     from = next
                 }
@@ -234,11 +257,13 @@ internal class BeaconCombat(val map: BeaconStage, seed: Long) {
         while (iterator.hasNext()) {
             val enemy = iterator.next()
             if (enemy.hp <= 0) {
+                exits += BeaconExit(enemy, clock)
                 if (enemy.kind == BeaconFoe.TWIN) {
                     val children = fragments ?: mutableListOf<BeaconUnit>().also { fragments = it }
                     repeat(2) { i ->
                         children += make(BeaconFoe.DROP, enemy.lane).also {
                             it.distance = (enemy.distance - i * .48f).coerceAtLeast(0f)
+                            it.birthLead = enemy.drawDistance(0f) - it.distance
                         }
                     }
                 }

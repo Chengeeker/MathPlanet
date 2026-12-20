@@ -53,6 +53,20 @@ class GameCueTest {
         }
     }
 
+    @Test fun sixElementsHaveTheirOwnImpactAndOnlyPercussionVariesInPitch() {
+        val hits = PetType.entries.map { GameCue.petHit(it) }
+        assertEquals(6, hits.toSet().size)
+        assertTrue(hits.all { it.kind == OrbitKind.PET && it.role == CueRole.RHYTHM })
+        val gate = GameCueGate()
+        for (cue in GameCue.entries) {
+            val rates = List(10) { gate.rate(cue) }
+            assertTrue(rates.all { it in .95f..1.05f })
+            assertEquals(1f, rates.first(), .0001f)
+            if (cue.role == CueRole.RHYTHM) assertTrue(rates.zipWithNext().none { it.first == it.second })
+            else assertTrue(rates.all { it == 1f })
+        }
+    }
+
     @Test fun mutedBackgroundAndNarratedEventsNeverReserveATimeSlot() {
         for (cue in GameCue.entries) {
             val gate = GameCueGate()
@@ -82,6 +96,21 @@ class GameCueTest {
         assertTrue(gate.play(GameCue.CRYSTAL, 70))
         assertFalse(gate.play(GameCue.BOLT, 379))
         assertTrue(gate.play(GameCue.BOLT, 380))
+    }
+
+    @Test fun aFastSwingDoesNotMaskContactAndAStepDoesNotMaskTheLanding() {
+        fun GameCueGate.hear(cue: GameCue, time: Long) =
+            accept(cue, time, enabled = true, foreground = true, speaking = false)
+        val gate = GameCueGate()
+        assertTrue(gate.hear(GameCue.SWING, 0))
+        assertFalse(gate.hear(GameCue.SWING, 40))
+        assertTrue(gate.hear(GameCue.CLASH, 125))
+        assertTrue(gate.hear(GameCue.KNOCKOUT, 225))
+        assertTrue(gate.hear(GameCue.SWING, 435))
+        val market = GameCueGate()
+        assertTrue(market.hear(GameCue.DEPART, 0))
+        assertTrue(market.hear(GameCue.STEP, 150))
+        assertTrue(market.hear(GameCue.LAND, 300))
     }
 
     @Test fun catchUpFramePlaysOnlyTheHighestPriorityEventOnce() {
@@ -140,7 +169,7 @@ class GameCueTest {
             repeat(4) { saved.advance() }
             assertNull(saved.cues.take())
             saved.advance()
-            assertEquals(GameCue.PET_HIT, saved.cues.take())
+            assertEquals(GameCue.petHit(saved.active.type), saved.cues.take())
             assertNull(saved.cues.take())
         }
     }
@@ -162,9 +191,13 @@ class GameCueTest {
         assertEquals(GameCue.MARCH, saved.cues.take())
         saved.launch()
         assertEquals(GameCue.SAIL, saved.cues.take())
-        repeat(TribeGame.SHOT_FRAMES) { saved.advance() }
+        repeat(TribeGame.SHOT_FRAMES + TRIBE_RELEASE - 1) { saved.advance() }
+        assertNull(saved.cues.take())
+        saved.advance()
         assertEquals(GameCue.VOLLEY, saved.cues.take())
-        repeat(9) { saved.advance() }
+        repeat(TRIBE_CONTACT - TRIBE_RELEASE - 1) { saved.advance() }
+        assertNull(saved.cues.take())
+        saved.advance()
         assertEquals(GameCue.SPLASH, saved.cues.take())
     }
 
@@ -199,10 +232,12 @@ class GameCueTest {
         g.select(1)
         assertEquals(GameCue.CARD, g.cues.take())
         g.depart()
+        assertEquals(GameCue.DEPART, g.cues.take())
+        g.depart()
         g.invest()
         assertNull(g.cues.take())
         repeat(g.travelTicks) { g.advance() }
-        assertEquals(GameCue.STEP, g.cues.take())
+        assertEquals(GameCue.LAND, g.cues.take())
         g.invest()
         val saved = resume(OrbitKind.ESTATE, run, GameCue.STORE) as EstateGame
         saved.invest()
@@ -215,7 +250,12 @@ class GameCueTest {
         market.select(2)
         assertEquals(GameCue.CARD, market.cues.take())
         market.depart()
-        repeat(3 * market.travelTicks) { market.advance() }
+        assertEquals(GameCue.DEPART, market.cues.take())
+        repeat(2) {
+            repeat(market.travelTicks) { market.advance() }
+            assertEquals(GameCue.STEP, market.cues.take())
+        }
+        repeat(market.travelTicks) { market.advance() }
         assertEquals(EstateTile.MARKET, market.tiles[market.current.position])
         assertEquals(GameCue.TILL, market.cues.take())
         assertNull(market.cues.take())

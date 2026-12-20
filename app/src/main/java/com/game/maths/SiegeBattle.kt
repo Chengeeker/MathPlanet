@@ -13,6 +13,7 @@ internal class SiegeFighter(
 ) {
     val sign get() = if (foe) -1 else 1
     val charged get() = card == HOUND && distance >= 250
+    val motion = SiegeTrack(x, sign)
 }
 
 /** A null source card is a tower bolt. Target 0 represents the opposing tower.
@@ -21,10 +22,21 @@ internal class SiegeFighter(
 internal data class SiegeShot(
     val card: SiegeCard?, val foe: Boolean, val lane: Int, val from: Int, val end: Int,
     val target: Int, val damage: Int, val born: Int, val due: Int
-)
+) {
+    // Only for finding a moving muzzle. A loaded shot can fall back to its launch coordinates.
+    var sourceId = 0
+    var launchRow = 0f
+}
 
 internal enum class SiegeEffect { CAST, HEAL, BLAST, GUST, WARD, DUST, IMPACT, VANISH, ICE }
-internal data class SiegeSpark(val effect: SiegeEffect, val x: Int, val lane: Int, val at: Int)
+internal data class SiegeSpark(val effect: SiegeEffect, val x: Int, val lane: Int, val at: Int) {
+    // Keep a fallen actor for the lifetime of its dust, never on the battlefield or in saves.
+    var defeated: SiegeFighter? = null
+    var sourceX: Int? = null
+    var targetId = -1
+    var card: SiegeCard? = null
+    var wallLoss = 0
+}
 
 internal fun siegeSpot(column: Int) = 100 + column * 200
 internal fun siegeRoad(lane: Int) = if (lane == 0) "上路" else "下路"
@@ -98,7 +110,13 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
             } else {
                 hurt(target, card.power)
                 if (card == GUST) {
+                    val from = target.x
                     target.x = minOf(LENGTH - 20, target.x + if (target.card.boss) 75 else 196)
+                    target.motion.apply {
+                        pushedAt = ticks
+                        pushedBy = target.x - from
+                        previousX = target.x
+                    }
                     target.stun = ticks + 20
                 }
             }
@@ -166,12 +184,19 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
         planNext()
     }
 
-    private fun hurt(unit: SiegeFighter, amount: Int) {
+    private fun hurt(unit: SiegeFighter, amount: Int, source: Int = 0) {
         impactCount++
         var damage = amount
         if (unit.card == GUARD) damage -= 3
         if (route.field == SiegeField.ARMOUR && unit.x in BRIDGE) damage -= 3
         if (unit.ward > ticks) damage = (damage + 1) / 2
+        if (unit.hurt != ticks) unit.motion.wound = 0
+        unit.motion.wound += minOf(unit.hp.coerceAtLeast(0), damage.coerceAtLeast(1))
+        unit.motion.hitDirection = when {
+            unit.x > source -> 1
+            unit.x < source -> -1
+            else -> -unit.sign
+        }
         unit.hp -= damage.coerceAtLeast(1)
         unit.hurt = ticks
     }
@@ -190,7 +215,7 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
         val x = if (foe) LENGTH else 0
         val enemy = units.filter { it.foe != foe && abs(it.x - x) <= TOWER_RANGE }
             .minByOrNull { abs(it.x - x) } ?: return
-        shots += SiegeShot(null, foe, enemy.lane, x, enemy.x, enemy.id, 17, ticks, ticks + 5)
+        shots += SiegeShot(null, foe, enemy.lane, x, enemy.x, enemy.id, 17, ticks, ticks + SIEGE_TURRET_TICKS)
         if (foe) rivalReady = ticks + 19 else homeReady = ticks + 19
     }
 
@@ -204,7 +229,7 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
             else wounded
         for (friend in recipients) {
             friend.hp = minOf(friend.card.hp, friend.hp + if (unit.card == MEDIC) 10 else 12)
-            sparks += SiegeSpark(SiegeEffect.HEAL, friend.x, friend.lane, ticks)
+            sparks += SiegeSpark(SiegeEffect.HEAL, friend.x, friend.lane, ticks).also { it.targetId = friend.id }
         }
     }
 
@@ -215,14 +240,22 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
         val tower = if (unit.foe) 0 else LENGTH
         var target: SiegeFighter? = null
         var closest = Int.MAX_VALUE
+        var approaching: SiegeFighter? = null
+        var gapAhead = abs(tower - x)
         if (type != RAM) for (other in units) {
             if (unit.foe == other.foe || unit.lane != other.lane || other.card.flying && !type.antiair) continue
             val gap = abs(x - other.x)
+            if (gap < gapAhead && (other.x - x) * unit.sign >= 0) {
+                gapAhead = gap
+                approaching = other
+            }
             if (gap <= type.reach && gap < closest) {
                 target = other
                 closest = gap
             }
         }
+        // Pre-aim at an approaching enemy without altering the simulation's selection.
+        unit.motion.aim(unit, target ?: approaching, tower, ticks)
         if (target == null && abs(tower - x) > type.reach) {
             val drift = speed(unit)
             unit.distance = minOf(250, unit.distance + drift)
@@ -233,12 +266,16 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
             type.period * 3 / 4 else type.period
         unit.ready = ticks + period
         unit.strike = ticks
+        unit.motion.release()
         val damage = type.power + if (unit.charged) 13 else 0
         unit.distance = 0
         support(unit)
         val end = target?.x ?: tower
         shots += SiegeShot(type, unit.foe, unit.lane, x, end, target?.id ?: 0,
-            damage, ticks, ticks + if (type.antiair) 6 else 2)
+            damage, ticks, ticks + type.flightTicks).also {
+                it.sourceId = unit.id
+                it.launchRow = unit.motion.rowTo
+            }
         return x
     }
 
@@ -246,12 +283,13 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
         val type = shot.card
         val victim = if (shot.target == 0) null else units.firstOrNull { it.id == shot.target }
         val end = victim?.x ?: shot.end
+        val before = home + rival
         if (shot.target == 0) {
             impactCount++
             if (shot.foe) home = maxOf(0, home - shot.damage)
             else rival = maxOf(0, rival - shot.damage)
         } else if (victim != null) {
-            hurt(victim, shot.damage)
+            hurt(victim, shot.damage, shot.from)
             if (type == FROST) victim.chill = ticks + 40
         }
         val blast = type == MORTAR || type == FLAGSHIP
@@ -259,9 +297,9 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
         if (blast || sweep) {
             for (other in units) {
                 if (other.id == shot.target || other.lane != shot.lane || other.foe == shot.foe) continue
-                if (blast && abs(other.x - end) <= 133) hurt(other, shot.damage * 3 / 5)
+                if (blast && abs(other.x - end) <= 133) hurt(other, shot.damage * 3 / 5, shot.from)
                 if (sweep && !other.card.flying && abs(shot.from - other.x) <= checkNotNull(type).reach) {
-                    hurt(other, shot.damage)
+                    hurt(other, shot.damage, shot.from)
                 }
             }
         }
@@ -272,7 +310,12 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
             else -> SiegeEffect.IMPACT
         }
         if (victim != null || shot.target == 0 || sweep || blast) {
-            sparks += SiegeSpark(effect, end, shot.lane, ticks)
+            sparks += SiegeSpark(effect, end, shot.lane, ticks).also {
+                it.targetId = shot.target
+                it.sourceX = shot.from
+                it.card = type
+                it.wallLoss = before - (home + rival)
+            }
         }
     }
 
@@ -282,7 +325,7 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
             if (actor.hp > 0) continue
             units.removeAt(i)
             if (actor.foe) downed++
-            sparks += SiegeSpark(SiegeEffect.VANISH, actor.x, actor.lane, ticks)
+            sparks += SiegeSpark(SiegeEffect.VANISH, actor.x, actor.lane, ticks).also { it.defeated = actor }
         }
     }
 
@@ -307,7 +350,12 @@ internal class SiegeBattle(val route: SiegeRoute, seed: Long) {
         shootTower(true)
         // All fighters observe the same positions, even when both enter range together.
         for (i in units.indices) destinations[i] = act(units[i])
-        for (i in units.indices) units[i].x = destinations[i]
+        for (i in units.indices) {
+            val unit = units[i]
+            unit.motion.moved(unit.x, destinations[i], ticks)
+            unit.x = destinations[i]
+        }
+        siegeRows(units)
     }
 
     fun save(out: BattleWriter) = with(out) {

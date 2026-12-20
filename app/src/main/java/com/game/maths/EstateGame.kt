@@ -254,7 +254,10 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
     }
 
     fun switchOperator() {
-        if (phase == CHOOSE && inspection == null && move.second != 0) move = move.copy(minus = !move.minus)
+        if (phase == CHOOSE && inspection == null && move.second != 0) {
+            move = move.copy(minus = !move.minus)
+            cues.emit(GameCue.CARD)
+        }
     }
 
     /** Reader shared by the preview, opponent planner and the actual arrival transaction. */
@@ -309,6 +312,7 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
     fun depart() {
         if (phase != CHOOSE || move.steps <= 0 || inspection != null || canClaim) return
         beginWalk()
+        cues.emit(GameCue.DEPART)
     }
 
     private fun beginWalk() {
@@ -323,8 +327,9 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
         val q = quote(index)
         if (q.hasOffer && !q.buyout) {
             phase = OFFER
-            if (!human) {
-                if (q.affordable) invest() else review(q.message)
+            if (!human && q.affordable) invest() else {
+                cues.emit(GameCue.LAND)
+                if (!human) review(q.message)
             }
             return
         }
@@ -352,6 +357,7 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
             }
         }
         if (current.cash > before) cues.emit(GameCue.TILL)
+        else if (current.cash == before) cues.emit(GameCue.LAND)
         if (q.buyout) {
             phase = OFFER
             return
@@ -459,7 +465,9 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
             THINK -> beginWalk()
             WALK -> {
                 current.position = (current.position + 1) % ESTATE_STOPS
-                cues.emit(GameCue.STEP)
+                // A terminal rent, purchase or payout has its own sound. Only
+                // intermediate footfalls use the light step cue.
+                if (remaining > 1) cues.emit(GameCue.STEP)
                 if (current.position == 0) {
                     current.laps++
                     cues.emit(GameCue.TILL)
@@ -478,6 +486,7 @@ internal class EstateGame private constructor(override val stage: Int, seed: Lon
         if (human || !running || active != seat || round != turn) return
         // Run the same events as the visible animation. Never skip another player.
         while (running && active == seat && round == turn) advance()
+        cues.take() // The skipped sequence is invisible, including its last footfall.
     }
 
     override fun save(out: BattleWriter) = with(out) {

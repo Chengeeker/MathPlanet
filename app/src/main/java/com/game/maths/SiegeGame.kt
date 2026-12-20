@@ -43,6 +43,7 @@ internal class SiegeGame(
     override val result get() = battle.result
     override val impactCount get() = battle.impactCount
     override val running get() = started && !album && result == OrbitResult.PLAYING
+    override val holdingFrame get() = started && album
     override val status get() = "圣水 $energy/12 · " + if (started) "${battle.seconds} 秒" else "布阵中"
     private val canSupply get() = !album && result == OrbitResult.PLAYING && charges > 0 && energy <= 8
     override val reward get() = if (canSupply && automaticLeft == 0)
@@ -240,7 +241,12 @@ internal class SiegeGame(
         battle.step()
         when {
             durability > battle.home + battle.rival -> cues.emit(GameCue.WALL)
+            battle.sparks.any { it.at == battle.ticks && it.effect == SiegeEffect.VANISH } ->
+                cues.emit(GameCue.ROUT)
             battle.impactCount != hits -> cues.emit(GameCue.STEEL)
+            battle.shots.any { it.born == battle.ticks &&
+                (it.card == null || it.card == SiegeCard.MORTAR || it.card == SiegeCard.FLAGSHIP) } ->
+                cues.emit(GameCue.CANNON)
             battle.shots.any { it.born == battle.ticks && it.card == SiegeCard.BOW } -> cues.emit(GameCue.BOW)
         }
         if (charges < 3 && battle.ticks >= replenishingAt) {

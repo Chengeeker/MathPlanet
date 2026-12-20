@@ -35,7 +35,7 @@ internal class GameCuePlayer(context: Context, val kind: OrbitKind) {
         if (released || sample !in loaded) return false
         if (!gate.accept(cue, SystemClock.elapsedRealtime(), enabled, foreground, speaking)) return false
         val gain = cue.role.gain
-        val stream = pool.play(sample, gain, gain, 1, 0, 1f)
+        val stream = pool.play(sample, gain, gain, 1, 0, gate.rate(cue))
         if (stream == 0) return false
         playing[next] = stream
         next = (next + 1) % playing.size

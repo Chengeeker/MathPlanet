@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.semantics.heading
@@ -64,11 +65,29 @@ internal fun OrbitScreen(
             if (model.foreground) model.foreground(false)
         }
     }
-    val back: () -> Unit = { model.back(onBack) }
-    BackHandler { back() }
     val kind = model.kind
     val book = model.book
     val run = model.session
+    // The controller saves the result immediately. Hold only the presentation for
+    // the last impact, once, without re-playing it on restore, retry or resume.
+    var finalHit by remember(run) { mutableStateOf(false) }
+    val finish = remember(run) { mutableFloatStateOf(0f) }
+    val finishing = finalHit && model.sheet == OrbitSheet.RESULT && model.foreground
+    LaunchedEffect(run, finalHit, finishing) {
+        if (!finalHit) return@LaunchedEffect
+        if (finishing) {
+            val start = withFrameNanos { it }
+            while (finish.floatValue < OrbitFrameClock.FINISH_TICKS) {
+                val elapsed = withFrameNanos { it } - start
+                finish.floatValue = (elapsed.toFloat() / OrbitFrameClock.STEP_NS)
+                    .coerceIn(0f, OrbitFrameClock.FINISH_TICKS)
+            }
+        }
+        finish.floatValue = OrbitFrameClock.FINISH_TICKS
+        finalHit = false
+    }
+    val back: () -> Unit = { if (!finishing) model.back(onBack) }
+    BackHandler { back() }
     val taps = remember { OrbitTapGuard() }
     val screen = remember(kind, run, book == null) { Any() }
     BoardBackdrop(destination) {
@@ -82,10 +101,18 @@ internal fun OrbitScreen(
                     }
                     book == null -> RecoveryPanel(model, kind, audio, back)
                     run == null -> OrbitMap(book, model, audio, onSettings, back)
-                    else -> key(run) { OrbitPlay(run, kind, settings, model, audio) }
+                    else -> key(run) {
+                        OrbitPlay(run, kind, settings, model, audio, finishing, finish) { finalHit = true }
+                    }
                 }
             }
-            if (book != null && model.sheet != OrbitSheet.NONE) {
+            if (finishing) {
+                Box(Modifier.matchParentSize().pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                })
+            } else if (book != null && model.sheet != OrbitSheet.NONE) {
                 if (model.sheet == OrbitSheet.QUESTION && run != null) {
                     OrbitQuestion(model, run, settings, audio, back, taps)
                 } else {
@@ -123,14 +150,15 @@ private fun BoxScope.RecoveryPanel(
 
 @Composable
 private fun OrbitPlay(
-    run: OrbitSession, kind: OrbitKind, settings: GameSettings, model: OrbitController, audio: AudioDirector
+    run: OrbitSession, kind: OrbitKind, settings: GameSettings, model: OrbitController, audio: AudioDirector,
+    finishing: Boolean, finish: FloatState, onFinish: () -> Unit
 ) {
     @Suppress("UNUSED_VARIABLE") val revision = model.revision
     val game = run.game
     val status = game.status
     val label = game.reward
     val waiting = run.pending != null && label != null
-    val paused = model.sheet != OrbitSheet.NONE || !model.foreground || model.saving
+    val paused = !finishing && (model.sheet != OrbitSheet.NONE || !model.foreground || model.saving)
     DisposableEffect(run, audio, paused) {
         if (paused) audio.silenceGame()
         onDispose {
@@ -138,34 +166,44 @@ private fun OrbitPlay(
         }
     }
     val advancing = !paused && game.running && game.result == OrbitResult.PLAYING
+    val clock = remember(run) { OrbitFrameClock() }
+    val phase = remember(run) { mutableFloatStateOf(0f) }
     LaunchedEffect(run, advancing) {
         if (!advancing) return@LaunchedEffect
         var previous = withFrameNanos { it }
-        var remainder = 0L
-        while (game.running && game.result == OrbitResult.PLAYING) {
+        while (game.running && game.result == OrbitResult.PLAYING && model.foreground &&
+            model.sheet == OrbitSheet.NONE && model.session === run) {
             val frame = withFrameNanos { it }
-            // Cap catch-up after a slow frame; never replay time spent off screen.
-            remainder += (frame - previous).coerceIn(0L, 200_000_000L)
+            if (!model.foreground || model.sheet != OrbitSheet.NONE || model.session !== run) break
+            val count = clock.advance(frame - previous)
             previous = frame
-            if (remainder >= 50_000_000L) {
-                model.tick(run, (remainder / 50_000_000L).toInt())
+            if (count > 0) {
+                model.tick(run, count)
                 val cue = game.cues?.take()
-                if (cue != null && game.result == OrbitResult.PLAYING && model.sheet == OrbitSheet.NONE) {
+                if (model.sheet == OrbitSheet.RESULT) onFinish()
+                if (cue != null && (model.sheet == OrbitSheet.NONE || model.sheet == OrbitSheet.RESULT)) {
                     audio.gameAction(cue, byTouch = false)
                 }
-                remainder %= 50_000_000L
+                if (!game.running || game.result != OrbitResult.PLAYING) clock.clear()
             }
+            phase.floatValue = clock.fraction
         }
     }
     val controls = OrbitControls(audio, change = { action ->
         model.change(run) {
             action()
             val cue = game.cues?.take()
-            if (game.result == OrbitResult.PLAYING) {
+            if ((!game.running && !game.holdingFrame) || game.result != OrbitResult.PLAYING) {
+                clock.clear()
+                phase.floatValue = 0f
+            }
+            if (game.result != OrbitResult.PLAYING) onFinish()
+            if (cue != null || game.result == OrbitResult.PLAYING) {
                 audio.gameAction(cue, byTouch = true)
             }
         }
-    }, ask = { model.ask(run, settings) }, paused = paused)
+    }, ask = { model.ask(run, settings) }, paused = paused,
+        frameFraction = { phase.floatValue }, finishTicks = { finish.floatValue })
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val roomy = orbitRoomy(maxWidth.value.toInt(), maxHeight.value.toInt())
         val barButton = if (roomy) Modifier.heightIn(min = 54.dp).widthIn(min = 85.dp) else Modifier

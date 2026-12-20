@@ -16,9 +16,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
@@ -30,9 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 private val skyText = TrailPaper
 private val skyPanel = Color(0xF2194C50)
@@ -43,22 +37,33 @@ private val foeColor = Color(0xFFFF8E9B)
 internal fun PetArena(s: PetSession) {
     val g = s.game
     val enlarged = LocalDensity.current.fontScale >= 1.25f
-    val player = g.active
-    val form = g.journal.form(player.id)
     val target = g.target
     val otherForm = g.battleForm
     val action = g.queued
     val frame = g.frame
     val biome = g.trail.biome
     val won = g.scene == PetScene.REWARD
+    val result = g.result
     val joining = g.captured
-    val entryForm = remember(g, player.id, g.selected) { form }
-    val evolving = won && !joining && form > entryForm
-    val gesture = petCue(Triple(player.id, won, joining), s.controls.paused || g.confirming || action != null)
+    val waiting = s.controls.paused || g.confirming
+    // An earlier party member can evolve when a different pet finishes the fight.
+    // Keep only the visual before/after comparison, never persist a replay flag.
+    val before = remember(g, g.selected) { IntArray(PetRoster.all.size, g.journal::form) }
+    val leader = g.active
+    val promoted = if (won) {
+        val id = leader.id
+        if (g.journal.form(id) > before[id]) id
+        else before.indices.firstOrNull { before[it] >= 0 && g.journal.form(it) > before[it] }
+    } else null
+    val player = if (promoted == null) leader else PetRoster.all[promoted]
+    val form = g.journal.form(player.id)
+    val evolving = promoted != null
+    val gesture = if (won || action == null && g.turns == 0) petCue(player.id to won, waiting) else null
+    val arrival = if (joining) petCue(target.id, waiting) else null
     val forecast = action?.let(g::forecast)
-    val counter = action != null && action != PetAction.INVITE && forecast != null &&
-        !forecast.stun && forecast.hit < g.targetHp
-    val takesHit = (forecast?.taken ?: 0) > 0
+    val turn = if (action != null && forecast != null)
+        PetTurn(action, player.gift.takeIf { action == PetAction.GIFT }, g.intent, forecast, g.targetHp)
+    else null
     val relationship = when {
         g.strength > 0 -> "我方克制"
         g.strength < 0 -> "对方克制"
@@ -68,10 +73,10 @@ internal fun PetArena(s: PetSession) {
     Column(Modifier.fillMaxSize().padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (!won) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PetHealth("${g.journal.name(player.id)} · ${player.type.title}", g.hp, PetGame.HEALTH,
-                    teamColor, Modifier.weight(1f))
-                PetHealth("${g.targetName} · ${target.type.title}", g.targetHp, g.maxTargetHp,
-                    foeColor, Modifier.weight(1f))
+                PetHealth("${g.journal.name(player.id)} · ${player.type.title}",
+                    turn?.playerHealth(g.hp, frame) ?: g.hp, PetGame.HEALTH, teamColor, Modifier.weight(1f))
+                PetHealth("${g.targetName} · ${target.type.title}",
+                    turn?.targetHealth(frame) ?: g.targetHp, g.maxTargetHp, foeColor, Modifier.weight(1f))
             }
         } else {
             Text(when {
@@ -85,72 +90,48 @@ internal fun PetArena(s: PetSession) {
         Canvas(Modifier.fillMaxWidth().weight(1f)) {
             val w = size.width
             val h = size.height
-            val d = minOf(w * .43f, h * .91f)
+            val d = minOf(w * .404f, h * .87f)
             if (d <= 0f) return@Canvas
-            val time = frame.toFloat() / PetGame.FRAMES
-            val a = (time * 2f).coerceIn(0f, 1f)
-            val b = (time * 2f - 1f).coerceIn(0f, 1f)
-            val idle = if (action == null) gesture.floatValue else 1f
-            val wave = sin(PI * idle).toFloat().coerceAtLeast(0f)
-            val cast = sin(a * PI).toFloat().coerceAtLeast(0f)
-            val reply = if (counter) sin(b * PI).toFloat().coerceAtLeast(0f) else 0f
-            val defending = action == PetAction.PARRY || action == PetAction.GIFT && player.gift == PetGift.AEGIS
-            val brace = if (defending) minOf(1f, a * 2f, (1f - b) * 5f) else 0f
-            val left = Offset(w * .245f, h * .533f)
-            val right = Offset(w * .755f, h * .473f)
+            val left = Offset(w * .244f, h * .535f)
+            val right = Offset(w * .756f, h * .493f)
             petPlatform(left, d, biome)
             petPlatform(right, d, biome)
-            if (evolving || joining) {
-                val focus = if (joining) right else left
-                for (i in 0..9) rotate(idle * 68f + 36f * i, focus) {
-                    val beam = Path().apply {
-                        moveTo(focus.x, focus.y)
-                        lineTo(focus.x - d * .064f, focus.y - d * .56f)
-                        lineTo(focus.x + d * .064f, focus.y - d * .56f)
-                        close()
+            if (turn != null) {
+                val time = frame + s.controls.frameFraction()
+                petExchange(player, form, target, otherForm, left, right, d, turn, time)
+            } else {
+                val t = gesture?.floatValue ?: 1f
+                val greeting = arrival?.floatValue ?: 1f
+                val hero = when (result) {
+                    OrbitResult.LOST -> {
+                        val end = s.controls.finishTicks()
+                        PetPose(load = petEase(end, 0f, 4f), blink = true,
+                            recoil = .46f * petBeat(end, 0f, 1.5f, 5f))
                     }
-                    drawPath(beam, TrailPaper.copy(.47f * wave))
+                    OrbitResult.WON -> petRewardPose(s.controls.finishTicks() / 6f, true, false)
+                    else -> if (won) {
+                        petRewardPose(t, evolving || !joining, evolving)
+                    } else {
+                        PetPose(load = .32f * petBeat(t, 0f, .16f, .4f),
+                            reach = .52f * petBeat(t, .16f, .36f, .89f), blink = t in 0.16f..0.24f)
+                    }
                 }
+                val opponent = when {
+                    joining -> petRewardPose(greeting, true, false)
+                    won -> petRewardPose(t, false, false)
+                    else -> PetPose(load = .4f * petBeat(t, .42f, .71f, .96f), blink = t in 0.67f..0.75f)
+                }
+                if (evolving) petBloom(left, d, t, StarGold)
+                if (joining) petBloom(right, d, greeting, TrailCoral)
+                drawPet(player, form, left, d, pose = hero)
+                drawPet(target, if (joining) 0 else otherForm, right,
+                    if (joining) d * .93f else d, facingLeft = true, pose = opponent)
+                if (joining) petFriendship(center, right, d, greeting)
+                else if (won) petSpark(center, d * (.081f + .038f * hero.cheer), teamColor)
             }
-            val lunge = if (defending) 0f else cast
-            val hit = counter && b > .67f && takesHit
-            drawPet(player, if (evolving && idle < .43f) entryForm else form,
-                left + Offset((lunge * .105f - if (hit) .038f else 0f) * d, -lunge * .062f * d), d,
-                hurt = hit, swing = lunge + wave * .46f, brace = brace,
-                blink = idle in 0.21f..0.31f, cheer = if (won) wave else 0f)
-            val friend = won || action == PetAction.INVITE
-            drawPet(target, if (joining) 0 else otherForm, right + Offset(-reply * .10f * d, -reply * .05f * d),
-                if (won && joining) d * .93f else d, facingLeft = true,
-                hurt = !friend && a >= .68f && b < .23f, swing = reply + wave * .36f,
-                blink = idle in 0.57f..0.67f || forecast?.stun == true && b > 0f,
-                cheer = if (friend) maxOf(cast, wave) else 0f)
-            if (friend) {
-                val glow = if (won) 1f + wave * .3f else time
-                val focus = if (evolving) left else right
-                repeat(7) { i ->
-                    val angle = i * .89f + (if (won) idle else time) * 2.6f
-                    val p = focus + Offset(cos(angle) * .48f * d, sin(angle) * .43f * d)
-                    petSpark(p, d * .06f * glow, StarGold)
-                }
-                if (joining || action == PetAction.INVITE) {
-                    val point = center + Offset(0f, -d * .10f * wave)
-                    drawCircle(TrailPaper, d * .112f, point)
-                    petPaw(point, d * (.08f + .024f * wave), TrailBerry)
-                    if (!won) {
-                        drawArc(TrailPaper, -90f, 360f * time, false, right - Offset(.44f * d, .44f * d),
-                            Size(.88f * d, .88f * d), style = Stroke(.04f * d, cap = StrokeCap.Round))
-                    }
-                } else petSpark(center, d * (.11f + .04f * glow), teamColor)
-            } else if (action != null) {
-                if (time <= .50f) petProjectile(left, right, player.type, a, d, action == PetAction.GIFT)
-                if (action == PetAction.GIFT) petGiftCue(left, right, d, time, player.gift)
-                if (time > .50f && counter) {
-                    petProjectile(right, left, target.type, b, d, false)
-                }
-                if (brace > 0f) petGuard(left + Offset(d * .355f, d * .055f), d * brace)
-            } else petSpark(center, d * .088f, StarGold)
         }
         val line = when {
+            result == OrbitResult.LOST -> "全队体力用完了"
             won -> "本关已收服 ${g.joined} 只"
             action != null -> when (action) {
                 PetAction.INVITE -> "正在收服宠物"
@@ -177,73 +158,6 @@ internal fun PetArena(s: PetSession) {
                 Text(if (enlarged) detail.replace(" ", "") else detail, color = skyText, fontSize = 12.sp, lineHeight = 16.sp,
                     textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
-        }
-    }
-}
-
-private fun DrawScope.petGuard(point: Offset, d: Float) {
-    val shield = Path().apply {
-        val x = point.x
-        val y = point.y
-        moveTo(x, y - .21f * d)
-        lineTo(x + .14f * d, y - .14f * d)
-        quadraticTo(x + .14f * d, y + .12f * d, x, y + .206f * d)
-        quadraticTo(x - .14f * d, y + .12f * d, x - .14f * d, y - .14f * d)
-        close()
-    }
-    drawPath(shield, TrailLeaf.copy(.91f))
-    drawPath(shield, TrailPaper, style = Stroke(d * .021f))
-    petPaw(point, .08f * d, teamColor)
-}
-
-private fun DrawScope.petGiftCue(left: Offset, right: Offset, d: Float, t: Float, gift: PetGift) {
-    val scale = sin(PI * t).toFloat().coerceAtLeast(0f)
-    if (scale <= .03f) return
-    val r = d * .045f * scale
-    when (gift) {
-        PetGift.MEND, PetGift.RALLY -> for (i in 0..3) {
-            val at = left + Offset((i * .18f - .28f) * d, (.18f - .63f * t + i % 2 * .14f) * d)
-            if (gift == PetGift.RALLY) petSpark(at, r * 1.2f, StarGold) else {
-                drawCircle(TrailLeaf, r * 1.36f, at)
-                drawLine(TrailPaper, at - Offset(r, 0f), at + Offset(r, 0f), r * .56f)
-                drawLine(TrailPaper, at - Offset(0f, r), at + Offset(0f, r), r * .56f)
-            }
-        }
-        PetGift.DAZE -> for (i in 0..2) {
-            val p = right + Offset(d * (i * .18f - .23f), -d * (.2f + sin(t * 5f + i) * .12f))
-            drawCircle(TrailBerry, r, p)
-            drawLine(TrailBerry, p + Offset(.7f * r, 0f), p + Offset(.7f * r, -2.9f * r),
-                r * .51f, StrokeCap.Round)
-        }
-        PetGift.BREAK, PetGift.BURST -> for (i in -1..1) {
-            val p = right + Offset((i * .11f + .12f - t * .3f) * d, (t - .45f) * .53f * d)
-            drawLine(if (gift == PetGift.BURST) StarGold else TrailPaper, p, p + Offset(r * 2f, -r * 4f),
-                r * .62f, StrokeCap.Round)
-            petSpark(p, r, if (gift == PetGift.BURST) TrailCoral else teamColor)
-        }
-        PetGift.AEGIS -> Unit // shared shield path
-    }
-}
-
-private fun DrawScope.petProjectile(
-    from: Offset, to: Offset, type: PetType, progress: Float, diameter: Float, strong: Boolean
-) {
-    val radius = diameter * if (strong) .12f else .071f
-    fun pos(t: Float) = from + (to - from) * (.18f + .65f * t) -
-        Offset(0f, sin(t * PI).toFloat() * diameter * .165f)
-    for (i in 3 downTo 1) {
-        val tail = pos((progress - .09f * i).coerceAtLeast(0f))
-        drawCircle(type.paint.glow.copy(.65f), radius * (1f - .18f * i), tail)
-    }
-    val point = pos(progress)
-    drawCircle(type.paint.shade, radius, point)
-    drawCircle(type.paint.fur, radius * .85f, point)
-    petSpark(point, radius * .77f, type.paint.glow)
-    if (progress > .72f) {
-        repeat(7) { i ->
-            val offset = Offset(cos(i * .89f), sin(i * .89f))
-            drawLine(type.paint.glow, point + offset * radius, point + offset * radius * 1.68f,
-                radius * .26f, StrokeCap.Round)
         }
     }
 }
@@ -309,7 +223,8 @@ internal fun PetDuelActions(s: PetSession) {
             PetCommand(label, Modifier.fillMaxWidth(), enabled = invite) { s.spend(PetAction.INVITE) }
         }
     }
-    PetLabel("${g.active.gift.title} · ${g.active.gift.detail}")
+    PetLabel(if (g.cooling && !g.running) "用一次轻击或反击，绝招就能再用"
+        else "${g.active.gift.title} · ${g.active.gift.detail}")
     PetCommand("撤回地图", Modifier.fillMaxWidth(), primary = false, enabled = !g.running) {
         s.change { leave() }
     }
@@ -327,7 +242,7 @@ private fun PetSkill(
     val enlarged = LocalDensity.current.fontScale >= 1.25f
     val hint = when {
         g.running -> "出招中"
-        action == PetAction.GIFT && g.cooling -> if (enlarged) "冷却 1 轮" else "冷却 1 回合"
+        action == PetAction.GIFT && g.cooling -> "休息 1 回合"
         f.taken >= g.hp + f.heal -> "这招会输"
         g.energy < action.cost -> "答题·打${f.hit}"
         f.hit >= g.targetHp -> if (enlarged) "打${f.hit}制胜" else "打 ${f.hit} · 制胜"
@@ -342,7 +257,8 @@ private fun PetSkill(
         PetAction.PARRY -> Color(0xFF168983)
         else -> g.active.type.paint.shade
     }
-    val bg = if (!enabled) Color(0xFFDFE7DE) else if (best) TrailBerry else TrailMist
+    val resting = action == PetAction.GIFT && g.cooling && !g.running
+    val bg = if (resting) Color(0xFFE0E5F2) else if (!enabled) Color(0xFFDFE7DE) else if (best) TrailBerry else TrailMist
     val text = if (!enabled) Color(0xFF476568) else if (best) Color.White else TrailInk
     val shape = RoundedCornerShape(13.dp, 5.dp, 13.dp, 5.dp)
     Column(modifier.heightIn(min = 51.dp).clip(shape).background(bg)
@@ -360,7 +276,12 @@ private fun PetSkill(
                     drawLine(tint, at - Offset(r * .79f, 0f), at + Offset(0f, -.84f * r), .36f * r)
                     drawLine(tint, at + Offset(r * .79f, 0f), at + Offset(0f, -.84f * r), .36f * r)
                 }
-                else -> for (i in 0..3) rotate(45f * i, at) {
+                else -> if (resting) {
+                    drawCircle(Color(0xFF6577A4).copy(.20f), r, at)
+                    drawCircle(bg, .83f * r, at + Offset(.4f * r, -.32f * r))
+                } else if (size.width > 154.dp.toPx() * fontScale) {
+                    petSkillIcon(g.active, Offset(size.width - r * 1.36f, center.y), r * .92f)
+                } else for (i in 0..3) rotate(45f * i, at) {
                     drawLine(tint, at - Offset(0f, r), at + Offset(0f, r), r * .29f)
                 }
             }

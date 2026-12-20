@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -33,7 +35,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.sin
 
 private fun TribeWave.isChief(row: Int): Boolean =
@@ -101,7 +102,7 @@ internal fun TribeDeployment(s: TribeSession) {
                         val roster = g.team(row).toList()
                         for (slot in 0 until TribeGame.SQUADS) {
                             val member = roster.getOrNull(slot)
-                    val entrance = if (member != null) tribeCue(member, s.controls.paused) else null
+                            val entrance = if (member != null) tribeCue(member, s.controls.paused) else null
                             val canWithdraw = current && member != null && g.decision == null
                             val button = if (!canWithdraw) Modifier else Modifier.semantics {
                                 contentDescription = "撤回第 ${slot + 1} 队${member?.title}，退回 1 旗"
@@ -125,10 +126,17 @@ internal fun TribeDeployment(s: TribeSession) {
                                     Size(r * .94f, r * .72f), style = Stroke(r * .105f, cap = StrokeCap.Round))
                             } else {
                                 val phase = entrance?.floatValue ?: 1f
-                                val swing = sin(phase * PI).toFloat().coerceAtLeast(0f)
-                                val d = size.minDimension * .93f
-                                tribeWarrior(member, center - Offset(0f, d * .053f), d, swing)
-                                tribeSkiff(center, d, swing)
+                                val rowStroke = .34f + sin(phase * PI * 2f).toFloat() * .32f
+                                val d = size.minDimension * .95f
+                                val pose = TribePose(row = rowStroke, afloat = true,
+                                    load = tribePulse(phase, 0f, .22f, .43f),
+                                    cheer = .66f * tribePulse(phase, .22f, .46f, .9f))
+                                tribeWake(center + Offset(0f, d * .365f), d, rowStroke)
+                                rotate((.34f - rowStroke) * 14f, center) {
+                                    tribeWarrior(member, center + Offset(0f, d * TRIBE_SOLDIER_Y),
+                                        d * TRIBE_SOLDIER_SIZE, pose = pose)
+                                    tribeSkiff(center, d, rowStroke, wake = false)
+                                }
                             }
                                 }
                                 if (canWithdraw) Text("−", Modifier.align(Alignment.TopEnd)
@@ -137,12 +145,15 @@ internal fun TribeDeployment(s: TribeSession) {
                             }
                         }
                         val chief = g.wave.isChief(row)
-                val guard = if (current) tribeCue(foe, s.controls.paused) else null
+                        val guard = if (current) tribeCue(foe, s.controls.paused) else null
                         Canvas(Modifier.fillMaxHeight().weight(1f)) {
-                    val d = size.minDimension * .95f
-                    val swing = sin((guard?.floatValue ?: 1f) * PI).toFloat().coerceAtLeast(0f)
-                    tribeWake(center + Offset(0f, d * .29f), d, swing)
-                    tribeMonster(foe, center, d, chief, swing = swing)
+                            val d = size.minDimension * .95f
+                            val time = guard?.floatValue ?: 1f
+                            val readiness = tribePulse(time, 0f, .26f, .47f)
+                            val snap = tribePulse(time, .27f, .48f, .84f)
+                            tribeWake(center + Offset(0f, d * .29f), d, snap)
+                            tribeMonster(foe, center, d, chief,
+                                pose = TribePose(load = readiness, thrust = snap, row = readiness))
                         }
                     } else {
                         Text(if (foe == null) "本次不必派兵" else "这里已经安全了",
@@ -273,10 +284,14 @@ internal fun TribeOrders(s: TribeSession) {
         }
         g.page == TribePage.BATTLE -> {
             TribeText(g.phase, true)
-            TribeText(when (g.firing) {
-                -1 -> "小队就位"
-                0 -> "建筑支援"
-                g.response -> if (g.atRisk.isEmpty()) "这一站安全了" else "对手反击"
+            TribeText(when {
+                g.result == OrbitResult.WON -> "所有海岸都安全了"
+                g.result == OrbitResult.LOST -> "家园耐久用完了"
+                g.firing == -1 -> "小队就位"
+                g.firing == g.response -> if (g.atRisk.isEmpty()) "这一站安全了" else "对手反击"
+                TribeCoast.entries.indices.none { g.attackPower(it) > 0 } ->
+                    if (TribeCoast.entries.indices.all { g.visibleHp(it) == 0 }) "这一站安全了" else "小队准备"
+                g.firing == 0 -> "建筑支援"
                 else -> "第 ${g.firing} 队出击"
             })
             for (row in TribeCoast.entries.indices) {
@@ -426,12 +441,8 @@ private fun TribePlanOrders(s: TribeSession) {
 private data class TribeLine(
     val foe: TribeFoe,
     val boss: Boolean,
-    val hp: Int,
-    val remaining: Int,
-    val team: List<TribeUnit>,
     val base: TribeSite,
-    val damage: Int,
-    val risk: Boolean
+    val shots: TribeShots
 )
 
 /** Show a participating building when the coast fires. Its contribution
@@ -460,117 +471,127 @@ private fun TribeGame.firingSite(row: Int, foe: TribeFoe): TribeSite {
 internal fun TribeSkirmish(s: TribeSession) {
     val g = s.game
     val area = g.voyage.area
-    val firing = g.firing
-    val travel = g.flight
-    val reply = firing == g.response
     val home = g.wave.defending
-    val lines = TribeCoast.entries.indices.map { row ->
-        val enemy = g.enemy(row)
-        val team = g.team(row)
-        val power = g.attackPower(row)
-        if (enemy == null || g.hp(row) == 0) null else TribeLine(enemy, g.wave.isChief(row),
-            g.hp(row), g.visibleHp(row), team.toList(), g.firingSite(row, enemy), power, row in g.atRisk)
+    val frame = g.frame
+    val finished = g.result != OrbitResult.PLAYING
+    val lines = remember(g, g.waveIndex) {
+        TribeCoast.entries.indices.map { row ->
+            val enemy = g.enemy(row)
+            if (enemy == null || g.hp(row) == 0) null
+            else TribeLine(enemy, g.wave.isChief(row), g.firingSite(row, enemy), TribeShots(g, row))
+        }
     }
-    Canvas(Modifier.fillMaxSize()) { tribeWater(area, false) }
     Canvas(Modifier.fillMaxSize()) {
-        tribeSurf(travel)
+        tribeWater(area, false)
         val h = size.height / 3f
-        val w = size.width
         for ((row, line) in lines.withIndex()) {
             val y = h * (row + .5f)
-            drawLine(TribeNight.copy(if (line != null) .20f else .40f), Offset(0f, y), Offset(w, y), h * .96f)
-            if (line != null) tribeVolley(w, y, h, line, home, firing, travel, reply)
-            else tribeCompass(Offset(w * .5f, y), minOf(h * .31f, w * .09f), TribeMint.copy(.4f))
+            drawLine(TribeNight.copy(if (line != null) .20f else .40f),
+                Offset(0f, y), Offset(size.width, y), h * .96f)
+            if (line == null) tribeCompass(Offset(size.width * .5f, y),
+                minOf(h * .31f, size.width * .09f), TribeMint.copy(.4f))
+        }
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val h = size.height / 3f
+        val sub = if (finished) s.controls.finishTicks() else s.controls.frameFraction()
+        if (!finished) tribeSurf((frame % TribeGame.SHOT_FRAMES + sub) / TribeGame.SHOT_FRAMES)
+        for ((row, line) in lines.withIndex()) {
+            if (line == null) continue
+            val clock = (if (finished) line.shots.end else frame) + sub
+            clipRect(0f, row * h, size.width, (row + 1) * h) {
+                tribeVolley(size.width, (row + .5f) * h, h, line, home, clock)
+            }
         }
     }
 }
 
 private fun DrawScope.tribeVolley(
-    w: Float, y: Float, h: Float, line: TribeLine, home: Boolean,
-    firing: Int, t: Float, reply: Boolean
+    w: Float, y: Float, h: Float, line: TribeLine, home: Boolean, clock: Float
 ) {
-    val size = minOf(h * .80f, w * .162f)
-    val marching = if (firing < 0) 1f - t else 0f
-    val ship = Offset(w * .08f, y)
-    val enemy = Offset(w * .86f, y)
-    val arc = sin(PI * t).toFloat().coerceAtLeast(0f)
-    // Pull arrows, lift hammers and brace shields before the release. The
-    // impact stays on frame 9, in lockstep with visibleHp and the hit sound.
-    val draw = sin(PI * (t / .37f).coerceAtMost(1f)).toFloat().coerceAtLeast(0f)
-    val team = line.team
-    val struck = line.damage > 0 && t >= .76f
-    val high = firing == 0 && line.damage > 0
-    if (home || line.base.type != TribeBuilding.PORT) tribeSiteBase(ship, size)
-    else tribeWake(ship + Offset(0f, .26f * size), size, arc)
-    tribeBuilding(line.base, ship, size * .91f, animation = when {
-        high -> draw
-        struck && reply -> 1f
-        line.base.type == TribeBuilding.PORT -> arc * .46f
-        else -> 0f
-    })
-    if (line.remaining > 0 || struck && !reply) {
-        tribeWake(enemy + Offset(0f, size * .29f), size, if (struck && !reply) 1f else arc * .59f)
-        tribeMonster(line.foe, enemy, size * 1.13f, line.boss, hurt = struck && !reply,
-            swing = if (reply && line.risk) arc else arc * .22f)
-    } else {
-        drawCircle(TribeMint, size * .23f, enemy)
-        val turn = enemy + Offset(-.03f * size, .09f * size)
-        drawLine(SpaceInk, enemy - Offset(.12f * size, .02f * size), turn, size * .053f, StrokeCap.Round)
-        drawLine(SpaceInk, turn, enemy + Offset(.12f * size, -.1f * size), size * .053f, StrokeCap.Round)
+    val d = minOf(h * .79f, w * .154f)
+    if (d <= 0f) return
+    val shots = line.shots
+    val team = shots.team
+    val firing = clock.toInt() / TribeGame.SHOT_FRAMES - 1
+    val elapsed = clock - tribeStart(firing)
+    val responding = firing == shots.reply
+    val remaining = shots.hpAt(clock)
+    val struck = shots.sinceHit(clock)
+    val replyTime = if (shots.risky) clock - tribeStart(shots.reply) else -1f
+    val damageAtHome = replyTime - TRIBE_CONTACT
+    val ship = Offset(w * .082f, y)
+    val enemy = Offset(w * .871f, y + d * .023f)
+    val wave = .51f + .4f * sin(clock * .36f)
+    val post = tribePose(if (shots.shoots(0)) clock - tribeStart(0) else -1f, damageAtHome)
+    if (home || line.base.type != TribeBuilding.PORT) tribeSiteBase(ship, d)
+    else tribeWake(ship + Offset(0f, .26f * d), d, wave)
+    tribeBuilding(line.base, ship, d * .91f, maxOf(post.load, post.thrust, maxOf(post.flinch, wave * .32f)), post)
+
+    val reaction = tribePose(replyTime, struck, remaining == 0, wave)
+    if (reaction.dive < 1f) {
+        tribeWake(enemy + Offset(0f, d * .286f), d, wave * .56f + reaction.flinch * .64f)
+        clipRect(bottom = enemy.y + .385f * d) {
+            tribeMonster(line.foe, enemy + Offset(0f, reaction.dive * d * .76f),
+                d * 1.09f, line.boss, pose = reaction, hurt = struck >= 0f && struck < 2.45f)
+        }
     }
-    val health = Offset(enemy.x - .49f * size, y - h * .45f)
-    drawRect(TribeNight, health, Size(.98f * size, h * .058f))
-    if (line.remaining > 0) drawRect(TribePoppy, health, Size(.98f * size * line.remaining / line.hp, h * .058f))
-    var origin = ship
+    if (remaining == 0) {
+        val emerged = tribeEase(struck, 5f, 8f)
+        val medal = enemy + Offset(0f, d * (1f - emerged) * .18f)
+        if (emerged > 0f) {
+            val r = d * (.23f * emerged + .034f * tribePulse(struck, 6f, 8f, 10f))
+            drawCircle(TribeNight, r * 1.12f, medal)
+            drawCircle(TribeMint, r, medal)
+            val turn = medal + Offset(-.13f * r, .39f * r)
+            drawLine(SpaceInk, medal - Offset(.51f * r, .08f * r), turn, r * .23f, StrokeCap.Round)
+            drawLine(SpaceInk, turn, medal + Offset(.52f * r, -.43f * r), r * .23f, StrokeCap.Round)
+        }
+        tribeSplash(enemy + Offset(0f, d * .32f), d, struck - 2.1f)
+    }
+
+    val health = Offset(enemy.x - .49f * d, y - h * .45f)
+    drawRect(TribeNight, health, Size(.98f * d, h * .058f))
+    if (remaining > 0) drawRect(TribePoppy, health, Size(.98f * d * remaining / shots.hp, h * .058f))
     for (i in team.indices) {
-        val active = !reply && firing == i + 1 && line.damage > 0
-        val at = Offset(w * (.255f + i * .164f - marching * .085f + if (active) arc * .04f else 0f),
-            y - if (active) arc * .08f * h else 0f)
-        val motion = when {
-            active -> when (team[i]) {
-                TribeUnit.ARCHER -> draw
-                TribeUnit.RAM -> sin(PI * (t * 1.45f).coerceAtMost(1f)).toFloat().coerceAtLeast(0f)
-                else -> arc
-            }
-            firing < 0 -> arc * .65f
-            else -> 0f
+        val fires = shots.shoots(i + 1)
+        val deck = tribeDeck(i, team.size, clock, fires, w, y, d)
+        tribeWake(deck.center + Offset(0f, .365f * d), d, deck.spray)
+        val lift = if (remaining == 0) maxOf(tribePulse(struck - i, 4f, 8f, 13f),
+            tribePulse(clock - shots.end, 0f, 3.4f, 6f)) else 0f
+        val pose = tribePose(if (fires) clock - tribeStart(i + 1) else -1f, damageAtHome,
+            row = deck.oar, cheer = lift)
+        rotate(deck.roll, deck.center) {
+            tribeWarrior(team[i], deck.center + Offset(0f, d * TRIBE_SOLDIER_Y),
+                d * TRIBE_SOLDIER_SIZE, pose = pose)
+            tribeSkiff(deck.center, d, deck.oar, wake = false)
         }
-        tribeWarrior(team[i], at - Offset(0f, .044f * size), size * .92f, swing = motion)
-        tribeSkiff(at, size, if (firing < 0 || active) arc else arc * .34f)
-        if (active) origin = at
     }
-    if (line.damage == 0) return
-    if (reply) origin = enemy
-    val target = if (reply) ship else enemy
-    val hue = if (reply) TribePoppy else StarGold
-    if (t < .16f) return
-    if (t <= .76f) {
-        val p = (t - .16f) / .60f
-        val pos = origin + (target - origin) * p - Offset(0f, sin(PI * p).toFloat() * h * .25f)
-        val arrow = !reply && (firing == 0 && line.base.type == TribeBuilding.TOWER ||
-            firing > 0 && team.getOrNull(firing - 1) == TribeUnit.ARCHER)
-        if (arrow) {
-            rotate(-25f * cos(PI.toFloat() * p), pos) {
-                val end = pos + Offset(.16f * size, 0f)
-                drawLine(TribeNight, pos - Offset(.21f * size, 0f), end, size * .052f, StrokeCap.Round)
-                drawLine(TribePine, pos - Offset(.21f * size, 0f), end, size * .024f, StrokeCap.Round)
-                for (side in -1..1 step 2) drawLine(Color.White, end,
-                    end - Offset(.12f * size, side * .069f * size), size * .04f, StrokeCap.Round)
+    // Reconstruct release from that exact pose. A moving shooter cannot pull
+    // the bolt along once it is in flight, even when a save resumes mid-path.
+    if (shots.shoots(firing) && elapsed >= TRIBE_RELEASE && elapsed < TRIBE_CONTACT) {
+        val released = tribePose(TRIBE_RELEASE.toFloat())
+        val unit = if (responding) null else team.getOrNull(firing - 1)
+        var aim = released.towerAngle
+        val origin = when {
+            responding -> enemy + released.foeTip(line.foe) * (d * 1.09f * TRIBE_FOE_SCALE)
+            unit != null -> {
+                val deck = tribeDeck(firing - 1, team.size, (tribeStart(firing) + TRIBE_RELEASE).toFloat(),
+                    true, w, y, d)
+                aim = deck.roll
+                deck.release(released.unitTip(unit), d)
             }
-        } else {
-            val tint = if (reply && line.foe == TribeFoe.INK) Color(0xFFBD96F9) else hue
-            drawCircle(tint.copy(.45f), size * .16f, pos)
-            drawCircle(TribeNight, size * .106f, pos)
-            drawCircle(tint, size * .075f, pos)
-            drawCircle(Color.White, size * .023f, pos - Offset(.02f * size, .024f * size))
+            else -> ship + tribeBuildingTip(line.base, released) * (d * .91f * TRIBE_WARRIOR_SCALE)
         }
-    } else {
-        val center = target - Offset(0f, size * .13f)
-        val radius = size * (.23f + .85f * (t - .76f))
-        drawCircle(hue, radius, center, style = Stroke(size * .04f))
-        repeat(8) { i ->
-            val delta = Offset(cos(i * .785f), sin(i * .785f)) * radius
-            drawLine(hue, center + delta, center + delta * 1.34f, size * .043f, StrokeCap.Round)
-        }
+        val destination = if (responding) ship + Offset(.248f * d, .017f * d)
+            else enemy - Offset(.31f * d, .018f * d)
+        val p = (elapsed - TRIBE_RELEASE) / (TRIBE_CONTACT - TRIBE_RELEASE)
+        tribeMissile(origin, destination, d, p, unit, if (responding) line.foe else null, line.base, aim)
+    }
+    if (struck >= 0f && struck < 4.2f)
+        tribeHit(enemy - Offset(.31f * d, .018f * d), d, struck, false)
+    if (damageAtHome >= 0f) {
+        tribeHit(ship + Offset(.248f * d, .017f * d), d, damageAtHome, true)
+        tribeSplash(ship + Offset(.18f * d, .28f * d), d * .79f, damageAtHome)
     }
 }

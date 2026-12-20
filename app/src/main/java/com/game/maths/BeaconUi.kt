@@ -394,7 +394,7 @@ private fun BeaconPreview(wave: List<BeaconFoe>, title: String = "本波来敌")
 @Composable
 private fun BeaconFace(enemy: BeaconFoe, modifier: Modifier) {
     Canvas(modifier.background(Color(0xFF534065), CircleShape).border(1.dp, beaconMetal, CircleShape)) {
-        beaconSprite(center, size.minDimension * .446f) { monster(enemy, 0f, false, false) }
+        beaconSprite(center, size.minDimension * .446f) { monster(enemy) }
     }
 }
 

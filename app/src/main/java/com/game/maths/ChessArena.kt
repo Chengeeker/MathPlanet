@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -165,7 +166,7 @@ private fun DrawScope.chessBoardWood(field: ChessGround) {
 
 private data class ChessScene(
     val preview: ChessFight, val fighting: Boolean, val ticks: Int, val origin: Int,
-    val landings: Set<Int>, val purchasing: Boolean, val available: Boolean
+    val landings: Set<Int>, val purchasing: Boolean, val available: Boolean, val lastRound: Boolean
 ) {
     val beat = if (fighting) preview.rounds[ticks / ChessFight.TICKS] else null
     val tick = ticks % ChessFight.TICKS
@@ -176,31 +177,39 @@ private data class ChessScene(
     }
 }
 
-/** Only successful placements animate. The first snapshot may be a restored game.
- * Updating another cell, opening a modal or starting combat cancels the short local effect. */
-private class ChessLanding(var previous: List<ChessPiece?>) {
-    val phase = Animatable(1f)
-    var slots = emptySet<Int>()
-    var merged = -1
-    var absorbed = emptyList<Int>()
-
-    suspend fun show(next: List<ChessPiece?>, visible: Boolean) {
-        val old = previous
-        previous = next
-        phase.snapTo(1f)
-        if (!visible || old == next) return
-        slots = next.indices.filter { next[it] != null && next[it] != old[it] }.toSet()
-        if (slots.isEmpty()) return
-        // Swapping a 1-star piece with a 2-star of the same species must not mimic a promotion.
-        val target = slots.singleOrNull()
-        merged = target?.takeIf { i ->
-            val piece = checkNotNull(next[i])
-            piece.beast == old[i]?.beast && piece.stars > (old[i]?.stars ?: 0)
-        } ?: -1
-        absorbed = if (merged < 0) emptyList() else old.indices.filter { old[it] != null && next[it] == null }
-        phase.snapTo(0f)
-        phase.animateTo(1f, tween(if (merged >= 0) 760 else 420, easing = LinearEasing))
+/** Capture the previous committed layout, never a stale animation frame. On reload both
+ * layouts are the same. The piece identities let a swap keep its original star rank. */
+private class ChessLanding(val old: List<ChessPiece?>, next: List<ChessPiece?>) {
+    val slots = next.indices.filter { next[it] != null && next[it] != old[it] }
+    val merged = slots.singleOrNull()?.takeIf { i ->
+        val piece = checkNotNull(next[i])
+        piece.beast == old[i]?.beast && piece.stars > (old[i]?.stars ?: 0)
+    } ?: -1
+    val absorbed = if (merged < 0) emptyList() else old.indices.filter { old[it] != null && next[it] == null }
+    val moved = IntArray(next.size) { i ->
+        if (i in slots) old.indexOfFirst { it === next[i] } else -1
     }
+    val duration = when {
+        slots.isEmpty() -> 0
+        merged >= 0 -> 720
+        else -> 380
+    }
+}
+
+internal class ChessPrevious<T>(var value: T)
+
+/** Finite, view-only animation. Preserve the exact paused frame and resume only the
+ * remaining duration. Replacing the key cancels the old motion on the same frame. */
+@Composable
+internal fun chessProgress(key: Any, duration: Int, paused: Boolean): Animatable<Float, androidx.compose.animation.core.AnimationVector1D> {
+    val progress = remember(key) { Animatable(if (duration > 0) 0f else 1f) }
+    LaunchedEffect(progress, paused) {
+        if (!paused && progress.value < 1f) {
+            val left = (duration * (1f - progress.value)).roundToInt().coerceAtLeast(1)
+            progress.animateTo(1f, tween(left, easing = LinearEasing))
+        }
+    }
+    return progress
 }
 
 private fun DrawScope.chessStar(p: Offset, radius: Float, glow: Float = 1f) {
@@ -218,27 +227,112 @@ private fun DrawScope.chessStar(p: Offset, radius: Float, glow: Float = 1f) {
     drawCircle(ivory.copy(glow), radius * .21f, p - Offset(.10f, .15f) * radius)
 }
 
-private fun DrawScope.chessField(scene: ChessScene, entry: ChessLanding) {
-    val grid = ChessGrid(size)
+private fun DrawScope.chessPromotion(grid: ChessGrid, entry: ChessLanding, phase: Float) {
+    if (phase >= .42f || entry.merged < 0) return
+    val f = chessEase(phase, .03f, .42f)
     val u = grid.unit
-    val t = scene.tick.toFloat() / ChessFight.IMPACT
-    val beat = scene.beat
-    val lunge = if (beat != null && t < 1) sin(t * t * PI).toFloat() else 0f
-    val gather = if (beat != null && t < .4f) sin(t * 2.5 * PI).toFloat() else 0f
-    val impact = if (beat != null && t >= 1) (1 - (t - 1) * 1.25f).coerceAtLeast(0f) else 0f
-    val ink = SpaceInk
-    val phase = if (scene.fighting) 1f else entry.phase.value
-    if (phase < .50f && entry.merged >= 0) {
-        val f = phase * 2f
-        val goal = grid.at(entry.merged)
-        for (from in entry.absorbed) {
-            val start = grid.at(from)
-            val jump = .25f * u * sin(PI * f).toFloat()
-            val spark = start + (goal - start) * f - Offset(0f, jump)
-            drawLine(ivory.copy(.8f), spark, spark - (goal - start) * minOf(.13f, f), .048f * u, StrokeCap.Round)
-            chessStar(spark, .124f * u)
+    val goal = grid.at(entry.merged)
+    for (from in entry.absorbed) {
+        val piece = checkNotNull(entry.old[from])
+        val start = grid.at(from)
+        val jump = .19f * u * sin(PI * f).toFloat()
+        val spark = start + (goal - start) * f - Offset(0f, jump)
+        val keep = 1f - chessEase(phase, .04f, .31f)
+        if (keep > 0f) {
+            drawChessStand(start, u * keep, Color(0xFF21867B), piece.stars)
+            drawChessBeast(piece.beast, spark - Offset(0f, .035f * u), u * piece.diameter * keep,
+                motion = ChessPose(load = 1f - keep, action = f))
+        }
+        if (phase > .07f) {
+            drawLine(ivory.copy(.82f), spark, spark - (goal - start) * minOf(.13f, f), .048f * u, StrokeCap.Round)
+            chessStar(spark, (.075f + .059f * (1f - keep)) * u)
         }
     }
+}
+
+private fun DrawScope.chessBurst(at: Offset, u: Float, side: Float, elapsed: Float, tint: Color) {
+    val f = (elapsed * .24f).coerceIn(0f, 1f)
+    if (f >= 1f) return
+    val alpha = 1f - f * f
+    // Short strokes break outwards from the point of contact. Eyes remain readable.
+    for (ray in -2..2) {
+        val angle = ray * .74f
+        val v = Offset(side * cos(angle), sin(angle)) * u
+        val a = at + v * (.027f + .19f * f)
+        val b = at + v * (.14f + .14f * f)
+        drawLine(walnut.copy(.74f * alpha), a, b, .05f * u * alpha, StrokeCap.Round)
+        drawLine(tint.copy(alpha), a, b, .031f * u * alpha, StrokeCap.Round)
+    }
+    chessStar(at, u * (.089f - .046f * f), alpha)
+}
+
+private fun DrawScope.chessCross(at: Offset, r: Float, alpha: Float = 1f) {
+    for (axis in 0..1) {
+        val v = if (axis == 0) Offset(r, 0f) else Offset(0f, r)
+        drawLine(Color(0xFF285442).copy(alpha), at - v, at + v, .93f * r, StrokeCap.Round)
+        drawLine(Color(0xFFA0FF94).copy(alpha), at - v, at + v, .54f * r, StrokeCap.Round)
+    }
+}
+
+private fun DrawScope.chessFlight(
+    grid: ChessGrid, exchange: ChessExchange, pieces: List<ChessPiece?>, tick: Float
+) {
+    if (tick < ChessExchange.RELEASE || tick >= ChessFight.IMPACT) return
+    val u = grid.unit
+    val hits = exchange.beat.strikes
+    for ((number, hit) in hits.withIndex()) {
+        if (hit.from == hit.to || exchange.touches(hit.from, hit.to)) continue
+        val source = checkNotNull(pieces[hit.from])
+        val beast = source.beast
+        val second = beast == ChessBeast.SQUIRREL && (0 until number).any {
+            hits[it].from == hit.from && hits[it].to == hit.to
+        }
+        val release = ChessExchange.RELEASE + if (second) .84f else 0f
+        if (tick < release) continue
+        val f = ((tick - release) / (ChessFight.IMPACT - release)).coerceIn(0f, 1f)
+        val from = exchange.launch(grid, hit, release)
+        val to = if (hit.healing) grid.at(hit.to) - Offset(0f, .27f * u) else exchange.impact(grid, hit.to)
+        val tint = if (hit.healing) Color(0xFFA0FF94) else beast.clan.tint
+        // Outgoing and returning shots pass on different sides. In a double throw
+        // the second nut travels low and fast, the first one high and wide.
+        val lift = when {
+            second -> if (hit.from < 6) -.094f else .103f
+            beast == ChessBeast.SQUIRREL -> if (hit.from < 6) .397f else .306f
+            hit.healing -> .28f
+            hit.from < 6 -> .25f
+            else -> -.15f
+        }
+        fun path(t: Float): Offset {
+            val point = from + (to - from) * t - Offset(0f, lift * u * sin(t * 3.141593f))
+            return Offset(point.x, point.y.coerceIn(.09f * u, size.height - .09f * u))
+        }
+        val head = path(f)
+        val tail = path((f - .11f).coerceAtLeast(0f))
+        drawLine(walnut.copy(.51f), head, tail, u * .076f, StrokeCap.Round)
+        drawLine(tint, head, tail, u * .05f, StrokeCap.Round)
+        if (hit.healing) {
+            chessCross(head, u * .074f)
+            continue
+        }
+        val side = if (hit.from < 6) 1f else -1f
+        when (beast) {
+            ChessBeast.SQUIRREL -> chessNut(head, source.diameter * .09f * u, 330f * f * side)
+            ChessBeast.CAT -> chessStar(head, .092f * u)
+            else -> chessMissile(beast, head, u, side, f)
+        }
+    }
+}
+
+private fun DrawScope.chessField(
+    scene: ChessScene, entry: ChessLanding, phase: Float, exchange: ChessExchange?, tick: Float,
+    finish: Float
+) {
+    val grid = ChessGrid(size)
+    val u = grid.unit
+    val beat = scene.beat
+    val elapsed = tick - ChessFight.IMPACT
+    val ink = SpaceInk
+    chessPromotion(grid, entry, phase)
     for (i in scene.preview.pieces.indices) {
         val piece = scene.preview.pieces[i]
         val ally = i < 6
@@ -274,106 +368,114 @@ private fun DrawScope.chessField(scene: ChessScene, entry: ChessLanding) {
             continue
         }
         val hp = scene.hp[i]
-        val hit = beat != null && beat.after[i] < beat.before[i]
-        if (hp <= 0) {
-            if (hit && impact > 0f) {
-                drawCircle(Color.White.copy(impact), u * (.12f + .22f * (1 - impact)),
-                    anchor, style = Stroke(u * .07f * impact))
-            }
-            continue
-        }
         val side = if (ally) 1f else -1f
-        val recoil = if (hit) impact else 0f
+        val dying = exchange?.dying?.get(i) == true
+        if (hp <= 0 && !dying) continue
+        val vanish = if (dying) chessEase(tick, ChessFight.FALL.toFloat(), ChessFight.TICKS - .7f) else 0f
         val newPiece = phase < 1f && i in entry.slots
-        val rise = if (newPiece) sin(phase * PI).toFloat() else 0f
-        val drift = Offset(side * (.11f * lunge - .045f * gather - .06f * recoil),
-            -.09f * lunge + .035f * gather + .045f * recoil - .09f * rise) * u
-        val center = anchor + drift - Offset(0f, .035f * u)
-        drawChessStand(anchor, u, if (ally) Color(0xFF21867B) else Color(0xFFB64537))
-        val d = if (piece.beast.royal) .91f else if (piece.stars > 1) .85f else .78f
-        drawChessBeast(piece.beast, center, u * d, !ally, maxOf(lunge, rise), recoil)
-        if (newPiece && phase >= .50f) {
-            val f = (phase - .5f) * 2f
-            if (i == entry.merged) {
+        val merging = newPiece && i == entry.merged
+        val prior = if (merging && phase < .42f) entry.old[i] else null
+        val shown = prior ?: piece
+        var pedestal = anchor
+        var span = 1f - vanish
+        var rise = 0f
+        val pose: ChessPose
+        val at: Offset
+        if (exchange != null) {
+            val salute = if (finish > 0f && hp > 0) sin(3.141593f * finish / 6f).coerceAtLeast(0f) else 0f
+            pose = if (salute > 0f) ChessPose(action = salute, wing = salute) else exchange.pose(i, tick)
+            val body = exchange.center(grid, i, tick, pose)
+            val foot = anchor + Offset(0f, .285f * u)
+            at = body + (foot - body) * vanish
+            pedestal += Offset(0f, .285f * u * vanish)
+        } else if (newPiece) {
+            val from = entry.moved[i]
+            val shift = chessEase(phase, 0f, .62f)
+            val lift = if (from < 0) 0f else sin(shift * 3.141593f)
+            if (from >= 0) {
+                val source = grid.at(from)
+                // Opposite side-steps let each piece keep its identity during a swap.
+                val delta = anchor - source
+                val axis = Offset(delta.y, -delta.x) / maxOf(u, delta.getDistance())
+                pedestal = source + delta * shift + axis * (.18f * u * lift)
+            }
+            val spring = if (merging) .42f else if (from >= 0) .62f else 0f
+            val end = if (merging) .72f else if (from >= 0) .78f else .40f
+            rise = chessEase(phase, spring, end) * (1f - chessEase(phase, end, 1f))
+            val crouch = if (merging) chessEase(phase, .12f, .40f) * (1f - rise)
+            else if (from >= 0) chessEase(phase, .5f, .61f) * (1f - chessEase(phase, .61f, .89f))
+            else 1f - chessEase(phase, .05f, .4f)
+            val load = if (merging) crouch * (1f - chessEase(phase, .43f, .7f)) else crouch
+            span = if (merging) 1f + rise * .05f else if (from >= 0) 1f - .2f * lift else 1f - load * .14f
+            val y = pedestal.y - u * (.035f + .10f * lift + .082f * rise - .036f * load)
+            at = Offset(pedestal.x, maxOf(y, .5f * shown.diameter * span * u))
+            pose = ChessPose(load, maxOf(lift, rise), wing = rise)
+        } else {
+            at = anchor - Offset(0f, .035f * u)
+            pose = ChessPose()
+        }
+        if (span > .01f) {
+            drawChessStand(pedestal, u * span, if (ally) Color(0xFF21867B) else Color(0xFFB64537), shown.stars)
+            drawChessBeast(shown.beast, at, u * shown.diameter * span, !ally, motion = pose)
+        }
+        if (newPiece) {
+            val spring = if (merging) .42f else if (entry.moved[i] >= 0) .62f else 0f
+            val f = chessEase(phase, spring, 1f)
+            if (merging && phase >= spring) {
                 for (ray in 0..6) {
                     val angle = (ray * 45 - 225) * PI / 180
                     val offset = Offset(cos(angle).toFloat(), sin(angle).toFloat())
-                    chessStar(anchor + offset * ((.29f + f * .22f) * u), (.082f - f * .037f) * u, 1f - f)
+                    chessStar(anchor + offset * ((.29f + f * .20f) * u), (.082f - f * .037f) * u, 1f - f)
                 }
-            } else {
-                val r = (.17f + f * .26f) * u
+            } else if (!merging && phase >= spring) {
+                val r = (.18f + f * .28f) * u
                 drawOval(ivory.copy(1f - f), anchor + Offset(-r, .29f * u - .3f * r),
                     Size(2f * r, .60f * r), style = Stroke(.038f * u))
             }
         }
-        if (scene.fighting) {
-            val bar = Size(.68f * u, .073f * u)
-            val start = anchor + Offset(-.34f, .32f) * u
-            val corner = CornerRadius(.04f * u)
-            drawRoundRect(ink, start, bar, corner)
-            val ratio = hp.toFloat() / scene.preview.health[i]
-            val color = if (ally) Color(0xFF65FEDD) else Color(0xFFFF9384)
-            drawRoundRect(color, start + Offset(.018f, .017f) * u,
-                Size(.644f * u * ratio, .039f * u), corner)
-            if (beat != null && beat.chilled[i] && t >= 1) {
-                drawCircle(Color(0xFFCBFBFF), u * .09f, anchor + Offset(-.33f, -.24f) * u,
-                    style = Stroke(.05f * u))
+        if (beat != null && exchange != null) {
+            if (vanish < 1f) {
+                val left = anchor + Offset(-.34f, .32f) * u
+                val corner = CornerRadius(.04f * u)
+                val start = left + Offset(.018f, .017f) * u
+                val health = scene.preview.health[i].toFloat()
+                val chip = if (elapsed >= 0f) (beat.before[i] - hp).coerceAtLeast(0) *
+                    (1f - chessEase(elapsed, .7f, 5.1f)) else 0f
+                drawRoundRect(ink.copy(1f - vanish), left, Size(.68f * u, .073f * u), corner)
+                if (chip > 0f) drawRoundRect(StarGold.copy(1f - vanish), start,
+                    Size(.644f * u * (hp + chip) / health, .039f * u), corner)
+                val color = if (ally) Color(0xFF65FEDD) else Color(0xFFFF9384)
+                if (hp > 0) drawRoundRect(color, start, Size(.644f * u * hp / health, .039f * u), corner)
+                if (beat.chilled[i] && elapsed >= 0f && !dying) {
+                    drawCircle(Color(0xFFCBFBFF), u * .078f, anchor + Offset(-.32f * side, -.24f) * u,
+                        style = Stroke(.037f * u))
+                }
             }
-            if (recoil > 0f) {
-                val ray = anchor + Offset(.10f * side, -.08f) * u
-                drawCircle(Color.White.copy(recoil * .72f), (.07f + .09f * recoil) * u, ray)
-                drawCircle(StarGold.copy(recoil), (.12f + .24f * (1 - recoil)) * u, ray,
-                    style = Stroke(.045f * u))
+            if (elapsed >= 0f && elapsed < 6f && exchange.healed[i]) {
+                chessCross(anchor + Offset(-.31f * side, .07f - .056f * elapsed) * u, .081f * u,
+                    1f - chessEase(elapsed, 3f, 6f))
+            }
+            if (dying && tick >= ChessFight.FALL) {
+                val duration = ChessFight.TICKS - ChessFight.FALL + if (scene.lastRound) 6 else 0
+                val spread = ((tick - ChessFight.FALL) / duration).coerceIn(0f, 1f)
+                for (ray in -1..1) {
+                    val p = anchor + Offset(ray * (.13f + spread * .22f), .03f - spread * .35f + .07f * ray * ray) * u
+                    chessStar(p, u * (.069f - spread * .028f), 1f - spread)
+                }
             }
         } else if (!piece.beast.royal) {
-            for (n in 0 until piece.stars) {
-                val stud = anchor + Offset((n - (piece.stars - 1) * .5f) * .172f, .34f) * u
-                chessStar(stud, u * (.072f + rise * .026f))
+            for (n in 0 until shown.stars) {
+                val stud = pedestal + Offset((n - (shown.stars - 1) * .5f) * .172f, .34f) * u * span
+                chessStar(stud, u * (.072f + rise * .026f) * span)
             }
         }
     }
-    if (beat != null && scene.tick in 3 until ChessFight.IMPACT) {
-        val f = (scene.tick - 2f) / (ChessFight.IMPACT - 2)
-        for ((number, hit) in beat.strikes.withIndex()) {
-            val a = grid.at(hit.from)
-            val b = grid.at(hit.to)
-            val beast = checkNotNull(scene.preview.pieces[hit.from]).beast
-            val tone = if (hit.healing) Color(0xFFA5FF92) else beast.clan.tint
-            if (hit.from == hit.to) {
-                drawCircle(tone.copy(.8f), (.15f + f * .22f) * u, a, style = Stroke(.04f * u))
-            } else {
-                // The squirrel's second acorn follows a shallower arc, so both shots can be seen.
-                val second = beast == ChessBeast.SQUIRREL && (0 until number).any {
-                    beat.strikes[it].from == hit.from && beat.strikes[it].to == hit.to
-                }
-                val lift = if (second) .07f else .28f
-                val jump = Offset(0f, -lift * u * sin(f * PI).toFloat())
-                val head = a + (b - a) * f + jump
-                val tail = head - (b - a) * .1f
-                drawLine(ink.copy(.43f), head, tail, u * .084f, StrokeCap.Round)
-                drawLine(tone, head, tail, u * .05f, StrokeCap.Round)
-                when {
-                    hit.healing -> {
-                        for (v in listOf(Offset(.073f, 0f), Offset(0f, .073f))) {
-                            drawLine(walnut, head - v * u, head + v * u, u * .072f, StrokeCap.Round)
-                            drawLine(tone, head - v * u, head + v * u, u * .041f, StrokeCap.Round)
-                        }
-                    }
-                    beast == ChessBeast.SQUIRREL -> {
-                        drawCircle(walnut, .080f * u, head)
-                        drawCircle(Color(0xFFEF993E), .058f * u, head)
-                        val cap = head - Offset(0f, .041f * u)
-                        drawLine(walnut, cap - Offset(.063f * u, 0f), cap + Offset(.063f * u, 0f),
-                            .055f * u, StrokeCap.Round)
-                        drawCircle(ivory, .017f * u, head + Offset(-.02f, .017f) * u)
-                    }
-                    beast == ChessBeast.CAT || beast == ChessBeast.FOX -> chessStar(head, .089f * u)
-                    else -> {
-                        drawCircle(ink, .071f * u, head)
-                        drawCircle(tone, .056f * u, head)
-                        drawCircle(Color.White, .031f * u, head)
-                    }
-                }
+    if (exchange != null) {
+        chessFlight(grid, exchange, scene.preview.pieces, tick)
+        if (elapsed >= 0f && elapsed < 4.2f) {
+            for (i in scene.preview.pieces.indices) {
+                if (exchange.beat.before[i] == 0 || !exchange.struck(i)) continue
+                chessBurst(exchange.impact(grid, i), u, if (i < 6) 1f else -1f, elapsed, ivory)
             }
         }
     }
@@ -384,7 +486,7 @@ internal fun ChessArena(
     game: ChessGame, controls: OrbitControls, modifier: Modifier, covered: Boolean, inspect: (ChessPiece) -> Unit
 ) {
     // A new immutable scene drives draw invalidation even though the engine is mutable.
-    val preview = game.fight ?: remember(game, game.party, game.wave, game.charms, game.ground) {
+    val preview = game.visibleFight ?: remember(game, game.party, game.wave, game.charms, game.ground) {
         ChessFight(game.party + game.enemy, game.ground, game.charms)
     }
     val hot = when {
@@ -392,16 +494,32 @@ internal fun ChessArena(
         game.origin >= 0 -> game.party.indices.filter { it != game.origin }.toSet()
         else -> emptySet()
     }
-    val scene = ChessScene(preview, game.running, game.ticks, game.origin, hot, game.stock >= 0,
-        game.planning && (game.deployed < game.capacity || game.origin >= 0))
+    val closing = game.result != OrbitResult.PLAYING
+    val lastRound = game.visibleFight != null && game.visibleTicks / ChessFight.TICKS == preview.rounds.lastIndex &&
+        (if (preview.won) game.wave == game.route.waves.size else game.rescued)
+    val scene = ChessScene(preview, game.visibleFight != null, game.visibleTicks, game.origin, hot, game.stock >= 0,
+        game.planning && (game.deployed < game.capacity || game.origin >= 0), lastRound)
     val ground = game.ground
     val party = game.party
-    val landing = remember(game) { ChessLanding(party) }
-    val visible = game.planning && !controls.paused && !covered
-    LaunchedEffect(landing, party, visible) { landing.show(party, visible) }
+    val previous = remember(game) { ChessPrevious(party) }
+    val landing = remember(game, party, game.planning) {
+        ChessLanding(if (game.planning) previous.value else party, party)
+    }
+    SideEffect { previous.value = party }
+    val phase = chessProgress(landing, landing.duration, controls.paused || covered)
+    val exchange = remember(scene.beat) { scene.beat?.let { ChessExchange(preview, it) } }
+    val fast = game.fast
     val wood = remember(ground) { chessWoodLayer(ground) }
     Box(modifier.clip(RoundedCornerShape(13.dp)).then(wood)) {
-        Canvas(Modifier.matchParentSize()) { chessField(scene, landing) }
+        Canvas(Modifier.matchParentSize()) {
+            val finish = if (closing) controls.finishTicks() else 0f
+            val tick = when {
+                exchange == null -> 0f
+                closing -> ChessFight.TICKS + finish
+                else -> chessFrame(scene.ticks, fast, controls.frameFraction())
+            }
+            chessField(scene, landing, phase.value, exchange, tick, finish)
+        }
         val wave = game.wave
         val stock = game.stock
         Layout(modifier = Modifier.matchParentSize(), content = {

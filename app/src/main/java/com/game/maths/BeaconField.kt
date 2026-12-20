@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -58,6 +59,11 @@ private class BeaconGrid(val canvas: DrawScope) {
     val u = minOf(w, h)
     fun point(p: BeaconPoint) = Offset(p.x * w, p.y * h)
     fun cell(index: Int) = point(beaconPoints[index])
+    fun position(p: BeaconPathPose) = Offset(p.x * w, p.y * h)
+    fun angle(t: BeaconTower, b: BeaconCombat, sub: Float): Float {
+        val a = t.barrel.bearing(b, t, sub)
+        return atan2(sin(a) * h, cos(a) * w)
+    }
 }
 
 private val beaconShadow = Color(0xFF201B3C)
@@ -179,10 +185,8 @@ private fun DrawScope.paintRoute(map: BeaconStage, grid: BeaconGrid, style: Beac
                 path.lineTo(point.x, point.y)
             } else {
                 val to = grid.cell(cells[j + 1])
-                // Round corners inside a fraction of a tile, leaving enemies on
-                // their actual, square-centred route even on tall tablets.
-                val a = point + (from - point) * (.28f * u / (from - point).getDistance())
-                val z = point + (to - point) * (.28f * u / (to - point).getDistance())
+                val a = point + (from - point) * BEACON_BEND
+                val z = point + (to - point) * BEACON_BEND
                 path.lineTo(a.x, a.y)
                 path.quadraticTo(point.x, point.y, z.x, z.y)
             }
@@ -250,14 +254,17 @@ private fun DrawScope.paintSites(sites: List<Int>, lit: Set<Int>, choosing: Bool
     }
 }
 
-private fun DrawScope.drawMeter(c: Offset, unit: Float, fraction: Float, tint: Color) {
+private fun DrawScope.drawMeter(c: Offset, unit: Float, fraction: Float, tint: Color, recent: Float = fraction) {
     val start = c - Offset(.323f, .041f) * unit
     drawRoundRect(SpaceInk, start, Size(.646f * unit, .097f * unit), CornerRadius(unit * .04f))
+    if (recent > fraction) drawRoundRect(Color(0xFFFFEBB0), start + Offset(.021f, .020f) * unit,
+        Size(.604f * unit * recent.coerceIn(0f, 1f), .057f * unit), CornerRadius(unit * .025f))
     drawRoundRect(tint, start + Offset(.021f, .020f) * unit,
         Size(.604f * unit * fraction.coerceIn(0f, 1f), .057f * unit), CornerRadius(unit * .025f))
 }
 
-private class BeaconAssembly(var layout: Map<Int, Int>) {
+private class BeaconAssembly(var layout: Map<Int, Int>, var lives: Int) {
+    val breach = Animatable(1f)
     val progress = Animatable(1f)
     var cell by mutableStateOf(-1)
 }
@@ -269,32 +276,50 @@ private fun rememberAssembly(g: BeaconGame, controls: OrbitControls): BeaconAsse
         for (cell in b.blocks.keys) put(cell, -1)
         for ((cell, tower) in b.towers) put(cell, tower.level)
     }
-    val fx = remember(g) { BeaconAssembly(layout) }
-    LaunchedEffect(fx, layout, controls.paused, g.sale) {
-        if (controls.paused || g.sale) return@LaunchedEffect
+    val fx = remember(g) { BeaconAssembly(layout, b.lives) }
+    // A breach can end the wave with no shots left. Do not keep combat running for its aftershock.
+    LaunchedEffect(fx, b.lives, controls.paused, g.sale, g.guide) {
+        if (controls.paused || g.sale || g.guide) return@LaunchedEffect
+        if (b.lives < fx.lives) {
+            fx.lives = b.lives
+            fx.breach.snapTo(0f)
+        }
+        val left = 1f - fx.breach.value
+        if (left > 0f) fx.breach.animateTo(1f, tween((285 * left).toInt().coerceAtLeast(1)))
+    }
+    LaunchedEffect(fx, layout, controls.paused, g.sale, g.guide) {
+        if (controls.paused || g.sale || g.guide) return@LaunchedEffect
         val before = fx.layout
         fx.layout = layout
-        fx.cell = (before.keys + layout.keys).firstOrNull { before[it] != layout[it] } ?: -1
-        if (fx.cell < 0) {
-            if (fx.progress.value < 1f) fx.progress.snapTo(1f)
-        } else {
+        val changed = (before.keys + layout.keys).firstOrNull { before[it] != layout[it] }
+        if (changed != null) {
+            fx.cell = changed
             fx.progress.snapTo(0f)
-            fx.progress.animateTo(1f, tween(410))
         }
+        val left = 1f - fx.progress.value
+        if (left > 0f) fx.progress.animateTo(1f, tween((410 * left).toInt().coerceAtLeast(1)))
     }
     return fx
 }
 
-private fun DrawScope.paintPieces(g: BeaconGame, assembly: BeaconAssembly) {
+private fun DrawScope.paintPieces(g: BeaconGame, assembly: BeaconAssembly, controls: OrbitControls) {
     val b = g.battle
     val grid = BeaconGrid(this)
     val u = grid.u
     val card = g.card
     val end = grid.cell(g.map.end)
-    val danger = b.enemies.any { it.remaining < 1.18f }
-    val flap = if (b.live) sin(b.clock * (if (danger) .74f else .30f)) else 0f
+    val sub = controls.frameFraction() * (if (g.doubleSpeed) 2f else 1f)
+    val now = b.clock + sub + controls.finishTicks()
+    val shake = 1f - assembly.breach.value
+    val danger = b.enemies.any { it.remaining < 1.18f } || shake > 0f || b.lives == 0
+    val flap = if (b.live) sin(now * .30f) + (if (danger) .26f * sin(now * .94f) else 0f) else 0f
     drawCircle(if (danger) Color(0x66FF533E) else firefly.copy(.27f), (.47f + .041f * flap) * u, end)
-    beaconSprite(end, .482f * u) { lamp(flap, danger) }
+    if (shake > 0f) drawCircle(Color(0xFFFFB060).copy(shake), u * (.80f - .46f * shake), end,
+        style = Stroke(.043f * u * shake))
+    val lantern = end + Offset(sin(shake * 14f) * .064f, -.068f * sin(shake * 3.14f)) * (shake * u)
+    withTransform({ rotate(sin(shake * 12f) * 15f * shake, lantern) }) {
+        beaconSprite(lantern, .482f * u) { lamp(flap - shake, danger, if (b.lives == 0) 1f else shake) }
+    }
     val selectedTower = g.tower
     val radius = selectedTower?.reach ?: card?.reach
     val selected = selectedTower?.cell ?: g.preview
@@ -322,20 +347,14 @@ private fun DrawScope.paintPieces(g: BeaconGame, assembly: BeaconAssembly) {
                 }
             }
             t != null -> {
-                val recoil = ((t.cooldown - t.interval + 4) / 4f).coerceIn(0f, 1f)
-                // The game computes heading in cells, while the artwork uses
-                // screen pixels. Track the same target between shots, then lock
-                // the barrel to the actual impact direction during recoil.
-                val target = if (recoil > 0f) null else {
-                    b.markedCell?.let { beaconPoints[it] }?.takeIf(t::covers) ?: b.target(t)?.point
-                }
-                val dir = if (target != null) grid.point(target) - c else
-                    Offset(cos(t.heading) * grid.w, sin(t.heading) * grid.h)
-                val angle = atan2(dir.y, dir.x)
+                val age = now - t.barrel.shot
+                val recoil = beaconRecoil(age)
+                val tension = if (t.cooldown in 1..4) beaconEase((4f - t.cooldown + sub) / 4f) else 0f
+                val angle = grid.angle(t, b, sub)
                 val built = if (i == assembly.cell) assembly.progress.value else 1f
-                beaconSprite(c, .443f * u) {
-                    tower(t.kind, t.level, angle, recoil, (b.clock % 78) * .08055f, built)
-                }
+                // Exactly a quarter turn of extra spin. The four blades never reverse on release.
+                val spin = (now % 78f) * .08055366f + beaconEase(age / 4f) * 1.5707963f
+                beaconSprite(c, .443f * u) { tower(t.kind, t.level, angle, recoil, spin, built, tension) }
             }
         }
         if (i == assembly.cell && assembly.progress.value < 1f) {
@@ -351,86 +370,195 @@ private fun DrawScope.paintPieces(g: BeaconGame, assembly: BeaconAssembly) {
     }
     if (b.live && b.spawned < b.script.size) {
         val gate = grid.cell(g.map.roads[b.nextLane].cells.first())
-        val blink = .43f + .04f * sin(b.clock * .377f)
+        val blink = .43f + .04f * sin(now * .377f)
         drawCircle(StarGold, blink * u, gate, style = Stroke(.03f * u))
     }
-    for (enemy in b.enemies) {
-        val c = grid.point(enemy.point)
-        val r = u * when (enemy.kind) {
-            BeaconFoe.CHIEF -> .455f
-            BeaconFoe.DROP -> .235f
-            else -> .344f
-        }
-        if (enemy.id == b.markedId) {
-            drawCircle(SpaceInk, r * 1.013f, c, style = Stroke(.087f * u))
-            drawCircle(StarGold, r * 1.013f, c, style = Stroke(.054f * u))
-        }
-        if (enemy.slow > 0) drawCircle(Color(0xBBACF6FF), r * 1.06f, c)
-        val pace = when {
-            enemy.slow > 0 -> .34f
-            enemy.rushing -> .96f
-            enemy.kind == BeaconFoe.RUNNER -> .77f
-            enemy.kind == BeaconFoe.CHIEF -> .34f
-            else -> .52f
-        }
-        beaconSprite(c, r) {
-            monster(enemy.kind, sin(enemy.age * pace + enemy.id), enemy.flash > 1, enemy.rushing)
-            if (enemy.healed > 0) {
-                val y = -.26f - .074f * (8 - enemy.healed)
-                line(Color(0xFF94FF86), .45f, y, .85f, y, .112f)
-                line(Color(0xFF94FF86), .65f, y - .2f, .65f, y + .2f, .112f)
-            }
-        }
-        val y = maxOf(.087f * u, c.y - r * .99f)
-        drawMeter(Offset(c.x, y), minOf(u, r * 3f), enemy.hp.toFloat() / enemy.maxHp,
-            if (enemy.healed > 0) Color(0xFFAAFF96) else if (enemy.kind == BeaconFoe.CHIEF) StarGold else Color(0xFFFF8666))
+    // Draw paths under their targets, then the bodies and the small sparks at the contact rim.
+    for (shot in b.beams) {
+        val elapsed = BEACON_SHOT_LIFE - shot.ticks + sub + controls.finishTicks()
+        if (elapsed < BEACON_SHOT_LIFE) paintShot(shot, grid, b, elapsed)
     }
-    for (beam in b.beams) {
-        val a = grid.point(beam.from)
-        val z = grid.point(beam.to)
-        val progress = (6 - beam.ticks) / 5f
-        val c = beam.kind.tint
-        val alpha = (1.15f - progress).coerceIn(0f, 1f)
-        if (beam.kind == BeaconKind.FORK) {
-            val mid = (a + z) * .5f + Offset(.13f, -.174f + .061f * sin(beam.ticks * 2.64f)) * u
-            drawLine(c.copy(alpha), a, mid, u * .084f, StrokeCap.Round)
-            drawLine(c.copy(alpha), mid, z, u * .084f, StrokeCap.Round)
-            drawLine(Color.White.copy(alpha), a, mid, u * .03f)
-            drawLine(Color.White.copy(alpha), mid, z, u * .03f)
-        } else if (beam.kind == BeaconKind.RAY) {
-            drawLine(c.copy(alpha * .38f), a, z, u * .196f, StrokeCap.Round)
-            drawLine(c.copy(alpha), a, z, u * .105f, StrokeCap.Round)
-            drawLine(Color.White.copy(alpha), a, z, u * .059f)
-        } else {
-            // Hits resolve on this tick. Show contact now, then retract the
-            // trail instead of letting a projectile arrive at an empty tile.
-            val trail = a + (z - a) * (progress - .2f)
-            drawLine(c.copy(alpha = 1.15f - progress), trail, z, u * .081f, StrokeCap.Round)
-            drawCircle(SpaceInk, u * .094f, z)
-            drawCircle(c, u * .069f, z)
+    for ((actor, killed) in b.exits) {
+        val elapsed = now - killed
+        if (elapsed < BEACON_SHOT_LIFE) paintFoe(actor, grid, b, sub, now, elapsed)
+    }
+    for (enemy in b.enemies) paintFoe(enemy, grid, b, sub, now)
+}
+
+private fun DrawScope.paintFoe(
+    enemy: BeaconUnit, grid: BeaconGrid, battle: BeaconCombat, sub: Float, now: Float,
+    deathAge: Float = -1f
+) {
+    val u = grid.u
+    val alive = deathAge < 0f
+    val split = if (enemy.kind == BeaconFoe.DROP) beaconEase((enemy.age + sub - .6f) / 3.1f) else 1f
+    val dying = if (alive) 0f else beaconEase((deathAge - 1.37f) / 3.52f)
+    val p = enemy.road.pose(enemy.drawDistance(if (alive) sub else deathAge))
+    val center = grid.position(p)
+    val r = u * enemy.kind.radius
+    val wound = enemy.contact
+    val age = if (wound == null) 9f else now - wound.tick
+    val force = beaconFlinch(age)
+    val incoming = if (wound == null) Offset.Zero else center - grid.point(wound.from)
+    val dir = if (incoming.getDistanceSquared() < .0001f) Offset(1f, 0f) else incoming / incoming.getDistance()
+    val at = center + Offset(.109f * dir.x, -.124f * sin(3.14159f * dying)) * (dying * u)
+    val scale = r * split * (1f - dying * dying)
+    if (alive && enemy.id == battle.markedId) {
+        drawCircle(SpaceInk, r * 1.043f, center, style = Stroke(.087f * u))
+        drawCircle(StarGold, r * 1.043f, center, style = Stroke(.054f * u))
+    }
+    if (enemy.slow > 0 && scale > 0f) {
+        drawCircle(Color(0x88ACF6FF), scale * .991f, at)
+        for (i in -1..1) {
+            val pt = at + Offset(i * .639f, .723f - i * i * .105f) * scale
+            drawLine(Color(0xFFDDFFFF), pt, pt + Offset(i * .115f, -.282f) * scale, scale * .108f, StrokeCap.Round)
         }
-        when (beam.kind) {
-            BeaconKind.BOMB -> {
-                drawCircle(c.copy(alpha = (1f - progress) * .43f), u * progress, z)
-                drawCircle(c.copy(alpha), u * progress, z, style = Stroke(.031f * u))
-                for (i in 0..5) {
-                    val dir = Offset(cos(1.047f * i), sin(1.047f * i))
-                    drawLine(firefly.copy(alpha), z + dir * (.73f * u * progress), z + dir * (u * progress),
-                        .043f * u, StrokeCap.Round)
-                }
-            }
-            BeaconKind.WIND -> beaconSprite(z, u * .372f) {
-                for (i in 0..2) arc(c.copy(alpha), 0f, 0f, 1f, .87f, progress * 221f + i * 120f, 87f, .117f)
-            }
-            BeaconKind.ICE -> beaconSprite(z, u * .31f * progress) {
-                for (i in 0..2) {
-                    val x = cos(1.047f * i)
-                    val y = sin(1.047f * i)
-                    line(Color.White.copy(alpha), x, y, -x, -y, .17f)
-                }
-            }
-            else -> drawCircle(Color.White.copy(alpha), u * progress * .201f, z, style = Stroke(.037f * u))
+    }
+    val sinceHeal = (enemy.age % 40) + sub
+    val cast = if (enemy.kind == BeaconFoe.MENDER && enemy.age >= 40) 1f - beaconEase(sinceHeal / 7f) else 0f
+    if (cast > 0f) drawCircle(Color(0xFF66F8A6).copy(.57f * cast), u * (1.52f - cast * 1.22f), at,
+        style = Stroke(.039f * u))
+    beaconSprite(at, scale) {
+        monster(enemy.kind, enemy.stride(sub), Offset(p.dx, p.dy), dir, force, enemy.rushing, dying, cast)
+        if (enemy.healed > 0) {
+            val y = -.16f - .091f * (8 - enemy.healed + sub)
+            val tint = Color(0xFFADFF94).copy(((enemy.healed - sub) * .38f).coerceIn(0f, 1f))
+            line(tint, .55f, y, .95f, y, .125f)
+            line(tint, .75f, y - .2f, .75f, y + .2f, .125f)
         }
+    }
+    if (age >= BEACON_CONTACT && age < 3.8f) {
+        val t = (age - BEACON_CONTACT) / (3.8f - BEACON_CONTACT)
+        val tangent = Offset(-dir.y, dir.x)
+        val point = center - dir * (r * .725f)
+        for (i in -1..1) {
+            val v = (tangent * i.toFloat() - dir * (if (i == 0) 1f else .264f)) * r
+            drawLine(if (i == 0) Color.White else firefly, point + v * (.08f + .57f * t),
+                point + v * (.482f + .23f * t), r * .133f * (1f - t), StrokeCap.Round)
+        }
+    }
+    if (!alive) {
+        val burst = ((deathAge - 1.36f) / 3.64f).coerceIn(0f, 1f)
+        val size = sin(burst * 3.14159f)
+        if (size > .01f) for (i in 0..4) {
+            val angle = 1.25664f * i + enemy.id
+            val part = center + Offset(cos(angle) * (.51f + .87f * burst),
+                sin(angle) * (.45f + burst) - 1.01f * size + .37f * burst * burst) * r
+            if (i % 2 == 0) beaconSprite(part, r * .174f * size) { star(0f, 0f, 1f) }
+            else drawCircle(Color(0xFFFFF7E6).copy(.78f * size), .154f * r * size, part)
+        }
+        return
+    }
+    if (split < .73f) return
+    val y = maxOf(.083f * u, center.y - r * 1.18f)
+    val hp = enemy.hp.toFloat() / enemy.maxHp
+    val chip = if (age < 4f && wound != null) {
+        hp + (wound.health.toFloat() / enemy.maxHp - hp) * (1f - beaconEase((age - BEACON_CONTACT) / 3.1f))
+    } else hp
+    val fill = when {
+        enemy.healed > 0 -> Color(0xFFAAFF96)
+        enemy.kind == BeaconFoe.CHIEF -> StarGold
+        else -> Color(0xFFFF8666)
+    }
+    drawMeter(Offset(center.x, y), minOf(u, r * 3f), hp, fill, chip)
+}
+
+private fun DrawScope.paintShot(shot: BeaconBeam, grid: BeaconGrid, b: BeaconCombat, age: Float) {
+    val u = grid.u
+    val kind = shot.kind
+    val tint = kind.tint
+    val cell = shot.from.x.toInt() + shot.from.y.toInt() * BEACON_W
+    val tower = b.towers[cell]?.takeIf { it.point == shot.from && it.kind == kind }
+    val cannon = tower != null && (kind == BeaconKind.ARROW || kind == BeaconKind.BOMB)
+    val hub = grid.point(shot.from) - Offset(0f, if (cannon) .103f * .443f else if (tower != null) .062f else 0f) * u
+    val target = shot.victim
+    val center = if (target == null) grid.point(shot.to) else {
+        val pose = target.road.pose(target.drawDistance(0f))
+        val mix = 1f - beaconEase((age - BEACON_CONTACT) / 1.5f)
+        grid.point(shot.to) * (1f - mix) + grid.position(pose) * mix
+    }
+    val span = center - hub
+    val length = span.getDistance()
+    if (length < .01f * u) return
+    val dir = span / length
+    val cross = Offset(-dir.y, dir.x)
+    val start = if (tower != null && cannon) {
+        val direction = grid.angle(tower, b, age)
+        hub + Offset(cos(direction), sin(direction)) * (beaconBarrelLength(beaconRecoil(age), 0f) * .443f * u)
+    } else hub + dir * (if (shot.chain) .18f else .14f) * u
+    val edge = ((target?.kind?.radius ?: .32f) * .716f * u).coerceAtMost(length * .31f)
+    val end = center - dir * edge
+    val time = (age - BEACON_CONTACT) / (BEACON_SHOT_LIFE - BEACON_CONTACT)
+    val t = time.coerceIn(0f, 1f)
+    val flight = ((age + .092f) / (BEACON_CONTACT + .092f)).coerceIn(0f, 1f)
+    val head = start + (end - start) * flight
+    val alpha = 1f - beaconEase(t / .70f)
+    if (alpha > .001f) when (kind) {
+        BeaconKind.FORK -> {
+            var first = start
+            for (i in 1..5) {
+                val s = i * .20f
+                val jitter = if (i == 5) 0f else sin(i * 4.195f + age * 2.64f) * .108f * u * flight
+                val next = start + (head - start) * s + cross * jitter
+                drawLine(tint.copy(alpha), first, next, u * .092f, StrokeCap.Round)
+                drawLine(Color.White.copy(alpha), first, next, u * .037f, StrokeCap.Round)
+                first = next
+            }
+        }
+        BeaconKind.RAY -> {
+            drawLine(tint.copy(alpha * .38f), start, head, u * .206f, StrokeCap.Round)
+            drawLine(tint.copy(alpha), start, head, u * .112f, StrokeCap.Round)
+            drawLine(Color.White.copy(alpha), start, head, u * .049f)
+        }
+        BeaconKind.ARROW -> {
+            val tail = start + (head - start) * beaconEase((age - .14f) / 1.79f)
+            drawLine(SpaceInk.copy(.80f * alpha), tail, head, u * .075f, StrokeCap.Round)
+            drawLine(tint.copy(alpha), tail, head, u * .038f, StrokeCap.Round)
+            for (i in -1..1 step 2) {
+                val fin = head - dir * (.104f * u) + cross * (.059f * i * u)
+                drawLine(tint.copy(alpha), head, fin, u * .043f, StrokeCap.Round)
+            }
+        }
+        BeaconKind.BOMB -> {
+            val arc = head - Offset(0f, .206f * u * sin(flight * 3.14159f))
+            drawCircle(SpaceInk.copy(alpha), .126f * u, arc)
+            drawCircle(tint.copy(alpha), .091f * u, arc)
+            drawCircle(firefly.copy(alpha), .044f * u, arc - dir * (.041f * u))
+        }
+        BeaconKind.WIND -> for (i in -1..1) {
+            val a = start + (head - start) * t + cross * (u * i * .086f)
+            val z = head + cross * (.122f * u * i) - dir * (.12f * u * i * i)
+            drawLine(tint.copy(alpha), a, z, .046f * u, StrokeCap.Round)
+        }
+        BeaconKind.ICE -> {
+            val tail = start + (head - start) * beaconEase(age / 2.56f)
+            drawLine(tint.copy(alpha), tail, head, .09f * u, StrokeCap.Round)
+            drawLine(Color.White.copy(alpha), tail, head, .036f * u, StrokeCap.Round)
+            beaconSprite(head, .129f * u * alpha) { star(0f, 0f, 1f, Color.White) }
+        }
+    }
+    if (time < 0f) return
+    val fade = 1f - t
+    when (kind) {
+        BeaconKind.BOMB -> {
+            val expansion = 1f - fade * fade
+            drawCircle(tint.copy(fade * .29f), u * expansion, center)
+            drawCircle(tint.copy(fade), u * expansion, center, style = Stroke(.043f * u))
+            for (i in 0..7) {
+                val d = Offset(cos(.7854f * i), sin(.7854f * i))
+                drawLine(firefly.copy(fade), center + d * (.69f * u * expansion), center + d * (u * expansion),
+                    .064f * u, StrokeCap.Round)
+            }
+        }
+        BeaconKind.WIND -> beaconSprite(center, u * (.37f + t * .17f)) {
+            for (i in 0..2) arc(tint.copy(fade), 0f, 0f, 1f, .84f, t * 231f + i * 120f, 86f, .117f)
+        }
+        BeaconKind.ICE -> for (i in 0..5) {
+            val shard = Offset(cos(1.0472f * i), sin(1.0472f * i)) * u
+            drawLine(Color.White.copy(fade), center + shard * (.15f + .21f * t),
+                center + shard * (.16f + .38f * t), .047f * u, StrokeCap.Round)
+        }
+        else -> drawCircle(Color.White.copy(fade), u * t * .188f, end, style = Stroke(.031f * u))
     }
 }
 
@@ -455,8 +583,7 @@ internal fun BeaconField(g: BeaconGame, controls: OrbitControls, modifier: Modif
             Canvas(Modifier.fillMaxSize().graphicsLayer()) { paintSites(sites, lit, card != null) }
             Canvas(Modifier.fillMaxSize()) {
                 // A mutable board is updated in the ViewModel. Subscribe to its frame in the draw phase.
-                @Suppress("UNUSED_VARIABLE") val current = frame.value
-                paintPieces(g, assembly)
+                paintPieces(g, assembly, frame.value)
             }
             for (i in 0 until BEACON_SIZE) {
                 val tower = g.battle.towers[i]

@@ -31,6 +31,8 @@ internal interface OrbitGame {
     fun earn()
     /** Simulation uses fixed steps of 50 ms. Skip entirely for idle/turn-based play. */
     val running: Boolean get() = false
+    /** Opening a guide or a sale confirmation freezes an existing action in place. */
+    val holdingFrame: Boolean get() = false
     /** Changes on an actual impact. Audio observes a delta, never a restored value. */
     val impactCount: Int get() = 0
     fun advance() {}
@@ -63,5 +65,28 @@ internal class OrbitControls(
     val audio: AudioDirector,
     val change: (() -> Unit) -> Unit,
     val ask: () -> Unit,
-    val paused: Boolean
+    val paused: Boolean,
+    // Read these in the drawing pass. They never advance a rule or enter a checkpoint.
+    val frameFraction: () -> Float = { 0f },
+    val finishTicks: () -> Float = { 0f }
 )
+
+/** A fixed 20 Hz simulation with a separate drawing phase. No wall clock during pause. */
+internal class OrbitFrameClock {
+    private var remainder = 0L
+    val fraction: Float get() = (remainder.toFloat() / STEP_NS).coerceAtMost(Math.nextDown(1f))
+
+    fun advance(elapsedNanos: Long): Int {
+        remainder += elapsedNanos.coerceIn(0L, 4 * STEP_NS)
+        val count = (remainder / STEP_NS).toInt()
+        remainder %= STEP_NS
+        return count
+    }
+
+    fun clear() { remainder = 0L }
+
+    companion object {
+        const val STEP_NS = 50_000_000L
+        const val FINISH_TICKS = 6f
+    }
+}

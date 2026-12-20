@@ -1,6 +1,8 @@
 package com.game.maths
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -20,11 +22,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
@@ -66,36 +73,69 @@ private data class EstateSnapshot(
 private fun EstateGame.snapshot() = EstateSnapshot(phase, active, current.position,
     players.map { it.cash }, lots.map { it.owner to it.level })
 
-/** Local to this board. Only play changes that actually happened on screen,
- * never restored transactions. All values read by the canvases are visual. */
-private class EstateMotion(var last: EstateSnapshot) {
-    val progress = Animatable(1f)
-    var opening by mutableStateOf(-1)
-    var payee = -1
-    var dealing = false
+/** A pass bonus can still be flying to the ledger when an offer appears.
+ * Keep its clock independent of changes which do not touch the balances. */
+private class EstatePayment(before: EstateSnapshot, now: EstateSnapshot) {
+    private val valid = before.player == now.player && before.money.size == now.money.size &&
+        (now.phase == WALK || now.phase == REVIEW || now.phase == OFFER)
+    val site = now.position
+    val payee = if (!valid) -1 else
+        now.money.indices.firstOrNull { it != now.player && now.money[it] > before.money[it] }
+            ?: now.player.takeIf { now.money[it] > before.money[it] } ?: -1
+    val purchase = valid && now.deeds[site] != before.deeds[site] && now.money[now.player] < before.money[now.player]
+    val progress = Animatable(if (payee >= 0 || purchase) 0f else 1f)
+}
+
+/** A restored snapshot has no transition and cannot replay a deal or purchase. */
+private class EstateMotion(before: EstateSnapshot, now: EstateSnapshot, val payment: EstatePayment) {
+    private val sameSeat = before.player == now.player && before != now
+    val dealing = sameSeat && now.phase == CHOOSE && before.phase == WAIT
+    val landed = sameSeat && before.phase == WALK && (now.phase == OFFER || now.phase == REVIEW)
+    val opening = now.position.takeIf { sameSeat && now.deeds[it] != before.deeds[it] } ?: -1
+    val duration = when {
+        dealing -> 410
+        opening >= 0 -> 730
+        landed -> 450
+        else -> 0
+    }
+    val progress = Animatable(if (duration == 0) 1f else 0f)
+}
+
+private class EstatePrevious(var value: EstateSnapshot)
+
+@Composable
+private fun runEstateEffect(progress: Animatable<Float, AnimationVector1D>, ms: Int, paused: Boolean) {
+    LaunchedEffect(progress, paused) {
+        if (!paused && progress.value < 1f) {
+            val left = (ms * (1f - progress.value)).toInt().coerceAtLeast(1)
+            progress.animateTo(1f, tween(left, easing = LinearEasing))
+        }
+    }
 }
 
 @Composable
 private fun rememberEstateMotion(g: EstateGame, controls: OrbitControls): EstateMotion {
     val now = g.snapshot()
-    val fx = remember(g) { EstateMotion(now) }
-    LaunchedEffect(fx, now, controls.paused) {
-        if (controls.paused) return@LaunchedEffect
-        val before = fx.last
-        fx.last = now
-        if (now == before || now.player != before.player || now.phase !in listOf(CHOOSE, OFFER, REVIEW)) {
-            if (fx.progress.value < 1f) fx.progress.snapTo(1f)
-            return@LaunchedEffect
-        }
-        fx.dealing = now.phase == CHOOSE && before.phase == WAIT
-        fx.opening = now.position.takeIf { now.deeds[it] != before.deeds[it] } ?: -1
-        fx.payee = now.money.indices.firstOrNull { now.money[it] > before.money[it] } ?: -1
-        if (fx.dealing || fx.opening >= 0 || fx.payee >= 0) {
-            fx.progress.snapTo(0f)
-            fx.progress.animateTo(1f, tween(if (fx.dealing) 380 else 720))
-        } else fx.progress.snapTo(1f)
-    }
+    val previous = remember(g) { EstatePrevious(now) }
+    val payment = remember(g, now.player, now.money) { EstatePayment(previous.value, now) }
+    val fx = remember(g, now.phase, now.player, now.money, now.deeds) { EstateMotion(previous.value, now, payment) }
+    SideEffect { previous.value = now }
+    val paused = controls.paused || g.inspection != null
+    runEstateEffect(fx.progress, fx.duration, paused)
+    runEstateEffect(payment.progress, 690, paused)
     return fx
+}
+
+/** All four possible account targets in the same coordinate system as the pawns.
+ * Using placements keeps money transfers accurate in split screens and scrolled boards. */
+private class EstateAccounts {
+    var board: LayoutCoordinates? = null
+    val faces = arrayOfNulls<LayoutCoordinates>(4)
+    fun at(player: Int): Offset? {
+        val root = board?.takeIf { it.isAttached } ?: return null
+        val face = faces.getOrNull(player)?.takeIf { it.isAttached } ?: return null
+        return root.localPositionOf(face, Offset(face.size.width * .50f, face.size.height * .50f))
+    }
 }
 
 private val LocalEstateWide = staticCompositionLocalOf { false }
@@ -191,12 +231,23 @@ private fun EstateTable(g: EstateGame, controls: OrbitControls, motion: EstateMo
         val dx = w / ESTATE_COLS
         val dy = h / ESTATE_ROWS
         val amount = if (g.phase == WALK) g.remaining else if (g.phase == CHOOSE || g.phase == THINK) g.move.steps else 0
+        val positions = g.players.map { it.position }
+        val remaining = if (g.phase == WALK) g.remaining else 0
+        val completed = if (remaining > 0) g.move.steps - remaining else 0
+        val travel = remember(g, positions, g.active, completed, remaining, g.timer) {
+            EstateTravel(positions, g.active, completed, remaining, g.timer, g.travelTicks)
+        }
+        val accounts = remember(g) { EstateAccounts() }
         Box(Modifier.horizontalScroll(rememberScrollState(), enabled = w > maxWidth)
             .verticalScroll(rememberScrollState(), enabled = h > maxHeight).size(w, h)) {
-            EstateLedgerHeader(g, controls, Modifier.offset(dx, dy).size(dx * (ESTATE_COLS - 2), dy * (ESTATE_ROWS - 2)))
+            EstateLedgerHeader(g, controls, accounts,
+                Modifier.offset(dx, dy).size(dx * (ESTATE_COLS - 2), dy * (ESTATE_ROWS - 2)))
             for ((index, cell) in estateRing.withIndex()) {
                 val distance = (index - g.current.position + ESTATE_STOPS) % ESTATE_STOPS
-                val step = if (distance in 1..amount) distance else 0
+                // The stamped route keeps the original numbers as we pass each
+                // stop. Only the receipt counts down the remaining steps.
+                val step = if (distance in 1..amount) completed + distance else 0
+                val target = step > 0 && distance == amount
                 val quote = g.quote(index)
                 val shortName = when {
                     quote.owner >= 0 -> "${g.name(quote.owner).replace(" ", "")}·${quote.level}星"
@@ -205,22 +256,25 @@ private fun EstateTable(g: EstateGame, controls: OrbitControls, motion: EstateMo
                 }
                 val detail = when {
                     g.phase == REVIEW && index == g.current.position -> g.details(index)
-                    g.phase == CHOOSE && step > 0 && step == amount -> g.preview().preview
+                    g.phase == CHOOSE && target -> g.preview().preview
                     quote.owner >= 0 -> "${g.name(quote.owner)}的 ${quote.level} 星店，租金 ${quote.rent} 元"
                     else -> quote.message.removePrefix(quote.tile.title).trimStart(' ', '·')
                 }
                 val present = g.players.indices.filter { g.players[it].position == index }.joinToString("、") { g.name(it) }
                 val description = listOf(quote.tile.title, detail, if (present.isEmpty()) "" else "$present 在这里",
-                    if (step > 0) "前进 $step 步" else "").filter { it.isNotEmpty() }.joinToString("，")
-                EstateSquare(quote.tile, shortName, description, quote.owner, step, step > 0 && step == amount,
-                    g.hot == quote.tile, g.inspection == index, g.canInspect, dy, index, motion,
+                    if (step > 0) "前进 $distance 步" else "").filter { it.isNotEmpty() }.joinToString("，")
+                EstateSquare(quote.tile, shortName, description, quote.owner, step, target,
+                    g.hot == quote.tile, g.inspection == index, g.canInspect, dy, index, motion, travel, controls,
                     Modifier.offset(dx * cell.x, dy * cell.y).size(dx, dy)) {
                     controls.change { g.inspect(index) }
                 }
             }
-            val positions = g.players.map { it.position }
-            val moving = if (g.phase == WALK) 1f - g.timer.toFloat() / g.travelTicks else 0f
-            EstatePawns(positions, g.active, g.phase == WALK, moving, motion)
+            val leaders = when {
+                g.phase != FINISH || g.result == OrbitResult.LOST -> emptyList()
+                g.family -> g.leaders()
+                else -> listOf(0)
+            }
+            EstatePawns(travel, controls, motion, accounts, leaders)
         }
     }
 }
@@ -229,7 +283,8 @@ private fun EstateTable(g: EstateGame, controls: OrbitControls, motion: EstateMo
 private fun EstateSquare(
     tile: EstateTile, name: String, description: String, owner: Int, step: Int,
     target: Boolean, hot: Boolean, inspecting: Boolean, canInspect: Boolean, height: Dp,
-    index: Int, motion: EstateMotion, modifier: Modifier, onInspect: () -> Unit
+    index: Int, motion: EstateMotion, travel: EstateTravel, controls: OrbitControls,
+    modifier: Modifier, onInspect: () -> Unit
 ) {
     val shape = RoundedCornerShape(8.dp)
     val floor = when {
@@ -277,7 +332,12 @@ private fun EstateSquare(
         }
         Canvas(Modifier.fillMaxSize().padding(top = cap, bottom = textHeight)) {
             val opening = if (motion.opening == index) motion.progress.value else 1f
-            estateSprite(center, size.minDimension * .47f) { icon(tile, opening) }
+            val t = if (travel.movesShop(index)) travel.fraction(controls.frameFraction()) else 0f
+            val shift = travel.shopShift(index, t)
+            val unit = minOf(size.width, height.toPx())
+            val r = minOf(size.minDimension * .47f, unit * (.45f - shift * .20f))
+            val point = center - Offset(.20f * unit * shift, 0f)
+            estateSprite(point, r) { icon(tile, opening) }
         }
         EstateFit(name, estateInk, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(textHeight)
             .padding(horizontal = 1.dp).clearAndSetSemantics { }, if (wide) 19 else 13)
@@ -288,45 +348,75 @@ private fun EstateSquare(
 }
 
 @Composable
-private fun EstatePawns(positions: List<Int>, active: Int, walking: Boolean, moving: Float, motion: EstateMotion) {
-    Canvas(Modifier.fillMaxSize()) {
+private fun EstatePawns(
+    travel: EstateTravel, controls: OrbitControls, motion: EstateMotion,
+    accounts: EstateAccounts, leaders: List<Int>
+) {
+    val active = travel.active
+    val positions = travel.positions
+    Canvas(Modifier.fillMaxSize().onPlaced { accounts.board = it }) {
         val dx = size.width / ESTATE_COLS
         val dy = size.height / ESTATE_ROWS
         val u = minOf(dx, dy)
-        fun centerAt(i: Int) = estateRing[i].let { Offset((it.x + .50f) * dx, (it.y + .37f) * dy) }
+        val time = motion.progress.value
+        val t = if (travel.walking) travel.fraction(controls.frameFraction()) else 0f
+        val celebration = if (leaders.isNotEmpty()) sin(controls.finishTicks() * .523599f).coerceAtLeast(0f) else 0f
+        val puff = when {
+            travel.walking && travel.completed > 0 -> estateEase(t, 0f, .72f)
+            motion.landed -> estateEase(time, 0f, .49f)
+            else -> 1f
+        }
+        if (puff < 1f) {
+            val mark = travel.place(active, dx, dy, 0f)
+            val foot = mark.offset + Offset(0f, .72f * mark.radius)
+            val radius = mark.radius * (.69f + .63f * puff)
+            drawOval(estateCream.copy(1f - puff), foot - Offset(radius, .245f * radius),
+                Size(2f * radius, .49f * radius), style = Stroke(.031f * u))
+            for (i in -1..1 step 2) {
+                drawCircle(StarGold.copy(1f - puff), .046f * u,
+                    foot + Offset(i * radius, -u * (.08f + .15f * puff)))
+            }
+        }
+        val still = EstatePace()
         for (order in 1..positions.size) {
             val p = (order + active) % positions.size
-            val index = positions[p]
-            val others = positions.indices.filter { positions[it] == index }
-            val slot = others.indexOf(p)
-            var point = centerAt(index)
-            if (others.size >= 2) point += Offset((if (slot % 2 == 0) -.214f else .214f) * u,
-                if (others.size <= 2) 0f else (if (slot < 2) -.157f else .157f) * u)
-            val r = when (others.size) { 1 -> .31f; 2 -> .236f; else -> .179f } * u
-            if (p == active && moving > 0f) {
-                point += (centerAt((index + 1) % ESTATE_STOPS) - point) * moving
-                val hop = minOf(sin(moving * 3.141593f) * u * .18f, (point.y - 1.10f * r).coerceAtLeast(0f))
-                point -= Offset(0f, hop)
+            val place = travel.place(p, dx, dy, t)
+            val r = place.radius
+            val pose = when {
+                p in leaders -> EstatePace(wave = celebration)
+                p != active -> still
+                travel.walking -> travel.pace(t)
+                motion.landed && time < 1f -> travel.landing(time)
+                motion.opening >= 0 && time < 1f -> EstatePace(wave = sin(time * 3.14159f))
+                else -> still
             }
-            val stride = if (p == active) sin(moving * 3.14159f) * (if (index % 2 == 0) 1f else -1f) else 0f
-            estateSprite(point, r) { pawn(p, p == active, stride, walking && p == active) }
+            val hop = minOf(pose.airborne * .146f * u, (place.offset.y - 1.18f * r).coerceAtLeast(0f))
+            estateSprite(place.offset, r) { plinth(p == active, pose.airborne) }
+            val point = place.offset - Offset(0f, hop)
+            estateSprite(point, r) { pawn(p, p == active, pose, onBase = false) }
+            if (p in leaders && celebration > .01f) {
+                for (i in -1..1 step 2) {
+                    val sparkle = point + Offset(i * .84f, -.42f - .27f * celebration) * r
+                    estateSprite(sparkle, r * .25f * celebration) { coin(0f, 0f, 1f) }
+                }
+            }
         }
-        val time = motion.progress.value
-        val payee = motion.payee
-        if (time < 1f && !motion.dealing && payee in positions.indices) {
-            // Coins arc from the property to the new balance. The actual amounts
-            // were settled by the engine before this receipt appeared.
-            val a = centerAt(positions[active])
-            val b = Offset(dx * (1.58f + (payee % 2) * 2.5f), dy * (2.14f + (payee / 2) * .36f))
+        val payment = motion.payment
+        val paid = payment.progress.value
+        if (paid < 1f && (payment.payee >= 0 || payment.purchase)) {
+            val site = EstateTravel.center(payment.site, dx, dy) - Offset(u * .167f, 0f)
+            val a = if (payment.purchase) accounts.at(active) ?: return@Canvas else site
+            val b = if (payment.payee >= 0) accounts.at(payment.payee) ?: return@Canvas else site
             for (i in 0..2) {
-                val t = ((time - .092f * i) * 1.24f).coerceIn(0f, 1f)
-                if (t <= 0f || t >= 1f) continue
-                val arc = sin(t * 3.14159f)
-                val at = a + (b - a) * t - Offset(0f, u * arc * .62f)
-                val r = u * .14f * arc
-                estateSprite(at, r) {
-                    val face = abs(cos(t * 9.425f))
-                    if (face < .42f) oval(gold, 0f, 0f, .34f, 1f, .1f) else coin(0f, 0f, 1f)
+                val progress = ((paid - .095f * i) * 1.24f).coerceIn(0f, 1f)
+                if (progress <= 0f || progress >= 1f) continue
+                val arc = sin(progress * 3.14159f)
+                val point = a + (b - a) * progress
+                val lift = minOf(.57f * u * arc, (point.y - .16f * u).coerceAtLeast(0f))
+                val r = u * .142f * sin(3.14159f * progress).coerceAtLeast(0f)
+                estateSprite(point - Offset(0f, lift), r) {
+                    val face = .27f + .73f * abs(cos(progress * 9.425f))
+                    scope.withTransform({ scale(face, 1f, Offset.Zero) }) { coin(0f, 0f, 1f) }
                 }
             }
         }
@@ -334,7 +424,9 @@ private fun EstatePawns(positions: List<Int>, active: Int, walking: Boolean, mov
 }
 
 @Composable
-private fun EstateLedgerHeader(g: EstateGame, controls: OrbitControls, modifier: Modifier) {
+private fun EstateLedgerHeader(
+    g: EstateGame, controls: OrbitControls, accounts: EstateAccounts, modifier: Modifier
+) {
     val count = g.players.size
     val region = g.region
     BoxWithConstraints(modifier.padding(2.dp).clip(RoundedCornerShape(12.dp))
@@ -386,7 +478,8 @@ private fun EstateLedgerHeader(g: EstateGame, controls: OrbitControls, modifier:
                                 .border(if (p == g.active) 2.dp else 1.dp, estateNames[p], RoundedCornerShape(8.dp))
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Canvas(Modifier.size(if (wide) 46.dp else if (cramped) 19.dp else 27.dp)) {
+                                Canvas(Modifier.size(if (wide) 46.dp else if (cramped) 19.dp else 27.dp)
+                                    .onPlaced { accounts.faces[p] = it }) {
                                     estateSprite(center, size.minDimension * .46f) { pawn(p, p == g.active) }
                                 }
                                 Column(Modifier.weight(1f)) {
@@ -464,7 +557,7 @@ private fun EstatePanel(g: EstateGame, controls: OrbitControls, motion: EstateMo
                         }
                         CHOOSE -> EstatePlay(g, controls, motion)
                         THINK, WALK -> {
-                            EstateLine("${if (g.human) "出发" else "电脑选卡"} · ${g.move.expression}", estateAccent)
+                            EstateTicket(g, controls)
                             if (phase == THINK) EstateLine(g.preview().preview)
                             else {
                                 EstateLine("前方 · ${g.tiles[(person.position + g.remaining) % ESTATE_STOPS].title}，还剩 ${g.remaining} 步")
@@ -597,45 +690,141 @@ private fun EstateHoldings(g: EstateGame, controls: OrbitControls) {
 }
 
 @Composable
+private fun EstatePrint(n: Int, chosen: Boolean, modifier: Modifier, turn: () -> Float = { 1f }) {
+    val wide = LocalEstateWide.current
+    val shape = RoundedCornerShape(8.dp)
+    val color = if (chosen) estateAccent else estateMint
+    Box(modifier.clip(shape).drawWithContent {
+        if (turn() < .50f) {
+            drawRect(estateMint)
+            val u = size.minDimension
+            val pad = .062f * u
+            drawRoundRect(StarGold, Offset(pad, pad), Size(size.width - 2 * pad, size.height - 2 * pad),
+                androidx.compose.ui.geometry.CornerRadius(.09f * u), style = Stroke(.033f * u))
+            estateSprite(center, .276f * u) { coin(0f, 0f, 1f) }
+            for (i in -1..1 step 2) drawCircle(estateCream, .042f * u,
+                center + Offset(i * size.width * .34f, 0f))
+        } else drawContent()
+    }.background(if (chosen) StarGold else Color(0xFFFFFDF4))
+        .border(if (chosen) 2.5.dp else 1.5.dp, color, shape)
+        .drawBehind {
+            val u = size.minDimension
+            repeat(2) { i ->
+                val x = size.width * (.155f + i * .69f)
+                repeat(5) { j ->
+                    drawCircle(color.copy(.60f), .023f * u, Offset(x, size.height * (.30f + j * .10f)))
+                }
+            }
+            drawCircle(estateCream, .081f * u, Offset(0f, center.y))
+            drawCircle(estateCream, .081f * u, Offset(size.width, center.y))
+        }, contentAlignment = Alignment.Center) {
+        EstateLabels(1.25f) {
+            Text("$n", fontWeight = FontWeight.Black, fontSize = if (wide) 34.sp else 24.sp,
+                color = if (chosen) estateInk else estateMint, modifier = Modifier.clearAndSetSemantics { })
+            if (chosen) Text("✓", Modifier.align(Alignment.TopEnd).padding(end = 5.dp).clearAndSetSemantics { },
+                color = estateInk, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+        }
+    }
+}
+
+/** The same printed tickets leave their slots, collect into the selected equation
+ * and travel above the stops. The non-interactive ticket never replaces a button. */
+@Composable
+private fun EstateTicket(g: EstateGame, controls: OrbitControls) {
+    val move = g.move
+    val pair = move.second != 0
+    val lead = if (move.minus) maxOf(move.first, move.second) else move.first
+    val human = g.human
+    val walking = g.phase == WALK
+    val done = if (walking) move.steps - g.remaining else 0
+    val timer = g.timer
+    val ticks = g.travelTicks
+    val wide = LocalEstateWide.current
+    val caption = (if (human) "出发 · " else "电脑选卡 · ") + move.expression
+    fun travel() = if (walking) done + estateFraction(timer, ticks, controls.frameFraction()) else 0f
+    fun gather() = if (human && done == 0) estateEase(travel(), 0f, .86f) else 1f
+    BoxWithConstraints(Modifier.fillMaxWidth().height(if (wide) 78.dp else 48.dp)
+        .clearAndSetSemantics { contentDescription = caption }) {
+        val card = (maxWidth - 10.dp) / 3
+        val gap = 5.dp
+        val width = maxWidth
+        val height = maxHeight
+        for ((order, n) in g.hand.withIndex()) {
+            val picked = n == move.first || n == move.second
+            val x = (card + gap) * order
+            val target = when {
+                !pair -> .30f
+                n == lead -> .124f
+                else -> .437f
+            }
+            val delta = width * target - x - card * .5f
+            if (picked || human && done == 0) {
+                EstatePrint(n, picked, Modifier.offset(x).width(card).fillMaxHeight().graphicsLayer {
+                    val t = gather()
+                    val scale = 1f - t * (if (picked) .42f else .76f)
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = if (picked) 1f else 1f - t
+                    translationX = if (picked) delta.toPx() * t else 0f
+                    translationY = height.toPx() * (if (picked) -.11f else .30f) * t
+                })
+            }
+        }
+        if (pair) EstateFit(if (move.minus) "−" else "+", estateInk,
+            Modifier.offset(width * .22f).width(width * .12f).height(height * .77f)
+                .graphicsLayer { alpha = gather() }, if (wide) 24 else 18)
+        val total = if (pair) "= ${move.steps} 步" else "步"
+        EstateFit(total, estateAccent, Modifier.offset(width * (if (pair) .54f else .407f))
+            .width(width * .445f).height(height * .77f).graphicsLayer { alpha = gather() },
+            if (wide) 24 else 18, if (pair) TextAlign.Center else TextAlign.Start)
+        Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth(.94f).fillMaxHeight(.2f)) {
+            val alpha = gather()
+            val r = minOf(size.width / (move.steps + 1f) * .23f, size.height * .32f)
+            val step = (size.width - 2f * r) / move.steps.coerceAtLeast(1)
+            val start = Offset(r, center.y)
+            val current = start + Offset(step * travel(), 0f)
+            drawLine(estateMint.copy(alpha * .52f), start, Offset(size.width - r, center.y), r * .78f)
+            drawLine(estateMint.copy(alpha), start, current, r * 1.1f)
+            for (i in 0..move.steps) drawCircle(estateMint.copy(alpha), r * .73f, start + Offset(i * step, 0f))
+            drawCircle(estateWine.copy(alpha), r * 1.48f, current)
+            drawCircle(StarGold.copy(alpha), r, current)
+        }
+    }
+}
+
+private class EstateSelection(var chosen: Boolean)
+
+@Composable
 private fun EstatePlay(g: EstateGame, controls: OrbitControls, motion: EstateMotion) {
     val move = g.move
     val wide = LocalEstateWide.current
+    val seen = remember(motion) { EstateSelection(move.first != 0) }
+    if (move.first != 0) SideEffect { seen.chosen = true }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        for (n in g.hand) {
+        for ((order, n) in g.hand.withIndex()) {
             val chosen = n == move.first || n == move.second
-            val shape = RoundedCornerShape(8.dp)
-            val order = g.hand.indexOf(n)
-            // Flip only the printed card. Its entire slot stays a stationary hit target.
-            Box(Modifier.weight(1f).heightIn(min = if (wide) 78.dp else 48.dp).clip(shape)
+            val was = remember(n) { EstateSelection(chosen) }
+            val press = remember(n, chosen) { Animatable(if (chosen != was.chosen) 0f else 1f) }
+            SideEffect { was.chosen = chosen }
+            runEstateEffect(press, 175, controls.paused)
+            fun turn(): Float = if (!motion.dealing || seen.chosen || move.first != 0) 1f
+                else estateEase(motion.progress.value, .074f * order, .76f + .074f * order)
+            // Only the printed face turns. Even the narrowest frame has the full
+            // stationary hit area. A quick selection exposes the whole hand at once.
+            Box(Modifier.weight(1f).heightIn(min = if (wide) 78.dp else 48.dp)
                 .semantics { contentDescription = "$n 步卡"; selected = chosen }
                 .clickable(role = Role.Checkbox) { controls.change { g.select(n) } },
                 contentAlignment = Alignment.Center) {
-                Box(Modifier.matchParentSize().graphicsLayer {
-                    val progress = motion.progress.value
-                    val t = if (motion.dealing) ((progress - order * .1f) * 1.25f).coerceIn(0f, 1f) else 1f
-                    rotationY = (1f - t) * 82f
-                    rotationZ = (1f - t) * (order - 1) * 6f
-                }.clip(shape).background(if (chosen) StarGold else Color(0xFFFFFDF4))
-                    .border(if (chosen) 2.5.dp else 1.5.dp, if (chosen) estateAccent else estateMint, shape)
-                    .drawBehind {
-                        val color = if (chosen) estateAccent else estateMint
-                        val u = size.minDimension
-                        repeat(2) { i ->
-                            val x = size.width * (.155f + i * .69f)
-                            repeat(5) { j ->
-                                drawCircle(color.copy(.60f), .023f * u, Offset(x, size.height * (.30f + j * .10f)))
-                            }
-                        }
-                        drawCircle(estateCream, .081f * u, Offset(0f, center.y))
-                        drawCircle(estateCream, .081f * u, Offset(size.width, center.y))
-                    }, contentAlignment = Alignment.Center) {
-                    EstateLabels(1.25f) {
-                        Text("$n", fontWeight = FontWeight.Black, fontSize = if (wide) 34.sp else 24.sp,
-                            color = if (chosen) estateInk else estateMint, modifier = Modifier.clearAndSetSemantics { })
-                        if (chosen) Text("✓", Modifier.align(Alignment.TopEnd).padding(end = 5.dp).clearAndSetSemantics { },
-                            color = estateInk, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-                    }
-                }
+                EstatePrint(n, chosen, Modifier.matchParentSize().graphicsLayer {
+                    val t = turn()
+                    val push = sin(press.value * 3.141593f)
+                    cameraDistance = 14f * density
+                    rotationY = if (t < .5f) 176f * t else 176f * (t - 1f)
+                    rotationZ = (1f - t) * (order - 1) * 7f + (order - 1) * push * 3.8f
+                    scaleX = 1f - .075f * push
+                    scaleY = 1f - .128f * push
+                    translationY = -size.height * (.046f * push + .078f * sin(3.141593f * t))
+                }, ::turn)
             }
         }
     }

@@ -35,6 +35,7 @@ internal class BeaconGame(
         private set
     override val impactCount get() = battle.impacts
     override val running get() = editable && battle.moving
+    override val holdingFrame get() = battle.moving && (guide || sale)
     override val reward get() = if (editable && answers < maxAnswers) "答题 +4 晶石" else null
     override val idleLabel get() = when {
         guide -> "图鉴中"
@@ -215,8 +216,11 @@ internal class BeaconGame(
                 battle.lives < lives -> cues.emit(GameCue.LAMP)
                 battle.cleared > cleared -> cues.emit(GameCue.CLEAR)
                 battle.impacts != hits -> cues.emit(when (battle.beams.lastOrNull()?.kind) {
-                    BeaconKind.ICE, BeaconKind.RAY -> GameCue.ICE
-                    BeaconKind.BOMB, BeaconKind.FORK -> GameCue.BURST
+                    BeaconKind.ICE -> GameCue.ICE
+                    BeaconKind.RAY -> GameCue.PRISM
+                    BeaconKind.BOMB -> GameCue.BURST
+                    BeaconKind.FORK -> GameCue.ARC
+                    BeaconKind.WIND -> GameCue.GUST
                     else -> GameCue.BOLT
                 })
             }

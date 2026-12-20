@@ -137,7 +137,8 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
         val outer = if (maxHeight < minPane || stacked) Modifier.verticalScroll(rememberScrollState()) else Modifier
         val arena: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                ChessLabel(game.hint, if (game.running || game.choosing) StarGold else paper,
+                val closing = game.result != OrbitResult.PLAYING
+                ChessLabel(if (closing) game.summary else game.hint, if (closing || game.running || game.choosing) StarGold else paper,
                     Modifier.fillMaxWidth().height(message).wrapContentHeight(), 15, 2, true,
                     compact = 14, secondary = !game.running && !game.choosing)
                 ChessArena(game, controls, Modifier.weight(1f).fillMaxWidth(), showBook || sellSlot >= 0) { open(it) }
@@ -148,7 +149,7 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
         val store: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 ChessLabel(when {
-                    game.running -> "战报"
+                    game.visibleFight != null -> "战报"
                     game.choosing -> "选择装备"
                     else -> "动物商店"
                 }, paper, Modifier.fillMaxWidth().height(message).drawBehind {
@@ -160,7 +161,7 @@ private fun ChessBoard(game: ChessGame, controls: OrbitControls) {
                     }
                 }.wrapContentHeight(), 15, centered = true, compact = 14)
                 when {
-                    game.running -> ChessReport(game, game.ticks, Modifier.weight(1f))
+                    game.visibleFight != null -> ChessReport(game, controls, Modifier.weight(1f))
                     game.choosing -> ChessRewards(game, controls, storeAction, Modifier.weight(1f))
                     else -> ChessShop(game, controls, storeAction, Modifier.weight(1f))
                 }
@@ -210,16 +211,16 @@ private fun ChessBar(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         val friend = game.focused
         val purchase = game.selected
-        val battle = game.fight
+        val battle = game.visibleFight
         when {
             battle != null -> {
-                val beat = game.ticks / ChessFight.TICKS
-                val health = if (game.ticks % ChessFight.TICKS < ChessFight.IMPACT)
+                val beat = game.visibleTicks / ChessFight.TICKS
+                val health = if (game.visibleTicks % ChessFight.TICKS < ChessFight.IMPACT)
                     battle.rounds[beat].before else battle.rounds[beat].after
                 ChessLabel("我方 ${health.take(6).count { it > 0 }} 只", mintInlay, Modifier.weight(1f), centered = true)
                 ChessLabel("对手 ${health.drop(6).count { it > 0 }} 只", Color(0xFFFFBB94),
                     Modifier.weight(1f), centered = true)
-                BoardButton(if (game.fast) "恢复原速" else "两倍速", primary = false) {
+                if (game.running) BoardButton(if (game.fast) "恢复原速" else "两倍速", primary = false) {
                     if (rightAction.allow()) controls.change { game.toggleSpeed() }
                 }
             }
@@ -269,6 +270,10 @@ private fun ChessBar(
 @Composable
 private fun ChessShop(game: ChessGame, controls: OrbitControls, button: ChessButtonGuard, modifier: Modifier) {
     val shelves = game.shelves
+    val prior = remember(game) { ChessPrevious(shelves) }
+    val changed = remember(shelves) { shelves.indices.filter { shelves[it] != prior.value[it] } }
+    SideEffect { prior.value = shelves }
+    val reveal = chessProgress(shelves, if (changed.isEmpty()) 0 else 350, controls.paused)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         shelves.forEachIndexed { index, beast ->
             val active = game.stock == index
@@ -295,7 +300,9 @@ private fun ChessShop(game: ChessGame, controls: OrbitControls, button: ChessBut
                     Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(if (stats) 9.dp else 4.dp)) {
                         Canvas(Modifier.fillMaxWidth(if (stats) .36f else .30f).fillMaxHeight(.94f)) {
-                            drawChessStock(beast, active, canPay)
+                            val phase = if (index !in changed) 1f else
+                                ((reveal.value - index * .08f) / .84f).coerceIn(0f, 1f)
+                            drawChessStock(beast, active, canPay, phase)
                         }
                         Column(Modifier.weight(1f)) {
                             ChessLabel("${beast.label} ${beast.cost}金币", tone,
@@ -370,21 +377,25 @@ private fun ChessRewards(game: ChessGame, controls: OrbitControls, button: Chess
 }
 
 @Composable
-private fun ChessReport(game: ChessGame, ticks: Int, modifier: Modifier) {
-    val fight = game.fight ?: return
+private fun ChessReport(game: ChessGame, controls: OrbitControls, modifier: Modifier) {
+    val fight = game.visibleFight ?: return
+    val ticks = game.visibleTicks
+    val fast = game.fast
+    val closing = game.result != OrbitResult.PLAYING
     val beat = fight.rounds[ticks / ChessFight.TICKS]
+    val exchange = remember(beat) { ChessExchange(fight, beat) }
+    fun frame() = if (closing) ChessFight.TICKS.toFloat() else chessFrame(ticks, fast, controls.frameFraction())
     val dealt = beat.strikes.filterNot { it.healing }.filter { it.from < 6 }.sumOf { it.amount }
     val taken = beat.strikes.filterNot { it.healing }.filter { it.from >= 6 }.sumOf { it.amount }
     val hit = ticks % ChessFight.TICKS >= ChessFight.IMPACT
-    val boss = game.activeBoss
-    val progress = (ticks % ChessFight.TICKS).toFloat() / ChessFight.IMPACT
-    val attack = if (hit) 0f else kotlin.math.sin(progress * progress * kotlin.math.PI).toFloat()
+    val chief = (6..11).firstOrNull { beat.before[it] > 0 && fight.pieces[it]?.beast?.royal == true }
     Column(modifier.fillMaxWidth().shelf(dark = true).padding(9.dp),
         verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
         ChessLabel("${game.ground.label} · 自动战斗", StarGold, Modifier.fillMaxWidth(), 14, centered = true)
-        if (boss != null) {
+        if (chief != null) {
+            val boss = checkNotNull(fight.pieces[chief]).beast
             Canvas(Modifier.weight(1f).fillMaxWidth()) {
-                drawChessBeast(boss, center, size.minDimension, action = attack)
+                drawChessBeast(boss, center, size.minDimension * .88f, motion = exchange.pose(chief, frame()))
             }
             ChessLabel(boss.label + " · " + boss.trick, paper, Modifier.fillMaxWidth(), 13, centered = true)
         } else {
@@ -403,7 +414,7 @@ private fun ChessReport(game: ChessGame, ticks: Int, modifier: Modifier) {
                 else -> "击中$target ${action.amount}点"
             }
             Canvas(Modifier.weight(1f).fillMaxWidth()) {
-                drawChessBeast(actor, center, size.minDimension, action = attack)
+                drawChessBeast(actor, center, size.minDimension * .88f, motion = exchange.pose(action.from, frame()))
             }
             ChessLabel("我方${actor.label}", paper, Modifier.fillMaxWidth(), 14, centered = true)
             ChessLabel(detail, if (action.healing) mintInlay else Color.White, Modifier.fillMaxWidth(), 13, centered = true)

@@ -101,11 +101,11 @@ private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth().height(header), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SiegeHp(home, game.route.integrity, false, Modifier.weight(1f), type)
+                SiegeHp(home, game.battle, controls, false, Modifier.weight(1f), type)
                 Box(Modifier.weight(1.4f), contentAlignment = Alignment.Center) {
                     OrbitFit(forecast, color = if (imminent) siegeFoe else StarGold, max = type)
                 }
-                SiegeHp(rival, game.route.integrity, true, Modifier.weight(1f), type)
+                SiegeHp(rival, game.battle, controls, true, Modifier.weight(1f), type)
             }
             SiegeRoad(game, controls, Modifier.height(field).fillMaxWidth())
             if (brief > 0.dp) SiegeBrief(game, game.active, game.battle.ticks, Modifier.fillMaxWidth().height(brief))
@@ -123,7 +123,14 @@ private fun SiegeBoard(game: SiegeGame, controls: OrbitControls) {
 }
 
 @Composable
-private fun SiegeHp(current: Int, total: Int, foe: Boolean, modifier: Modifier, type: Int) {
+private fun SiegeHp(
+    current: Int, battle: SiegeBattle, controls: OrbitControls, foe: Boolean, modifier: Modifier, type: Int
+) {
+    val total = battle.route.integrity
+    val gateX = if (foe) SiegeBattle.LENGTH else 0
+    val tick = battle.ticks
+    val hits = battle.sparks.filter { it.x == gateX && it.wallLoss > 0 && tick - it.at < 7 }
+    val finished = battle.result != OrbitResult.PLAYING
     val team = if (foe) siegeFoe else siegeAlly
     val name = if (foe) "对方" else "我方"
     Column(modifier, horizontalAlignment = if (foe) Alignment.End else Alignment.Start) {
@@ -131,6 +138,15 @@ private fun SiegeHp(current: Int, total: Int, foe: Boolean, modifier: Modifier, 
         OrbitFit("$name $current/$total", Modifier.weight(1f, fill = false), color = team, max = type)
         Box(Modifier.fillMaxWidth().height(4.dp).clip(siegeTile).background(shieldEdge),
             contentAlignment = if (foe) Alignment.CenterEnd else Alignment.CenterStart) {
+            // Show the actual loss, including simultaneous blows and overkill,
+            // without delaying the authoritative number or the team-colour bar.
+            if (hits.isNotEmpty()) Canvas(Modifier.matchParentSize()) {
+                val clock = tick + if (finished) controls.finishTicks() else controls.frameFraction()
+                var lost = 0f
+                for (hit in hits) lost += hit.wallLoss * (1f - siegeEase((clock - hit.at - 1f) / 5f))
+                val w = size.width * ((current + lost) / total).coerceIn(0f, 1f)
+                drawRect(Color.White, Offset(if (foe) size.width - w else 0f, 0f), Size(w, size.height))
+            }
             Box(Modifier.fillMaxWidth(current.toFloat() / total).fillMaxHeight()
                 .background(Brush.verticalGradient(listOf(team, if (foe) SiegeCoral else SiegeAzure))))
         }

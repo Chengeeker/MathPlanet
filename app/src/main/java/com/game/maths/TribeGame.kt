@@ -293,27 +293,27 @@ internal class TribeGame(
     val response get() = formation.maxOf { it.size } + 1
     private val duration get() = (response + 2) * SHOT_FRAMES
     val flight get() = (frame % SHOT_FRAMES).toFloat() / (SHOT_FRAMES - 1)
-    fun attackPower(row: Int): Int {
-        if (hp(row) <= 0 || firing < 0) return 0
-        if (firing == 0) return support(row)
-        if (firing == response) return if (hp(row) > strength(row)) 1 else 0
-        if (hp(row) <= strength(row, firing - 1)) return 0
-        val unit = formation[row].getOrNull(firing - 1) ?: return 0
-        return power(row, firing - 1, unit)
+    fun attackPower(row: Int, volley: Int = firing): Int {
+        if (hp(row) <= 0 || volley < 0) return 0
+        if (volley == 0) return support(row)
+        if (volley == response) return if (hp(row) > strength(row)) 1 else 0
+        if (hp(row) <= strength(row, volley - 1)) return 0
+        val unit = formation[row].getOrNull(volley - 1) ?: return 0
+        return power(row, volley - 1, unit)
     }
     fun visibleHp(row: Int): Int {
         if (page != TribePage.BATTLE || firing < 0) return hp(row)
-        val hits = firing + if (flight >= .76f) 1 else 0
+        val hits = firing + if (frame % SHOT_FRAMES >= TRIBE_CONTACT) 1 else 0
         return (hp(row) - if (hits == 0) 0 else strength(row, hits - 1)).coerceAtLeast(0)
     }
 
     override fun advance() {
         if (!running) return
         frame++
-        if (frame % SHOT_FRAMES == 0 && firing >= 0 && enemies.indices.any { attackPower(it) > 0 }) {
+        if (frame % SHOT_FRAMES == TRIBE_RELEASE && firing >= 0 && enemies.indices.any { attackPower(it) > 0 }) {
             cues.emit(GameCue.VOLLEY)
         }
-        if (frame % SHOT_FRAMES == 9 && enemies.indices.any { attackPower(it) > 0 }) {
+        if (frame % SHOT_FRAMES == TRIBE_CONTACT && enemies.indices.any { attackPower(it) > 0 }) {
             impactCount++
             cues.emit(GameCue.SPLASH)
         }

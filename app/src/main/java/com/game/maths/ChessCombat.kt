@@ -158,6 +158,8 @@ internal class ChessFight(
 
     companion object {
         const val TICKS = 18
+        const val SWING = 4
         const val IMPACT = 10
+        const val FALL = 14
     }
 }

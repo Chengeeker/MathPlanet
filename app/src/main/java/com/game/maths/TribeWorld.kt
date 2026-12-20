@@ -18,6 +18,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,7 +43,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -125,10 +125,13 @@ internal fun TribeText(
 internal fun tribeCue(event: Any, paused: Boolean): FloatState {
     val progress = remember(event) { mutableFloatStateOf(0f) }
     LaunchedEffect(progress, paused) {
-        if (paused) return@LaunchedEffect
+        if (paused || progress.floatValue >= 1f) return@LaunchedEffect
+        var previous = withFrameNanos { it }
         while (progress.floatValue < 1f) {
-            delay(50)
-            progress.floatValue = (progress.floatValue + .0625f).coerceAtMost(1f)
+            val now = withFrameNanos { it }
+            progress.floatValue = (progress.floatValue + (now - previous).coerceIn(0L, 80_000_000L) / 800_000_000f)
+                .coerceAtMost(1f)
+            previous = now
         }
     }
     return progress
@@ -748,9 +751,12 @@ private fun TribeAcademy(s: TribeSession) {
                             Canvas(Modifier.weight(1f).fillMaxWidth()) {
                                 val d = size.minDimension
                                 val time = motion?.floatValue ?: 1f
-                                val swing = sin(PI * time).toFloat().coerceAtLeast(0f)
                                 tribeSiteBase(center, d)
-                                tribeWarrior(unit, center, d * .96f, swing)
+                                tribeWarrior(unit, center, d * .93f, pose = TribePose(
+                                    load = tribePulse(time, 0f, .3f, .51f),
+                                    thrust = .7f * tribePulse(time, .26f, .51f, .78f),
+                                    spring = tribePulse(time, .51f, .67f, 1f)
+                                ))
                             }
                             Text("${unit.title} $rank 级", fontWeight = FontWeight.Bold, fontSize = 14.sp,
                                 lineHeight = 19.sp, color = if (current) SpaceInk else Color.White)
